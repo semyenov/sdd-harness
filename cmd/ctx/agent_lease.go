@@ -128,7 +128,7 @@ func printAgentLeaseTree(w interface{ Write([]byte) (int, error) }, leases []sto
 }
 
 type AgentLeaseRegisterCmd struct {
-	Task          string `name:"task" help:"Идентификатор или ключ задачи (например, SDD-28 или UUID)"`
+	Task          string `name:"task" aliases:"task-id" help:"Идентификатор или ключ задачи (например, SDD-28 или UUID)"`
 	Role          string `name:"role" default:"worker" help:"Роль субагента (например, worker, reviewer, explorer)"`
 	Dir           string `default:"." help:"Каталог worktree для регистрации lease"`
 	Key           string `help:"Явный worktree_key (если пусто, вычисляется по каталогу и ветке)"`

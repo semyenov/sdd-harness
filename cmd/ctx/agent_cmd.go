@@ -74,6 +74,8 @@ func (c *AgentAuditExplainCmd) Run(cli *CLI) error {
 type AgentStartCmd struct {
 	Slug       string   `arg:"" help:"Название или slug фичи (например, team-web-ui)"`
 	Why        string   `required:"" help:"Краткое описание проблемы или задачи"`
+	Capability string   `name:"capability" aliases:"cap" help:"Каноническая capability OpenSpec для каркаса specs/<cap>/spec.md"`
+	Lang       string   `name:"lang" aliases:"language" help:"Явно задать язык каркаса OpenSpec (ru или en; по умолчанию из openspec/config.yaml)"`
 	Ticket     string   `help:"Необязательный ключ тикета (например SDD-9) для привязки задачи проекта"`
 	Project    string   `help:"Необязательный ключ проекта (по умолчанию имя каталога репозитория)"`
 	Wave       int      `help:"Необязательный номер волны в YAML frontmatter proposal.md"`
@@ -96,6 +98,8 @@ func (c *AgentStartCmd) Run(cli *CLI) error {
 		Repo:       c.Repo,
 		Name:       c.Slug,
 		Why:        why,
+		Capability: c.Capability,
+		Language:   c.Lang,
 		Ticket:     c.Ticket,
 		Project:    c.Project,
 		Wave:       c.Wave,
@@ -113,6 +117,9 @@ func (c *AgentStartCmd) Run(cli *CLI) error {
 	fmt.Fprintf(cli.stdout(), "OpenSpec: %s\n", res.ChangeDir)
 	if res.TaskID != "" {
 		fmt.Fprintf(cli.stdout(), "TaskID:   %s\n", res.TaskID)
+	}
+	if res.SyncError != "" {
+		fmt.Fprintf(cli.stderr(), "ПРЕДУПРЕЖДЕНИЕ: синхронизация задачи в CTX Hub не выполнена: %s\n", res.SyncError)
 	}
 	for _, w := range res.OverlapWarnings {
 		fmt.Fprintf(cli.stdout(), "ВНИМАНИЕ: %s\n", w)
@@ -194,6 +201,7 @@ type AgentSpecCmd struct {
 	List     AgentSpecListCmd  `cmd:"" help:"Компактный список спецификаций в CTX Hub"`
 	Get      SpecGetCmd        `cmd:"" help:"Прочитать спецификацию из CTX Hub по slug"`
 	Validate SpecValidateCmd   `cmd:"" help:"Строго проверить локальные файлы openspec/"`
+	Lang     SpecLangCmd       `cmd:"" help:"Показать или переключить язык спецификаций в openspec/config.yaml (ru|en)"`
 	Audit    AgentSpecAuditCmd `cmd:"" help:"Аудит каноничности каталогов в openspec/specs/"`
 	Repin    SpecRepinCmd      `cmd:"" help:"Перепроверить измененную локальную спецификацию и обновить SHA-256"`
 	Archive  SpecArchiveCmd    `cmd:"" help:"Проверить и архивировать изменение OpenSpec"`
@@ -428,6 +436,9 @@ func (c *AgentFinishCmd) Run(cli *CLI) error {
 		}
 	} else if res.CleanupWarning != "" {
 		fmt.Fprintf(cli.stderr(), "ПРЕДУПРЕЖДЕНИЕ: %s\n", res.CleanupWarning)
+	}
+	for _, line := range ctxclient.FormatTaskContinuityLines(res.Continuity) {
+		fmt.Fprintln(cli.stdout(), line)
 	}
 	return nil
 }

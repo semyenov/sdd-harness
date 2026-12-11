@@ -214,12 +214,12 @@ func TestSimplifyWebUI_SpecsDetailArchitectureAndLogin(t *testing.T) {
 		t.Fatalf("/specs/payments-api must not duplicate SHA-256 in footer")
 	}
 
-	// /architecture: clickable /specs/<slug>, Mermaid in <details>, no Manifest SHA-256
+	// /architecture: clickable canonical spec URL, Mermaid in <details>, no Manifest SHA-256
 	code, _, archBody := editorialGetHTML(t, ts, "/architecture", cookies)
 	if code != http.StatusOK {
 		t.Fatalf("GET /architecture status=%d", code)
 	}
-	for _, want := range []string{`href="/specs/payments-api"`, `x-data="sidebarNav"`, "Экспорт диаграммы (Mermaid)", "Контракт устарел"} {
+	for _, want := range []string{`href="/default/payments-svc/specs/payments-api"`, `x-data="sidebarNav"`, "Экспорт диаграммы (Mermaid)", "Контракт устарел"} {
 		if !strings.Contains(archBody, want) {
 			t.Fatalf("/architecture missing %q", want)
 		}

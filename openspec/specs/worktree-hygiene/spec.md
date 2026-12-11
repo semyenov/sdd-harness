@@ -1,47 +1,47 @@
-# Worktree Hygiene Specification
+# Спецификация гигиены worktree
 
 ## ADDED Requirements
 
-### Requirement: Classify clean merged or stale worktrees as safe to prune
+### Requirement: Классификация чистых смерженных или устаревших worktree как безопасных для очистки
 
-`ClassifyStaleWorktrees` SHALL classify any worktree with `Dirty == false` into `SafeToPrune` when either `MergedToMain == true` or `now.Sub(LastActivity) > staleAfter`, preserving input order.
+`ClassifyStaleWorktrees` SHALL классифицировать любой worktree с `Dirty == false` в `SafeToPrune`, когда либо `MergedToMain == true`, либо `now.Sub(LastActivity) > staleAfter`, с сохранением исходного порядка.
 
-#### Scenario: Clean worktree merged to main is safe to prune even if recently active
-- GIVEN a `WorktreeInfo` with `Dirty: false`, `MergedToMain: true`, and `LastActivity` within `staleAfter` of `now`
-- WHEN `ClassifyStaleWorktrees` is called
-- THEN the worktree is included in `SafeToPrune`
-- AND `NeedsAttention` is empty
+#### Scenario: Чистый worktree, смерженный в main, безопасен для очистки даже при недавней активности
+- **GIVEN** структура `WorktreeInfo` с `Dirty: false`, `MergedToMain: true` и `LastActivity` в пределах `staleAfter` от `now`
+- **WHEN** вызывается `ClassifyStaleWorktrees`
+- **THEN** worktree включается в `SafeToPrune`
+- **AND** список `NeedsAttention` пуст
 
-#### Scenario: Clean worktree inactive longer than staleAfter is safe to prune
-- GIVEN a `WorktreeInfo` with `Dirty: false`, `MergedToMain: false`, and `now.Sub(LastActivity) > staleAfter`
-- WHEN `ClassifyStaleWorktrees` is called
-- THEN the worktree is included in `SafeToPrune`
-- AND `NeedsAttention` is empty
+#### Scenario: Чистый worktree, неактивный дольше staleAfter, безопасен для очистки
+- **GIVEN** структура `WorktreeInfo` с `Dirty: false`, `MergedToMain: false` и `now.Sub(LastActivity) > staleAfter`
+- **WHEN** вызывается `ClassifyStaleWorktrees`
+- **THEN** worktree включается в `SafeToPrune`
+- **AND** список `NeedsAttention` пуст
 
-#### Scenario: Active clean unmerged worktree is kept untouched
-- GIVEN a `WorktreeInfo` with `Dirty: false`, `MergedToMain: false`, and `now.Sub(LastActivity) <= staleAfter`
-- WHEN `ClassifyStaleWorktrees` is called
-- THEN `SafeToPrune` is empty
-- AND `NeedsAttention` is empty
+#### Scenario: Активный чистый несмерженный worktree остается нетронутым
+- **GIVEN** структура `WorktreeInfo` с `Dirty: false`, `MergedToMain: false` и `now.Sub(LastActivity) <= staleAfter`
+- **WHEN** вызывается `ClassifyStaleWorktrees`
+- **THEN** список `SafeToPrune` пуст
+- **AND** список `NeedsAttention` пуст
 
-### Requirement: Protect dirty stale worktrees from silent pruning
+### Requirement: Защита устаревших worktree с незафиксированными изменениями от скрытой очистки
 
-`ClassifyStaleWorktrees` SHALL never place a worktree with `Dirty == true` into `SafeToPrune`, and SHALL place any worktree with `Dirty == true` and `now.Sub(LastActivity) > staleAfter` into `NeedsAttention`.
+`ClassifyStaleWorktrees` SHALL никогда не помещать worktree с `Dirty == true` в `SafeToPrune` и SHALL помещать любой worktree с `Dirty == true` и `now.Sub(LastActivity) > staleAfter` в `NeedsAttention`.
 
-#### Scenario: Dirty stale worktree requires attention and is not safe to prune
-- GIVEN a `WorktreeInfo` with `Dirty: true` and `now.Sub(LastActivity) > staleAfter`
-- WHEN `ClassifyStaleWorktrees` is called
-- THEN the worktree is included in `NeedsAttention`
-- AND `SafeToPrune` is empty
+#### Scenario: Устаревший worktree с незафиксированными изменениями требует внимания и небезопасен для очистки
+- **GIVEN** структура `WorktreeInfo` с `Dirty: true` и `now.Sub(LastActivity) > staleAfter`
+- **WHEN** вызывается `ClassifyStaleWorktrees`
+- **THEN** worktree включается в `NeedsAttention`
+- **AND** список `SafeToPrune` пуст
 
-#### Scenario: Dirty merged stale worktree still requires attention
-- GIVEN a `WorktreeInfo` with `Dirty: true`, `MergedToMain: true`, and `now.Sub(LastActivity) > staleAfter`
-- WHEN `ClassifyStaleWorktrees` is called
-- THEN the worktree is included in `NeedsAttention`
-- AND `SafeToPrune` is empty
+#### Scenario: Устаревший смерженный worktree с незафиксированными изменениями все равно требует внимания
+- **GIVEN** структура `WorktreeInfo` с `Dirty: true`, `MergedToMain: true` и `now.Sub(LastActivity) > staleAfter`
+- **WHEN** вызывается `ClassifyStaleWorktrees`
+- **THEN** worktree включается в `NeedsAttention`
+- **AND** список `SafeToPrune` пуст
 
-#### Scenario: Active dirty worktree is neither pruned nor flagged
-- GIVEN a `WorktreeInfo` with `Dirty: true` and `now.Sub(LastActivity) <= staleAfter`
-- WHEN `ClassifyStaleWorktrees` is called
-- THEN `SafeToPrune` is empty
-- AND `NeedsAttention` is empty
+#### Scenario: Активный worktree с незафиксированными изменениями не очищается и не помечается
+- **GIVEN** структура `WorktreeInfo` с `Dirty: true` и `now.Sub(LastActivity) <= staleAfter`
+- **WHEN** вызывается `ClassifyStaleWorktrees`
+- **THEN** список `SafeToPrune` пуст
+- **AND** список `NeedsAttention` пуст

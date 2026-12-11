@@ -1,4 +1,4 @@
-# Spec: Строгие контракты CLI ctx agent
+# Спецификация: Строгие контракты CLI ctx agent
 
 ## Requirements
 

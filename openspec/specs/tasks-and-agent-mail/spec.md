@@ -141,12 +141,12 @@
 - **THEN** `sess-busy` получает L0-уведомление в `PendingNotices` (доступное в `BeforeTurn`), `sess-idle` пробуждается через `WakeRouter.Dispatch`, и ни одно уведомление не содержит сырого текста сообщения
 
 ### Requirement: Отображение почтовых заголовков `From` -> `To` и выбор агента-получателя в Web UI
-Страница треда задачи (`/tasks/{id}`) SHALL отображать для каждого сообщения явные почтовые заголовки `From` (`from_address` с различимым бейджем человека или агента) и `To` (`to_address` или `Всей команде`). Выпадающий список «Кому» в форме ответа (`#reply-box`) SHALL включать активных агентов задачи (`<agent_kind>@<worktree_key>`) наряду с участниками-людьми (`<actor_id>@human`) и `Всей команде (team@all)`. Нажатие «Ответить» на реплику агента SHALL подставлять адрес этого агента в форму ответа.
+Страница треда задачи (`/tasks/{id}`) SHALL отображать для каждого сообщения явные почтовые заголовки `From` (`from_address` с различимым бейджем человека или агента) и `To` (`to_address` или `Всей команде`). Выпадающий список "Кому" в форме ответа (`#reply-box`) SHALL включать активных агентов задачи (`<agent_kind>@<worktree_key>`) наряду с участниками-людьми (`<actor_id>@human`) и `Всей команде (team@all)`. Нажатие "Ответить" на реплику агента SHALL подставлять адрес этого агента в форму ответа.
 
-#### Scenario: В треде задачи отображаются `From`/`To` и активный агент доступен в списке «Кому»
+#### Scenario: В треде задачи отображаются `From`/`To` и активный агент доступен в списке "Кому"
 - **GIVEN** в задаче `T` есть активный агент `agy@sdd-harness/feat-mail` и сообщение от него к `admin@human`
 - **WHEN** человек `admin` открывает `GET /tasks/{T}`
-- **THEN** карточка сообщения отображает `agy@sdd-harness/feat-mail` и `admin@human`, а выпадающий список «Кому» содержит опцию `agy@sdd-harness/feat-mail`
+- **THEN** карточка сообщения отображает `agy@sdd-harness/feat-mail` и `admin@human`, а выпадающий список "Кому" содержит опцию `agy@sdd-harness/feat-mail`
 
 ### Requirement: Автоматическое разрешение утверждённого proposal в командную задачу и событие `proposal.approved`
 При утверждении предложения вида `spec_delta` или `decision` (`POST /api/v1/proposals/{id}/approve`) `control-plane` SHALL идемпотентно создавать связанную командную задачу в таблице `tasks` (если `proposal.task_uuid` ещё не заполнен) с заголовком и санитизированным описанием из тела предложения, фиксировать двустороннюю связь (`proposals.task_uuid` <-> `tasks.source_proposal_id`) и автоматически подписывать автора предложения и утвердившего ревьюера на тред этой задачи. Повторный вызов `approve` для уже утверждённого предложения MUST NOT создавать дубликат задачи. После утверждения система MUST публиковать metadata-only событие `proposal.approved` (без сырого тела предложения) в шину `events`, а `CTX Daemon` MUST доставлять L0-уведомление об утверждении и ссылке на задачу `/tasks/{id}` локальным сессиям автора и подписчиков через `PendingNotices` (`BeforeTurn`) и `WakeRouter.Dispatch`.
@@ -162,7 +162,7 @@
 - **THEN** предложение переходит в `approved` и публикуется в OpenViking, но новая запись в `tasks` не создаётся
 
 ### Requirement: Подписки на треды задач (`task_subscriptions`) для людей и агентов
-Хранилище (`PGStore` и `MemoryStore` с полным паритетом) SHALL поддерживать таблицу `task_subscriptions` с первичным ключом `(task_id, subscriber_address)`, где `subscriber_address` -- валидированный канонический почтовый адрес (`<actor_id>@human` или `<agent_kind>@<worktree_key>` из `internal/contracts/mail_address.go`). Система MUST автоматически подписывать участников при: (1) создании задачи или разрешении proposal в задачу (автор и назначенный исполнитель), (2) отправке сообщения в тред (отправитель и явный адресат `human`/`agent`), (3) привязке worktree/сессии агента к задаче (`heartbeat` lease с `task_id`). Для ручного управления система SHALL предоставлять REST API (`GET/POST/DELETE /api/v1/tasks/{task_id}/subscriptions`), кнопку «Подписаться / Отписаться» с CSRF-защитой в сайдбаре `/tasks/{id}` и CLI-команды `ctx agent mail subscribe` / `ctx agent mail unsubscribe` (с автоподхватом `--task-id` из worktree).
+Хранилище (`PGStore` и `MemoryStore` с полным паритетом) SHALL поддерживать таблицу `task_subscriptions` с первичным ключом `(task_id, subscriber_address)`, где `subscriber_address` -- валидированный канонический почтовый адрес (`<actor_id>@human` или `<agent_kind>@<worktree_key>` из `internal/contracts/mail_address.go`). Система MUST автоматически подписывать участников при: (1) создании задачи или разрешении proposal в задачу (автор и назначенный исполнитель), (2) отправке сообщения в тред (отправитель и явный адресат `human`/`agent`), (3) привязке worktree/сессии агента к задаче (`heartbeat` lease с `task_id`). Для ручного управления система SHALL предоставлять REST API (`GET/POST/DELETE /api/v1/tasks/{task_id}/subscriptions`), кнопку "Подписаться / Отписаться" с CSRF-защитой в сайдбаре `/tasks/{id}` и CLI-команды `ctx agent mail subscribe` / `ctx agent mail unsubscribe` (с автоподхватом `--task-id` из worktree).
 
 #### Scenario: Автоподписка при создании задачи, отправке сообщения и lease heartbeat
 - **GIVEN** задача `T` создана человеком `admin`, затем агент `agy@sdd-harness/feat-sub` привязывает lease к `T`, а человек `alice` отправляет сообщение в тред `T`
@@ -171,37 +171,148 @@
 
 #### Scenario: Ручная подписка и отписка через Web UI и CLI
 - **GIVEN** задача `T` и аутентифицированный человек `bob` (Web UI) и агент `codex@sdd-harness/feat-cli` (CLI)
-- **WHEN** `bob` нажимает «Подписаться» и затем «Отписаться» в сайдбаре `/tasks/{T}`, а агент выполняет `ctx agent mail subscribe --task-id <T>` и затем `ctx agent mail unsubscribe --task-id <T>`
+- **WHEN** `bob` нажимает "Подписаться" и затем "Отписаться" в сайдбаре `/tasks/{T}`, а агент выполняет `ctx agent mail subscribe --task-id <T>` и затем `ctx agent mail unsubscribe --task-id <T>`
 - **THEN** подписки `bob@human` и `codex@sdd-harness/feat-cli` идемпотентно добавляются и удаляются из `task_subscriptions`
 
-### Requirement: Modular Unified Inbox Service
+### Requirement: Модульный сервис единых Входящих
 
-Unified inbox aggregation SHALL live in `internal/service` behind a narrow `InboxStore` interface, and `internal/api` MUST delegate inbox assembly to `internal/service` without changing HTTP response semantics.
+Агрегация единых Входящих SHALL располагаться в пакете `internal/service` за узким интерфейсом `InboxStore`, а `internal/api` MUST делегировать сборку Входящих в `internal/service` без изменения семантики HTTP-ответов.
 
-#### Scenario: Inactive or nil actor returns empty inbox without error
-- **GIVEN** a nil or inactive `store.Actor`
-- **WHEN** `InboxService.BuildUnifiedInbox` is called
-- **THEN** it returns an empty slice and nil error without querying tasks or proposals.
+#### Scenario: Неактивный или `nil`-актор возвращает пустые Входящие без ошибки
+- **GIVEN** `nil` или неактивный `store.Actor`
+- **WHEN** вызывается `InboxService.BuildUnifiedInbox`
+- **THEN** возвращается пустой срез и ошибка `nil` без запросов к задачам и предложениям.
 
-#### Scenario: Gate priority filter restricts unified inbox items
-- **GIVEN** inbox items across gate levels L0, L1, L2, and L3
-- **WHEN** `InboxService.BuildUnifiedInbox` is called with `gateFilter="L2"`
-- **THEN** only items with gate priority rank >= L2 are returned, preserving deterministic ordering and limit clamping (`1..200`).
+#### Scenario: Фильтр приоритета гейта ограничивает элементы единых Входящих
+- **GIVEN** элементы Входящих на уровнях гейтов `L0`, `L1`, `L2` и `L3`
+- **WHEN** вызывается `InboxService.BuildUnifiedInbox` с `gateFilter="L2"`
+- **THEN** возвращаются только элементы с рангом приоритета гейта `>= L2` с сохранением детерминированного порядка и ограничения лимита (`1..200`).
 
-### Requirement: Modular Thread Bundle Loading Service
+### Requirement: Модульный сервис загрузки связки треда задачи
 
-Task thread bundle loading SHALL be encapsulated in `internal/service` behind a narrow `ThreadStore` interface, and `internal/api` MUST delegate thread data loading to `internal/service` without changing rendered thread behavior.
+Загрузка связки данных треда задачи SHALL быть инкапсулирована в `internal/service` за узким интерфейсом `ThreadStore`, а `internal/api` MUST делегировать загрузку данных треда в `internal/service` без изменения поведения рендеринга треда.
 
-#### Scenario: Missing task returns ErrNotFound
-- **GIVEN** a `ThreadStore` where `GetTask` returns `store.ErrNotFound`
-- **WHEN** `ThreadService.LoadThreadBundle` is called
-- **THEN** it returns `store.ErrNotFound` without querying dependent thread tables.
+#### Scenario: Отсутствующая задача возвращает `ErrNotFound`
+- **GIVEN** `ThreadStore`, в котором `GetTask` возвращает `store.ErrNotFound`
+- **WHEN** вызывается `ThreadService.LoadThreadBundle`
+- **THEN** возвращается `store.ErrNotFound` без запросов к зависимым таблицам треда.
 
-### Requirement: Modular PostTaskMessage Validation and Parent Resolution
+### Requirement: Модульная валидация `PostTaskMessage` и разрешение родительского сообщения
 
-`internal/api/task_mail_messages.go` SHALL separate input/security validation (`validatePostTaskMessageInput`) and parent message ACL/inheritance resolution (`resolveParentTaskMessageContext`) while preserving identical fail-closed and HTTP status semantics.
+Файл `internal/api/task_mail_messages.go` SHALL разделять валидацию входных данных и безопасности (`validatePostTaskMessageInput`) и разрешение ACL/наследования родительского сообщения (`resolveParentTaskMessageContext`), сохраняя идентичную fail-closed семантику и коды HTTP-ответов.
 
-#### Scenario: Existing TaskMail tests pass unchanged
-- **GIVEN** the decomposed helpers in `internal/api/task_mail_messages.go`
-- **WHEN** `go test -race ./internal/api -run TaskMail` is executed
-- **THEN** all task mail, ACL, secret-scan, and parent-reply tests pass with zero regressions.
+#### Scenario: Существующие тесты `TaskMail` проходят без изменений
+- **GIVEN** декомпозированные хелперы в `internal/api/task_mail_messages.go`
+- **WHEN** выполняется `go test -race ./internal/api -run TaskMail`
+- **THEN** все тесты почты задач, ACL, сканирования секретов и ответов на родительские сообщения проходят без регрессий.
+
+### Requirement: Многосторонние связи задач со спецификациями (`task_spec_links`) и привязка `admissions.task_id`
+Хранилище (`PGStore` на PostgreSQL 17 и `MemoryStore` с полным паритетом) SHALL поддерживать таблицу `task_spec_links` (`id UUID PK`, `task_id UUID NOT NULL REFERENCES tasks(id) ON DELETE CASCADE`, `spec_id TEXT NOT NULL REFERENCES specs(id) ON DELETE CASCADE`, `spec_revision INT NOT NULL DEFAULT 0`, `spec_sha256 TEXT NOT NULL DEFAULT ''`, `requirement_refs JSONB NOT NULL DEFAULT '[]'::jsonb`, `scenario_ids JSONB NOT NULL DEFAULT '[]'::jsonb`, `link_role TEXT NOT NULL DEFAULT 'implements'` в `implements|verifies|documents|refines`, `created_at`, `updated_at`, `UNIQUE (task_id, spec_id)` и индексы по `task_id` и `spec_id`) и опциональную колонку `admissions.task_id UUID REFERENCES tasks(id) ON DELETE SET NULL` с частичным индексом `idx_admissions_task_id`. Интерфейс `Repository` MUST предоставлять операции `UpsertTaskSpecLink`, `DeleteTaskSpecLink`, `ListTaskSpecLinks`, `ListSpecTaskLinks` и `ListTaskAdmissions`, а `contracts.Admission` MUST включать опциональное поле `task_id`. Файл каталога `internal/store/schema/schema.sql` MUST быть синхронизирован с примененными миграциями (`tasks.source_proposal_id`, `sources`/`materials`/`specs.(project_id, repo_id, trust_level)`, `adrs.(valid_from, valid_until, superseded_by)`, `task_spec_links`, `admissions.task_id`).
+
+#### Scenario: Идемпотентный upsert `task_spec_links`, каскадное удаление и выборка `ListTaskAdmissions` в PostgreSQL 17
+- **GIVEN** в изолированной схеме PostgreSQL 17 применены все миграции, созданы задачи `T1`, `T2` и спецификации `S1`, `S2`
+- **WHEN** `T1` связывается с `S1` и `S2` через `UpsertTaskSpecLink` (с повторным обновлением пары `(T1, S1)`), `T2` связывается с `S1`, и записываются два `Admission`: `A1` с `task_id = T1` и `A2` с `task_id = T2`
+- **THEN** `ListTaskSpecLinks(T1)` возвращает ровно две связи (`S1`, `S2`) без дублей, `ListSpecTaskLinks(S1)` возвращает `T1` и `T2`, а `ListTaskAdmissions(T1)` возвращает только `A1`
+- **AND** попытка создать связь с несуществующим `spec_id` отклоняется с `store.ErrNotFound`, а удаление `T1` каскадно удаляет его строки в `task_spec_links` и обнуляет `admissions.task_id` в `A1`
+
+### Requirement: Инвариант обязательной связи новой задачи со спецификацией или идемпотентным черновиком
+При создании командной задачи через `POST /api/v1/tasks` (включая CLI и подзадачи) либо при автоматическом разрешении утвержденного предложения вида `spec_delta` или `decision` (`approveProposalCore`) система MUST гарантировать наличие как минимум одной явной записи в `task_spec_links` с момента создания задачи. Если передан `spec_id` (или пара `(repo_name, spec_slug)`), система MUST проверить существование спецификации (fail-closed `404 Not Found` при отсутствии) и зафиксировать ее текущие `(spec_revision, spec_sha256)`, `requirement_refs` и `scenario_ids`. Если спецификация не указана, `TaskTraceabilityService` MUST атомарно и идемпотентно создать содержательный черновик спецификации (`status = draft`) с разделами цели (`## Goal`) и ожидаемого результата (`## Expected Outcome`) после fail-closed проверки на секреты и маскирования PII, привязать его к `tasks.spec_id` и записать связь в `task_spec_links`. Повторное утверждение того же исходного предложения (или повторный запрос создания с тем же `idempotency_key`) MUST возвращать ту же пару `(task, draft spec)` без создания дубликатов задач, черновиков или связей.
+
+#### Scenario: Создание задачи без `spec_id` атомарно создает содержательный черновик спецификации
+- **GIVEN** аутентифицированный участник `member` и активный сканер секретов
+- **WHEN** участник отправляет `POST /api/v1/tasks` с заголовком, целью и ожидаемым результатом без указания `spec_id`
+- **THEN** сервер отвечает `200 OK`, созданная задача имеет непустые `spec_id` и `spec_slug` с `revision = 1`, в реестре спецификаций существует черновик (`status = draft`) с целью и ожидаемым результатом, а `GET /api/v1/tasks/{id}/spec-links` возвращает ровно одну связь с `missing_spec_link = false`
+
+#### Scenario: Повторное утверждение предложения не дублирует задачу и черновик спецификации
+- **GIVEN** ожидающее предложение `P1` вида `decision` без заранее указанного `spec_id` и `task_uuid`
+- **WHEN** администратор утверждает `P1` через `POST /api/v1/proposals/{P1}/approve` с `expected_sha256`, а затем повторно отправляет тот же запрос утверждения
+- **THEN** оба вызова завершаются с `200 OK` и возвращают один и тот же `task_uuid`
+- **AND** в хранилище существует ровно одна задача с `source_proposal_id = P1`, ровно один связанный черновик спецификации `draft` и ровно одна запись в `task_spec_links`
+
+#### Scenario: Отказ fail-closed при обнаружении секрета в данных черновика спецификации
+- **GIVEN** аутентифицированный участник `member` и запрос создания задачи без `spec_id`, содержащий фрагмент секрета, детектируемый сканером `security.Scanner`
+- **WHEN** участник отправляет `POST /api/v1/tasks`
+- **THEN** сервер отклоняет запрос с `422 Unprocessable Entity`, не создает черновик спецификации и задачу и записывает отредактированное событие аудита без сырого секрета
+
+### Requirement: Явный пробел и неавтоматические подсказки для legacy-задач без связи со спецификацией
+Для уже существующих (legacy) задач, не имеющих ни одной достоверной записи в `task_spec_links` (и без валидного `spec_id`), эндпоинты `GET /api/v1/tasks/{id}/spec-links` и `GET /api/v1/tasks/{id}/traceability` MUST явно возвращать признак пробела `missing_spec_link: true` и список кандидатов `suggestions` по совпадению заголовка или `slug` спецификаций с `match_reason: "title_suggestion"`. Система MUST NEVER автоматически сохранять или привязывать `suggestions` к задаче. Ручная привязка legacy-задачи MUST выполняться только явным вызовом `POST /api/v1/tasks/{id}/spec-links` от имени роли `member` или `admin`, после чего `missing_spec_link` становится `false`.
+
+#### Scenario: Legacy-задача показывает `missing_spec_link: true` и `suggestions` без автопривязки, затем связывается вручную
+- **GIVEN** в хранилище существует legacy-задача `T_legacy` с заголовком `"OAuth token refresh"`, пустым `spec_id` и без записей в `task_spec_links`, а также спецификация `S_oauth` с заголовком `"OAuth Token Refresh Contract"`
+- **WHEN** пользователь вызывает `GET /api/v1/tasks/{T_legacy}/traceability`
+- **THEN** ответ содержит `missing_spec_link: true`, пустой `spec_links: []` и `S_oauth` в массиве `suggestions` с `match_reason: "title_suggestion"`, а таблица `task_spec_links` остается пустой
+- **WHEN** участник `member` явно вызывает `POST /api/v1/tasks/{T_legacy}/spec-links` с `spec_id = S_oauth.id` и `scenario_ids = ["auth/refresh-rotation"]`
+- **THEN** повторный `GET /api/v1/tasks/{T_legacy}/traceability` возвращает `missing_spec_link: false`, зафиксированные `spec_revision` и `spec_sha256` и пустой список `suggestions`
+
+### Requirement: REST API двусторонней трассируемости задач и спецификаций с изоляцией одинаковых `slug` по репозиториям
+`control-plane` SHALL предоставлять через Huma v2 (зарегистрированные внутри `registerTaskRoutes` в `internal/api/tasks.go`) эндпоинты `GET/POST /api/v1/tasks/{id}/spec-links`, `DELETE /api/v1/tasks/{id}/spec-links/{spec_id}`, `GET /api/v1/tasks/{id}/traceability` и `GET /api/v1/specs/{slug}/traceability` (с опциональным query-параметром `repo`). Из задачи (`GET /api/v1/tasks/{id}/traceability`) MUST быть видны все связанные спецификации с репозиторием, зафиксированной и текущей ревизией (`revision_drifted`), требованиями, статусом каждого сценария на текущей ревизии, историческими проверками прошлых ревизий и связанными коммитами/`admissions`. Из спецификации (`GET /api/v1/specs/{slug}/traceability?repo=<repo>`) MUST быть видны все связанные задачи, статус каждого сценария на текущей ревизии, пробелы без подтверждения (`unverified_scenarios`), исторические проверки прошлых ревизий и коммиты/`admissions`. При совпадении `slug` в двух разных репозиториях запрос с `?repo=<repo>` MUST возвращать трассируемость строго указанного репозитория, а запрос без `repo` при неоднозначном совпадении MUST возвращать `409 Conflict`. Операции записи (`POST`/`DELETE`) MUST быть запрещены для роли `viewer` (`403 Forbidden`).
+
+#### Scenario: Двусторонняя навигация для двух репозиториев с одинаковым `slug` (`a96229cf`)
+- **GIVEN** два репозитория `org/repo-alpha` и `org/repo-beta` содержат спецификации с одинаковым `slug = "cross-project-links"` (`S_alpha` rev 1 и `S_beta` rev 1), задача `T1` связана с `S_alpha` (сценарий `"links/same-slug-isolation"`, требование `"REQ-LINKS-1"`), задача `T2` также связана с `S_alpha`, и для `T1` записаны проверка сценария и `Admission` с `commit_sha = "c0ffee123456"`
+- **WHEN** клиент запрашивает `GET /api/v1/tasks/{T1}/traceability`, затем `GET /api/v1/specs/cross-project-links/traceability?repo=org/repo-alpha` и `GET /api/v1/specs/cross-project-links/traceability` (без `repo`)
+- **THEN** из `T1` видны точная ревизия и `spec_sha256` спецификации `S_alpha` (репозиторий `org/repo-alpha`), подтвержденный сценарий `"links/same-slug-isolation"` и коммит `"c0ffee123456"`
+- **AND** обратный запрос с `?repo=org/repo-alpha` возвращает обе задачи `T1` и `T2`, статус сценария `"links/same-slug-isolation"` как `passing` и коммит `"c0ffee123456"`, не смешивая данные `org/repo-beta`, а неоднозначный запрос без `repo` возвращает `409 Conflict`
+
+#### Scenario: Роль `viewer` может читать трассируемость, но получает `403 Forbidden` на изменение связей
+- **GIVEN** существующая задача `T1` и аутентифицированный участник с ролью `viewer`
+- **WHEN** `viewer` вызывает `GET /api/v1/tasks/{T1}/traceability` и затем `POST /api/v1/tasks/{T1}/spec-links`
+- **THEN** `GET` возвращает `200 OK`, а `POST` отклоняется с `403 Forbidden`
+
+### Requirement: Совместимость миграций и контрактов Волны 2 с `sdd-101-unified-urls-wave1` и Волнами 1/3
+Миграция Волны 2 `task_spec_links` и `admissions.task_id` MUST иметь уникальный префикс версии Goose `20261211130000_task_spec_links_and_admission_task_id.sql`, не пересекающийся с `20261211120000_sdd_101_unified_urls_wave1.sql`. Интерфейс `store.Repository` MUST объединять `TaskSpecLinkStore` и `URLAuditStore` (с compile-time проверками для `*PGStore` и `*MemoryStore`), `POST /api/v1/tasks` MUST передавать в `store.CreateTaskInput` одновременно `ID` (идемпотентность Волны 2), `ProjectKey` и `PrimaryRepoID` (`sdd-101-unified-urls-wave1`), а `internal/store/schema/schema.sql`, `api/openapi.json` и `internal/hubclient/client_gen.go` MUST содержать согласованное объединение всех таблиц и эндпоинтов `main` и Волны 2.
+
+#### Scenario: Совместное применение миграций `sdd-101` и Волны 2 на PostgreSQL 17 без коллизий версий Goose
+- **GIVEN** чистая изолированная схема PostgreSQL 17 с полным каталогом миграций `internal/store/migrations/`
+- **WHEN** выполняется `store.RunMigrations` и прогоняются тесты `TestTaskSpecLinksAndAdmissionsPostgres`, `TestSchemaSQLMatchesMigrationsCatalog` и `TestSDD101`
+- **THEN** миграции `20261211120000_sdd_101_unified_urls_wave1.sql` и `20261211130000_task_spec_links_and_admission_task_id.sql` применяются последовательно без ошибки дублирующейся версии Goose, `schema.sql` совпадает с живой схемой, а все тесты проходят
+
+#### Scenario: Объединенный OpenAPI-экспорт и `POST /api/v1/tasks` сохраняют контракты `main` и Волны 2
+- **GIVEN** ветка Волны 2 синхронизирована с `main` и выполнена перегенерация `make gen-hubclient`
+- **WHEN** запускаются `TestExportOpenAPI30`, `TestTaskTraceabilityEndToEndWalkthroughAndRBAC` и тесты `sdd-101` в `./internal/api/...`
+- **THEN** `api/openapi.json` совпадает с `ExportOpenAPI30`, а все эндпоинты Волны 2 и `sdd-101` проходят проверки без регрессий
+
+### Requirement: Три проверяемых факта завершения задачи и идемпотентный повтор индексации (`0e838558`)
+
+Система MUST вычислять и привязывать к результату задачи три независимых проверяемых факта завершения поверх существующих портов `store.Repository` (без изменения схемы БД), указывая для каждого явный статус, целевой репозиторий, идентификатор версии (`commit_sha`, ревизию и `sha256` спецификации), источник подтверждения и санитизированную ошибку при ее наличии:
+1. `git_commit` (`confirmed` | `missing`) -- факт наличия итогового коммита в целевой ветке (из структурированного отчета `ExecutionReport`, записи `admissions` или заметки треда);
+2. `hub_spec_publication` (`confirmed` | `pending` | `failed` | `missing`) -- факт публикации конкретной ревизии и `sha256` спецификации задачи в CTX Hub (`specs`, `spec_revisions`, активный материал);
+3. `search_index` (`confirmed` | `queued` | `pending` | `failed` | `not_applicable`) -- факт подтверждения индексации именно этой версии спецификации в OpenViking (`uri_ownership` и `publication_intents`).
+
+Статус принятия работы (`acceptance_status`) MUST храниться и отображаться отдельно от доступности в поиске (`search_availability`). Переход `search_index` в статус `confirmed` MUST происходить исключительно при подтверждении точного `sha256` целевой версии спецификации в целевом репозитории (`URIOwnership.PublicationStatus == confirmed` и `ConfirmedSHA256 == target_sha256`); прием задания в очередь MUST отображаться как `queued` (не как `confirmed`), а запоздалое подтверждение предыдущей версии и успешная синхронизация другого репозитория MUST NOT закрывать ожидание.
+
+Эндпоинт `POST /api/v1/tasks/{id}/sync-index` (доступный ролям `member` и `admin`, отклоняющий `viewer` с `403 Forbidden` и неавторизованных с `401 Unauthorized`) MUST использовать существующую синхронизацию источника (`deps.Enqueue` / `jobs.RunSourceSyncByName` или публикацию целевого материала через fail-closed сканер секретов), быть строго идемпотентным при повторных вызовах из новых сессий и MUST NOT создавать дублирующие коммиты, изменять статус/ревизию задачи или добавлять повторные отчеты о закрытии. Все три факта завершения MUST отображаться в `GET /api/v1/tasks/{id}/continuity`, в карточке задачи `/tasks/{id}` и в CLI (`ctx agent close`, `ctx agent finish`, `ctx agent team-task`).
+
+#### Scenario: Завершение задачи при успешных Git и Hub и недоступном индексе, затем два идемпотентных повтора из новой сессии
+- **GIVEN** задача `SDD-42` в репозитории `acme/payments` связана со спецификацией `payments-api` (`revision = 3`, `current_sha256 = "sha-v3"`), закрыта с коммитом `commit-aaa111` и одним отчетом `ExecutionReport`, а OpenViking временно недоступен (`URIOwnership` отсутствует или имеет `publication_status = degraded`)
+- **WHEN** участник читает `GET /api/v1/tasks/{id}/continuity` (или открывает задачу в CLI `ctx agent close` / `ctx agent finish` / `ctx agent team-task`), а затем из новой сессии дважды вызывает `POST /api/v1/tasks/{id}/sync-index`
+- **THEN** изначально возвращаются `acceptance_status = "accepted"`, `git_commit.status = "confirmed"` (`commit-aaa111`), `hub_spec_publication.status = "confirmed"` (`revision = 3`, `sha256 = "sha-v3"`) и `search_index.status` в `pending|failed` (`search_availability != "ready"`)
+- **AND** оба повторных вызова `POST /api/v1/tasks/{id}/sync-index` сохраняют ровно один итоговый коммит `commit-aaa111` и ровно один отчет о закрытии в `task_messages`
+- **AND** если индексатор принял задачу только в очередь, `search_index.status` равен `"queued"`, а не `"confirmed"`.
+
+#### Scenario: Запоздалое подтверждение старой версии и синхронизация другого репозитория не закрывают ожидание индексации
+- **GIVEN** задача `SDD-42` в репозитории `acme/payments` ожидает индексацию версии `sha-v3` спецификации `payments-api` (`search_index.status = "pending"`)
+- **WHEN** в хранилище поступает подтверждение `URIOwnership` для предыдущей версии `confirmed_sha256 = "sha-v2"` той же спецификации, а также успешное подтверждение синхронизации другого репозитория `acme/billing` (`payments-api` с `confirmed_sha256 = "sha-v3"`)
+- **THEN** `GET /api/v1/tasks/{id}/continuity` по-прежнему НЕ переводит `search_index.status` в `"confirmed"` (оставляя `pending` или `queued` с указанием устаревшего `indexed_sha256 = "sha-v2"`)
+- **WHEN** подтверждается `URIOwnership` именно для URI спецификации `acme/payments/payments-api` с `confirmed_sha256 = "sha-v3"` и `publication_status = "confirmed"`
+- **THEN** `search_index.status` переходит в `"confirmed"`, а `search_availability` становится `"ready"`.
+
+### Requirement: Вычисляемая при чтении сводка продолжения задачи и актуального решения (`adea3ba4`)
+
+Сервис `TaskContinuityService` (`internal/service/task_continuity_service.go`) и эндпоинт `GET /api/v1/tasks/{id}/continuity` MUST вычислять при чтении из существующих записей (`tasks`, `action_pages`/чекпоинты, `workflows`, `specs`/`spec_revisions`, `admissions`, `task_messages`, `task_handoffs`, `agent_leases`, `actors`) с соблюдением ACL единую сводку продолжения работы, одинаково отображаемую в `/tasks/{id}` и CLI (`ctx agent team-task`, `ctx agent close`, `ctx agent finish`), без изменения назначения исполнителя:
+- определять текущий снимок (`current_snapshot`) и результат проверки (`verification`);
+- определять, какое решение действует (`active_decision`) и какое стало историческим (`historical_decision`), со ссылкой на соответствующую страницу решения (`/pages/{id}` или `/reviews/{id}`);
+- если после одобрения снимка `A` появился новый снимок `B`, объявлять `B` текущим снимком, показывать решение по `A` как историческое и указывать, что для `B` требуется ревью; при наличии открытой страницы для `B` ссылка следующего шага MUST вести именно на страницу для `B`;
+- явно называть допустимый следующий шаг (`next_step`) и кто может его выполнить (`eligible_actors`);
+- после завершения задачи (`status == done` или `archived`) заменять сводку ожидания на ссылку на итоговый коммит (`final_commit`);
+- для старых задач без данных о снимке или подтверждений явно перечислять в `missing_confirmations[]`, какое именно подтверждение отсутствует, не подменяя его вымышленным статусом.
+
+#### Scenario: После одобрения снимка A появился снимок B с открытой страницей ревью
+- **GIVEN** по задаче `SDD-77` страница чекпоинта `P-A` получила одобрение для снимка `snap-A`, после чего появился новый снимок `snap-B` и открыта новая страница ревью `P-B` (`status = open`, `target_sha256 = "snap-B"`, получатель `reviewer-1`)
+- **WHEN** исполнитель в новом сеансе открывает задачу по ключу через `GET /api/v1/tasks/{id}/continuity` и через CLI `ctx agent team-task open`
+- **THEN** сводка называет `snap-B` текущим снимком (`current_snapshot`), помечает решение по `P-A` (`snap-A`) как историческое (`historical_decision`), не объявляет его действующим (`active_decision == nil`), указывает что для `snap-B` требуется ревью, включает `reviewer-1` в `eligible_actors`, и ссылка `next_step.action_url` ведет непосредственно на `/pages/{P-B}`.
+
+#### Scenario: Завершение задачи переключает сводку на итоговый коммит, а старая задача без снимка сообщает об отсутствии подтверждения
+- **GIVEN** завершенная задача `T-done` (`status = done`) с отчетом `ExecutionReport` (`commit_sha = "commit-bbb222"`) и историческая задача `T-legacy` (`status = in_review`) без записей `workflow`, `admissions`, `spec_id` и `target_sha256` на страницах действий
+- **WHEN** авторизованный участник запрашивает `GET /api/v1/tasks/{T-done}/continuity` и `GET /api/v1/tasks/{T-legacy}/continuity`
+- **THEN** для `T-done` сводка имеет `state = "completed"` и содержит ссылку и SHA итогового коммита `commit-bbb222` в `final_commit`
+- **AND** для `T-legacy` сводка не фабрикует действующее решение и явно перечисляет отсутствующие подтверждения (`snapshot_ref`, `review_decision`, `verification_admission`) в `missing_confirmations`.

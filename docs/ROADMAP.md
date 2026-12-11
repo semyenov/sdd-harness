@@ -3,7 +3,7 @@
 Документ фиксирует результаты сквозного концептуального аудита репозитория по 4 срезам (Context Graph, Backend/Storage, SDD Workflow/Agent DX, Web UI/Design System) и актуальный статус реализации по волнам.
 
 > [!NOTE]
-> Большинство архитектурных инициатив Волны 1 и Волны 2 уже реализованы в `main` и закреплены в [ADR-0001](./adr/ADR-0001-service-layer-and-narrow-store-ports.md), [ADR-0002](./adr/ADR-0002-pure-go-templ-ssr-and-doc-switcher.md) и [ADR-0003](./adr/ADR-0003-harness-policy-modularization-and-session-boundary.md).
+> Инициативы Волн 1-3, сквозная связность C1-C4 / Specs / Tasks / единые канонические URL (`sdd-101`, `SDD-99`, `SDD-100`) и комплексное усиление безопасности/надежности реализованы к релизу `v0.5.0` (см. [CHANGELOG.md](../CHANGELOG.md), [ADR-0001](./adr/ADR-0001-service-layer-and-narrow-store-ports.md), [ADR-0002](./adr/ADR-0002-pure-go-templ-ssr-and-doc-switcher.md) и [ADR-0003](./adr/ADR-0003-harness-policy-modularization-and-session-boundary.md)).
 
 ## Волна 1 (реализовано)
 
@@ -41,9 +41,23 @@
     - Атомарное авто-закрытие устаревшей страницы чекпоинта, `--wait`, авто-snapshot при `finish` и wakeup через `ctx daemon` (`additionalContext` для `agy`, `codex`, `pi-go`).
 11. **`[x]` Read-only коннектор Jira и Local-First / Solo Mode**:
     - Интеграция read-only коннектора Jira в `/proposals` и штатный локальный режим `ctx init --local` без обязательного Hub на старте.
-12. **`[ ]` Модернизация генератора GitHub Pages (`scripts/gen_pages.go`)**:
-    - Включение `docs/ROADMAP.md` и `docs/adr/ADR-*.md`, YAML frontmatter бейджи, GitHub Alerts, правое оглавление (TOC), поиск `Cmd+K` (`_site/search-index.json`), кнопки "Копировать", мобильное меню и переключатель темы (OpenSpec `improve-git-pages-docs`).
+12. **`[x]` Модернизация генератора GitHub Pages (`scripts/gen_pages.go`)**:
+    - Включение `docs/ROADMAP.md` и `docs/adr/ADR-*.md`, YAML frontmatter бейджи, GitHub Alerts, правое оглавление (TOC), поиск `Cmd+K` (`_site/search-index.json`), кнопки "Копировать", мобильное меню, переключатель темы и синхронизация проверки артефакта в `Makefile` / CI (`-tags pagesgen ./scripts`).
 13. **`[ ]` Консолидация оставшихся исторических директорий в `openspec/specs/`**:
-    - Планомерное слияние исторических папок (`52` спецификации) обратно в `11` канонических доменов из `openspec/config.yaml`.
+    - Планомерное слияние исторических папок обратно в `11` канонических доменов из `openspec/config.yaml`.
 14. **`[ ]` Сокращение стоимости `MemoryStore`**:
     - Поэтапный переход интеграционных тестов на ephemeral PostgreSQL 17 и узкие сервисные моки поверх доменных портов из `ADR-0001`.
+
+## Волна 4 и релиз `v0.5.0` (сквозная связность и hardening -- реализовано)
+
+15. **`[x]` Единые канонические URL и связность C2 -> C3 -> Specs (`sdd-101`, Волна 1)**:
+    - Реестры зарезервированных сегментов L1/L2, валидатор slug, построитель URL и `AuditURLCollisions` в `internal/contracts`, таблица `spec_revisions`, уникальность `(project_id, repo_slug)` и регистронезависимый `(project_key, ticket_key)`.
+    - Канонические адреса `/<project>/tasks/<key>`, `/<project>/architecture`, `/<project>/<repo>/architecture`, `/<project>/<repo>/specs/<slug>`, `/revisions/<rev>` и переходы C2/C3 -> Specs -> Consumers.
+16. **`[x]` Граф трассируемости задач, спецификаций и сценариев (`SDD-99`, Волна 2)**:
+    - Таблица `task_spec_links`, `admissions.task_id`, `TaskTraceabilityService`, двусторонние проекции `/api/v1/tasks/{id}/traceability` и `/api/v1/specs/{slug}/traceability`, непереносимость проверок сценариев между ревизиями (`stale`).
+17. **`[x]` Pure-Go C1-C4 трассировщик кода и основания ребер (`SDD-100`, Волна 3)**:
+    - Детерминированный трассировщик `internal/openspec/c4_trace.go` с 4 видами `EdgeEvidenceKind` (`manifest_declaration`, `allowed_import`, `code_symbol`, `di_wiring`), обратным разрешением `ReverseResolveC4`, `DetectSpecDriftWithManifest` и read-only API `/api/v1/architecture/trace` / `/reverse`.
+18. **`[x]` ADR-линковка, 3 факта завершения (`0e838558`) и сводка продолжения (`adea3ba4`) (Волна 4)**:
+    - Сквозная связка ADR с архитектурой и задачами, формализация 3 фактов завершения и структурированная сводка продолжения для передачи задач между сессиями.
+19. **`[x]` Усиление безопасности, надежности PG 17 / River / Confluence / Daemon и чистота сборки `v0.5.0`**:
+    - Санитизация PAT в `/api/v1/sources`, RBAC `/repos/register` и `/adrs/{id}/approve`, `/mcp` `WithActorIdentity`, `/install.sh` Host allowlist + Windows `.exe`, одноэкземплярный `flock` демона, синхронизация `AuditSpool` и `*SessionBinding`, структурированные классы ошибок River/reconciler, пагинация и `crypto/rand` retry/backoff в Confluence DC, `govulncheck` и `golangci-lint` с нулем замечаний.

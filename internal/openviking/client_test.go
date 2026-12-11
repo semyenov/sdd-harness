@@ -620,3 +620,257 @@ func TestClientPutResourceExhausted409AndDeadlineAfter409DoNotTripBreaker(t *tes
 		}
 	})
 }
+
+type fakeTimeoutNetErr struct{}
+
+func (fakeTimeoutNetErr) Error() string   { return "i/o timeout" }
+func (fakeTimeoutNetErr) Timeout() bool   { return true }
+func (fakeTimeoutNetErr) Temporary() bool { return true }
+
+func TestWrapSanitizedErrorClassifiesHTTPAndCircuitOpen(t *testing.T) {
+	uri := "viking://resources/specs/test.md"
+
+	cases := []struct {
+		name       string
+		in         error
+		wantKind   ErrorKind
+		wantStatus int
+		wantCode   string
+		wantIs     []error
+		wantNotIs  []error
+	}{
+		{
+			name:       "http 403",
+			in:         &ovsdk.Error{StatusCode: http.StatusForbidden, Code: "FORBIDDEN", Message: "raw secret body"},
+			wantKind:   ErrorKindHTTP4xx,
+			wantStatus: http.StatusForbidden,
+			wantCode:   "FORBIDDEN",
+			wantNotIs:  []error{ErrUnavailable, ErrPathBusy, ErrNotFound, ErrCircuitOpen},
+		},
+		{
+			name:       "http 404",
+			in:         &ovsdk.Error{StatusCode: http.StatusNotFound, Code: "NOT_FOUND", Message: "missing"},
+			wantKind:   ErrorKindHTTP4xx,
+			wantStatus: http.StatusNotFound,
+			wantCode:   "NOT_FOUND",
+			wantIs:     []error{ErrNotFound},
+			wantNotIs:  []error{ErrUnavailable, ErrCircuitOpen},
+		},
+		{
+			name:       "http 409 path_busy",
+			in:         &ovsdk.Error{StatusCode: http.StatusConflict, Code: "CONFLICT", Message: "ResourceBusyError"},
+			wantKind:   ErrorKindConflict409,
+			wantStatus: http.StatusConflict,
+			wantCode:   "CONFLICT",
+			wantIs:     []error{ErrPathBusy},
+			wantNotIs:  []error{ErrUnavailable, ErrCircuitOpen},
+		},
+		{
+			name:       "http 409 non busy",
+			in:         &ovsdk.Error{StatusCode: http.StatusConflict, Code: "ALREADY_EXISTS", Message: "duplicate"},
+			wantKind:   ErrorKindConflict409,
+			wantStatus: http.StatusConflict,
+			wantCode:   "ALREADY_EXISTS",
+			wantNotIs:  []error{ErrPathBusy, ErrUnavailable, ErrCircuitOpen},
+		},
+		{
+			name:       "http 429",
+			in:         &ovsdk.Error{StatusCode: http.StatusTooManyRequests, Code: "RATE_LIMIT", Message: "slow down"},
+			wantKind:   ErrorKindHTTP4xx,
+			wantStatus: http.StatusTooManyRequests,
+			wantCode:   "RATE_LIMIT",
+			wantIs:     []error{ErrUnavailable},
+			wantNotIs:  []error{ErrCircuitOpen},
+		},
+		{
+			name:       "http 503",
+			in:         &ovsdk.Error{StatusCode: http.StatusServiceUnavailable, Code: "UNAVAILABLE", Message: "upstream down"},
+			wantKind:   ErrorKindHTTP5xx,
+			wantStatus: http.StatusServiceUnavailable,
+			wantCode:   "UNAVAILABLE",
+			wantIs:     []error{ErrUnavailable},
+			wantNotIs:  []error{ErrCircuitOpen},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := wrapSanitizedError("put", uri, tc.in)
+			var re *RemoteError
+			if !errors.As(err, &re) {
+				t.Fatalf("expected *RemoteError via errors.As, got %T (%v)", err, err)
+			}
+			if re.Kind != tc.wantKind || re.StatusCode != tc.wantStatus || re.Code != tc.wantCode {
+				t.Fatalf("got RemoteError{Kind:%q Status:%d Code:%q}, want {%q %d %q}",
+					re.Kind, re.StatusCode, re.Code, tc.wantKind, tc.wantStatus, tc.wantCode)
+			}
+			for _, target := range tc.wantIs {
+				if !errors.Is(err, target) {
+					t.Fatalf("expected errors.Is(err, %v) == true, got false (%v)", target, err)
+				}
+			}
+			for _, target := range tc.wantNotIs {
+				if errors.Is(err, target) {
+					t.Fatalf("expected errors.Is(err, %v) == false, got true (%v)", target, err)
+				}
+			}
+
+			// Re-wrapping an already structured RemoteError must preserve metadata instead of degrading to transport.
+			rewrapped := wrapSanitizedError("put", uri, err)
+			var re2 *RemoteError
+			if !errors.As(rewrapped, &re2) || re2.Kind != tc.wantKind || re2.StatusCode != tc.wantStatus {
+				t.Fatalf("re-wrapping RemoteError degraded metadata: %+v", re2)
+			}
+		})
+	}
+
+	t.Run("circuit open via client and relations", func(t *testing.T) {
+		var hits atomic.Int32
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			hits.Add(1)
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write([]byte(`{"status":"error","error":{"code":"UNAVAILABLE","message":"down"}}`))
+		}))
+		defer srv.Close()
+
+		c := NewClientWithConfig(ClientConfig{
+			BaseURL:          srv.URL,
+			BreakerThreshold: 2,
+			BreakerCooldown:  time.Minute,
+		})
+		defer c.CloseIdleConnections()
+
+		for range 2 {
+			err := c.PutResource(context.Background(), uri, "T", "Body", nil)
+			var re *RemoteError
+			if !errors.As(err, &re) || re.Kind != ErrorKindHTTP5xx || re.StatusCode != http.StatusServiceUnavailable {
+				t.Fatalf("expected HTTP 503 RemoteError, got %v", err)
+			}
+		}
+
+		// Third call must short-circuit with circuit_open without hitting the server.
+		err := c.PutResource(context.Background(), uri, "T", "Body", nil)
+		if hits.Load() != 2 {
+			t.Fatalf("expected circuit breaker to skip HTTP call, hits=%d", hits.Load())
+		}
+		var re *RemoteError
+		if !errors.As(err, &re) || re.Kind != ErrorKindCircuitOpen || re.StatusCode != 0 {
+			t.Fatalf("expected circuit_open RemoteError, got %+v (%v)", re, err)
+		}
+		if !errors.Is(err, ErrUnavailable) || !errors.Is(err, ErrCircuitOpen) {
+			t.Fatalf("expected ErrUnavailable and ErrCircuitOpen, got %v", err)
+		}
+		if !strings.Contains(err.Error(), "circuit open") {
+			t.Fatalf("expected 'circuit open' in error string for compat, got %q", err.Error())
+		}
+
+		// Client.Relations must also emit *RemoteError with ErrorKindCircuitOpen when breaker is open.
+		_, relErr := c.Relations(context.Background(), uri)
+		var relRE *RemoteError
+		if !errors.As(relErr, &relRE) || relRE.Kind != ErrorKindCircuitOpen || !errors.Is(relErr, ErrCircuitOpen) || !errors.Is(relErr, ErrUnavailable) {
+			t.Fatalf("expected Relations circuit_open RemoteError, got %+v (%v)", relRE, relErr)
+		}
+	})
+}
+
+func TestWrapSanitizedErrorClassifiesTimeoutCancelAndTransport(t *testing.T) {
+	uri := "viking://resources/specs/net.md"
+
+	t.Run("deadline exceeded", func(t *testing.T) {
+		err := wrapSanitizedError("put", uri, context.DeadlineExceeded)
+		var re *RemoteError
+		if !errors.As(err, &re) || re.Kind != ErrorKindTimeout || re.StatusCode != 0 {
+			t.Fatalf("expected timeout RemoteError, got %+v (%v)", re, err)
+		}
+		if !errors.Is(err, context.DeadlineExceeded) || !errors.Is(err, ErrUnavailable) {
+			t.Fatalf("expected DeadlineExceeded and ErrUnavailable, got %v", err)
+		}
+	})
+
+	t.Run("net timeout", func(t *testing.T) {
+		err := wrapSanitizedError("find", uri, fakeTimeoutNetErr{})
+		var re *RemoteError
+		if !errors.As(err, &re) || re.Kind != ErrorKindTimeout || re.StatusCode != 0 || !errors.Is(err, ErrUnavailable) {
+			t.Fatalf("expected timeout RemoteError for net.Error timeout, got %+v (%v)", re, err)
+		}
+	})
+
+	t.Run("context canceled", func(t *testing.T) {
+		err := wrapSanitizedError("find", uri, context.Canceled)
+		var re *RemoteError
+		if !errors.As(err, &re) || re.Kind != ErrorKindCanceled || re.StatusCode != 0 {
+			t.Fatalf("expected canceled RemoteError, got %+v (%v)", re, err)
+		}
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("expected context.Canceled, got %v", err)
+		}
+	})
+
+	t.Run("transport error on closed server", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+		closedURL := srv.URL
+		srv.Close()
+
+		c := NewClientWithConfig(ClientConfig{
+			BaseURL:          closedURL,
+			BreakerThreshold: 5,
+		})
+		defer c.CloseIdleConnections()
+
+		err := c.PutResource(context.Background(), uri, "T", "Body", nil)
+		var re *RemoteError
+		if !errors.As(err, &re) || re.Kind != ErrorKindTransport || re.StatusCode != 0 {
+			t.Fatalf("expected transport RemoteError, got %+v (%v)", re, err)
+		}
+		if !errors.Is(err, ErrUnavailable) {
+			t.Fatalf("expected ErrUnavailable, got %v", err)
+		}
+	})
+}
+
+func TestWrapSanitizedErrorStripsSensitiveSDKMessageAndCode(t *testing.T) {
+	uri := "viking://resources/specs/safe.md"
+	rawSecret := "tok_" + "sensitive_value_1234567890"
+	rawEmail := "alice" + "@example.invalid"
+
+	badCodes := []string{
+		rawEmail,
+		"Bearer " + rawSecret,
+		"ERR:password=" + rawSecret,
+		"INVALID/PATH",
+		"code with spaces",
+		strings.Repeat("A", 80),
+		"код_кириллица",
+	}
+	for _, badCode := range badCodes {
+		err := wrapSanitizedError("put", uri, &ovsdk.Error{
+			StatusCode: http.StatusBadRequest,
+			Code:       badCode,
+			Message:    "leaked " + rawSecret + " for " + rawEmail,
+		})
+		var re *RemoteError
+		if !errors.As(err, &re) {
+			t.Fatalf("expected *RemoteError, got %T (%v)", err, err)
+		}
+		if re.Code != "" {
+			t.Fatalf("expected unsafe code %q to be rejected to empty string, got %q", badCode, re.Code)
+		}
+		if strings.Contains(err.Error(), rawSecret) || strings.Contains(err.Error(), rawEmail) || strings.Contains(err.Error(), "leaked") {
+			t.Fatalf("sensitive SDK payload leaked into RemoteError.Error(): %q", err.Error())
+		}
+	}
+
+	// Valid ASCII allowlist code must be preserved.
+	okErr := wrapSanitizedError("put", uri, &ovsdk.Error{
+		StatusCode: http.StatusForbidden,
+		Code:       "ACL_DENIED.v1-check",
+		Message:    "secret=" + rawSecret,
+	})
+	var okRE *RemoteError
+	if !errors.As(okErr, &okRE) || okRE.Code != "ACL_DENIED.v1-check" {
+		t.Fatalf("expected valid allowlist code preserved, got %+v", okRE)
+	}
+	if strings.Contains(okErr.Error(), rawSecret) {
+		t.Fatalf("raw message leaked into Error(): %q", okErr.Error())
+	}
+}

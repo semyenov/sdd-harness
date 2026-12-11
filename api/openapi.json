@@ -620,6 +620,9 @@
           },
           "spec_sha256": {
             "type": "string"
+          },
+          "task_id": {
+            "type": "string"
           }
         },
         "required": [
@@ -1634,6 +1637,197 @@
         ],
         "type": "object"
       },
+      "ContinuityActor": {
+        "additionalProperties": false,
+        "properties": {
+          "actor_id": {
+            "type": "string"
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "actor_id",
+          "display_name"
+        ],
+        "type": "object"
+      },
+      "ContinuityCheckResult": {
+        "additionalProperties": false,
+        "properties": {
+          "checks_passed": {
+            "type": "boolean"
+          },
+          "commit_sha": {
+            "type": "string"
+          },
+          "passed_count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "recorded_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "short_ref": {
+            "type": "string"
+          },
+          "snapshot_ref": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "total_count": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "checks_passed",
+          "passed_count",
+          "total_count",
+          "source"
+        ],
+        "type": "object"
+      },
+      "ContinuityCommitRef": {
+        "additionalProperties": false,
+        "properties": {
+          "branch": {
+            "type": "string"
+          },
+          "commit_sha": {
+            "type": "string"
+          },
+          "confirmed_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "repo_id": {
+            "type": "string"
+          },
+          "short_sha": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "url_path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "commit_sha",
+          "short_sha",
+          "source"
+        ],
+        "type": "object"
+      },
+      "ContinuityDecision": {
+        "additionalProperties": false,
+        "properties": {
+          "actor_id": {
+            "type": "string"
+          },
+          "actor_name": {
+            "type": "string"
+          },
+          "decided_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "page_id": {
+            "type": "string"
+          },
+          "short_ref": {
+            "type": "string"
+          },
+          "snapshot_ref": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "url_path": {
+            "type": "string"
+          },
+          "verdict": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "verdict"
+        ],
+        "type": "object"
+      },
+      "ContinuityNextStep": {
+        "additionalProperties": false,
+        "properties": {
+          "action_label": {
+            "type": "string"
+          },
+          "action_url": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "page_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "label"
+        ],
+        "type": "object"
+      },
+      "ContinuitySnapshot": {
+        "additionalProperties": false,
+        "properties": {
+          "revision": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "short_ref": {
+            "type": "string"
+          },
+          "snapshot_ref": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "snapshot_ref",
+          "short_ref",
+          "source"
+        ],
+        "type": "object"
+      },
       "ContractExpose": {
         "additionalProperties": false,
         "properties": {
@@ -1982,6 +2176,18 @@
           "description": {
             "type": "string"
           },
+          "expected_outcome": {
+            "type": "string"
+          },
+          "goal": {
+            "type": "string"
+          },
+          "idempotency_key": {
+            "type": "string"
+          },
+          "link_role": {
+            "type": "string"
+          },
           "phase": {
             "type": "string"
           },
@@ -2005,7 +2211,24 @@
             "nullable": true,
             "type": "array"
           },
+          "requirement_refs": {
+            "items": {
+              "type": "string"
+            },
+            "nullable": true,
+            "type": "array"
+          },
+          "scenario_ids": {
+            "items": {
+              "type": "string"
+            },
+            "nullable": true,
+            "type": "array"
+          },
           "spec_id": {
+            "type": "string"
+          },
+          "spec_slug": {
             "type": "string"
           },
           "status": {
@@ -2165,6 +2388,25 @@
         },
         "required": [
           "capability",
+          "deleted"
+        ],
+        "type": "object"
+      },
+      "DeleteTaskSpecLinkOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "example": "https://example.com/schemas/DeleteTaskSpecLinkOutputBody.json",
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "deleted": {
+            "type": "boolean"
+          }
+        },
+        "required": [
           "deleted"
         ],
         "type": "object"
@@ -2350,6 +2592,40 @@
         ],
         "type": "object"
       },
+      "GitCommitFact": {
+        "additionalProperties": false,
+        "properties": {
+          "branch": {
+            "type": "string"
+          },
+          "commit_sha": {
+            "type": "string"
+          },
+          "confirmed_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "message_id": {
+            "type": "string"
+          },
+          "repo_id": {
+            "type": "string"
+          },
+          "short_sha": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "type": "object"
+      },
       "HandoffActionInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -2411,6 +2687,59 @@
           "status",
           "postgres_ok",
           "openviking_ok"
+        ],
+        "type": "object"
+      },
+      "HubSpecPublicationFact": {
+        "additionalProperties": false,
+        "properties": {
+          "approved_sha256": {
+            "type": "string"
+          },
+          "confirmed_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "last_error": {
+            "type": "string"
+          },
+          "material_id": {
+            "type": "string"
+          },
+          "material_version_id": {
+            "type": "string"
+          },
+          "repo_id": {
+            "type": "string"
+          },
+          "revision": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "short_sha": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "spec_id": {
+            "type": "string"
+          },
+          "spec_slug": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "viking_uri": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
         ],
         "type": "object"
       },
@@ -3260,6 +3589,22 @@
           "id",
           "name",
           "role"
+        ],
+        "type": "object"
+      },
+      "MissingConfirmation": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
         ],
         "type": "object"
       },
@@ -4170,6 +4515,58 @@
         ],
         "type": "object"
       },
+      "RecordScenarioEvidenceRequestInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "example": "https://example.com/schemas/RecordScenarioEvidenceRequestInputBody.json",
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "admission_id": {
+            "type": "string"
+          },
+          "commit_sha": {
+            "type": "string"
+          },
+          "evidence_hash": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "requirement_ref": {
+            "type": "string"
+          },
+          "scenario_id": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "spec_id": {
+            "type": "string"
+          },
+          "spec_revision": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "spec_sha256": {
+            "type": "string"
+          },
+          "status": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "scenario_id",
+          "status",
+          "evidence_hash"
+        ],
+        "type": "object"
+      },
       "RegisterRepoInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -4485,6 +4882,16 @@
             "readOnly": true,
             "type": "string"
           },
+          "c4_ref": {
+            "type": "string"
+          },
+          "c4_refs": {
+            "items": {
+              "type": "string"
+            },
+            "nullable": true,
+            "type": "array"
+          },
           "include_relations": {
             "type": "boolean"
           },
@@ -4542,10 +4949,41 @@
           "task_id": {
             "type": "string"
           },
+          "ticket_key": {
+            "type": "string"
+          },
           "tier": {
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "RequirementTraceItem": {
+        "additionalProperties": false,
+        "properties": {
+          "requirement_ref": {
+            "type": "string"
+          },
+          "scenario_ids": {
+            "items": {
+              "type": "string"
+            },
+            "nullable": true,
+            "type": "array"
+          },
+          "task_ids": {
+            "items": {
+              "type": "string"
+            },
+            "nullable": true,
+            "type": "array"
+          }
+        },
+        "required": [
+          "requirement_ref",
+          "task_ids",
+          "scenario_ids"
+        ],
         "type": "object"
       },
       "ResolveMaintainerOutputBody": {
@@ -4711,6 +5149,140 @@
         ],
         "type": "object"
       },
+      "ScenarioEvidenceEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "actor_id": {
+            "type": "string"
+          },
+          "admission_id": {
+            "type": "string"
+          },
+          "commit_sha": {
+            "type": "string"
+          },
+          "evidence_hash": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "requirement_ref": {
+            "type": "string"
+          },
+          "scenario_id": {
+            "type": "string"
+          },
+          "spec_id": {
+            "type": "string"
+          },
+          "spec_revision": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "spec_sha256": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "verified_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "spec_id",
+          "spec_revision",
+          "spec_sha256",
+          "scenario_id",
+          "status",
+          "evidence_hash",
+          "verified_at"
+        ],
+        "type": "object"
+      },
+      "ScenarioEvidenceRecord": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "example": "https://example.com/schemas/ScenarioEvidenceRecord.json",
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/ScenarioEvidenceEntry"
+            },
+            "nullable": true,
+            "type": "array"
+          },
+          "latest_status": {
+            "type": "string"
+          },
+          "requirement_ref": {
+            "type": "string"
+          },
+          "scenario_id": {
+            "type": "string"
+          },
+          "spec_id": {
+            "type": "string"
+          },
+          "task_id": {
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "spec_id",
+          "scenario_id",
+          "latest_status",
+          "history",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "ScenarioTraceStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "current_evidence": {
+            "$ref": "#/components/schemas/ScenarioEvidenceEntry"
+          },
+          "current_status": {
+            "type": "string"
+          },
+          "historical_evidence": {
+            "items": {
+              "$ref": "#/components/schemas/ScenarioEvidenceEntry"
+            },
+            "nullable": true,
+            "type": "array"
+          },
+          "requirement_ref": {
+            "type": "string"
+          },
+          "scenario_id": {
+            "type": "string"
+          },
+          "verified_on_current_revision": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "scenario_id",
+          "current_status",
+          "verified_on_current_revision",
+          "historical_evidence"
+        ],
+        "type": "object"
+      },
       "SearchHit": {
         "additionalProperties": false,
         "properties": {
@@ -4759,6 +5331,40 @@
           "blob_sha256",
           "source_version",
           "score"
+        ],
+        "type": "object"
+      },
+      "SearchIndexFact": {
+        "additionalProperties": false,
+        "properties": {
+          "confirmed_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "indexed_sha256": {
+            "type": "string"
+          },
+          "last_error": {
+            "type": "string"
+          },
+          "repo_id": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "target_sha256": {
+            "type": "string"
+          },
+          "viking_uri": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
         ],
         "type": "object"
       },
@@ -4870,6 +5476,38 @@
         ],
         "type": "object"
       },
+      "SpecLinkSuggestion": {
+        "additionalProperties": false,
+        "properties": {
+          "match_reason": {
+            "type": "string"
+          },
+          "repo_name": {
+            "type": "string"
+          },
+          "score": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "spec_id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "spec_id",
+          "slug",
+          "title",
+          "match_reason",
+          "score"
+        ],
+        "type": "object"
+      },
       "SpecRecord": {
         "additionalProperties": false,
         "properties": {
@@ -4946,6 +5584,143 @@
           "status",
           "revision",
           "updated_at"
+        ],
+        "type": "object"
+      },
+      "SpecScenarioTraceItem": {
+        "additionalProperties": false,
+        "properties": {
+          "commits": {
+            "items": {
+              "type": "string"
+            },
+            "nullable": true,
+            "type": "array"
+          },
+          "current_evidence": {
+            "$ref": "#/components/schemas/ScenarioEvidenceEntry"
+          },
+          "current_status": {
+            "type": "string"
+          },
+          "historical_evidence": {
+            "items": {
+              "$ref": "#/components/schemas/ScenarioEvidenceEntry"
+            },
+            "nullable": true,
+            "type": "array"
+          },
+          "linked_task_ids": {
+            "items": {
+              "type": "string"
+            },
+            "nullable": true,
+            "type": "array"
+          },
+          "requirement_ref": {
+            "type": "string"
+          },
+          "scenario_id": {
+            "type": "string"
+          },
+          "verified_on_current_revision": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "scenario_id",
+          "current_status",
+          "verified_on_current_revision",
+          "linked_task_ids",
+          "historical_evidence",
+          "commits"
+        ],
+        "type": "object"
+      },
+      "SpecTaskTraceItem": {
+        "additionalProperties": false,
+        "properties": {
+          "admissions": {
+            "items": {
+              "$ref": "#/components/schemas/Admission"
+            },
+            "nullable": true,
+            "type": "array"
+          },
+          "link": {
+            "$ref": "#/components/schemas/TaskSpecLink"
+          },
+          "revision_drifted": {
+            "type": "boolean"
+          },
+          "task": {
+            "$ref": "#/components/schemas/TraceabilityTaskSummary"
+          }
+        },
+        "required": [
+          "task",
+          "link",
+          "revision_drifted",
+          "admissions"
+        ],
+        "type": "object"
+      },
+      "SpecTraceability": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "example": "https://example.com/schemas/SpecTraceability.json",
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "admissions": {
+            "items": {
+              "$ref": "#/components/schemas/Admission"
+            },
+            "nullable": true,
+            "type": "array"
+          },
+          "requirements": {
+            "items": {
+              "$ref": "#/components/schemas/RequirementTraceItem"
+            },
+            "nullable": true,
+            "type": "array"
+          },
+          "scenarios": {
+            "items": {
+              "$ref": "#/components/schemas/SpecScenarioTraceItem"
+            },
+            "nullable": true,
+            "type": "array"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/TraceabilitySpecSummary"
+          },
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/SpecTaskTraceItem"
+            },
+            "nullable": true,
+            "type": "array"
+          },
+          "unverified_scenarios": {
+            "items": {
+              "type": "string"
+            },
+            "nullable": true,
+            "type": "array"
+          }
+        },
+        "required": [
+          "spec",
+          "tasks",
+          "requirements",
+          "scenarios",
+          "unverified_scenarios",
+          "admissions"
         ],
         "type": "object"
       },
@@ -5189,6 +5964,108 @@
           "revision",
           "created_at",
           "updated_at"
+        ],
+        "type": "object"
+      },
+      "TaskCompletionFacts": {
+        "additionalProperties": false,
+        "properties": {
+          "acceptance_status": {
+            "type": "string"
+          },
+          "git_commit": {
+            "$ref": "#/components/schemas/GitCommitFact"
+          },
+          "hub_spec_publication": {
+            "$ref": "#/components/schemas/HubSpecPublicationFact"
+          },
+          "retry_source_name": {
+            "type": "string"
+          },
+          "retryable": {
+            "type": "boolean"
+          },
+          "search_availability": {
+            "type": "string"
+          },
+          "search_index": {
+            "$ref": "#/components/schemas/SearchIndexFact"
+          }
+        },
+        "required": [
+          "acceptance_status",
+          "search_availability",
+          "retryable",
+          "git_commit",
+          "hub_spec_publication",
+          "search_index"
+        ],
+        "type": "object"
+      },
+      "TaskContinuitySummary": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "example": "https://example.com/schemas/TaskContinuitySummary.json",
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "active_decision": {
+            "$ref": "#/components/schemas/ContinuityDecision"
+          },
+          "completion_facts": {
+            "$ref": "#/components/schemas/TaskCompletionFacts"
+          },
+          "current_snapshot": {
+            "$ref": "#/components/schemas/ContinuitySnapshot"
+          },
+          "eligible_actors": {
+            "items": {
+              "$ref": "#/components/schemas/ContinuityActor"
+            },
+            "nullable": true,
+            "type": "array"
+          },
+          "final_commit": {
+            "$ref": "#/components/schemas/ContinuityCommitRef"
+          },
+          "historical_decision": {
+            "$ref": "#/components/schemas/ContinuityDecision"
+          },
+          "missing_confirmations": {
+            "items": {
+              "$ref": "#/components/schemas/MissingConfirmation"
+            },
+            "nullable": true,
+            "type": "array"
+          },
+          "next_step": {
+            "$ref": "#/components/schemas/ContinuityNextStep"
+          },
+          "state": {
+            "type": "string"
+          },
+          "task_id": {
+            "type": "string"
+          },
+          "task_status": {
+            "type": "string"
+          },
+          "ticket_key": {
+            "type": "string"
+          },
+          "verification": {
+            "$ref": "#/components/schemas/ContinuityCheckResult"
+          }
+        },
+        "required": [
+          "task_id",
+          "task_status",
+          "state",
+          "next_step",
+          "completion_facts"
         ],
         "type": "object"
       },
@@ -5500,6 +6377,142 @@
         ],
         "type": "object"
       },
+      "TaskSpecLink": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "example": "https://example.com/schemas/TaskSpecLink.json",
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "link_role": {
+            "type": "string"
+          },
+          "requirement_refs": {
+            "items": {
+              "type": "string"
+            },
+            "nullable": true,
+            "type": "array"
+          },
+          "scenario_ids": {
+            "items": {
+              "type": "string"
+            },
+            "nullable": true,
+            "type": "array"
+          },
+          "spec_id": {
+            "type": "string"
+          },
+          "spec_revision": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "spec_sha256": {
+            "type": "string"
+          },
+          "task_id": {
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "task_id",
+          "spec_id",
+          "spec_revision",
+          "spec_sha256",
+          "requirement_refs",
+          "scenario_ids",
+          "link_role",
+          "created_at",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "TaskSpecLinkProjection": {
+        "additionalProperties": false,
+        "properties": {
+          "legacy_spec_id": {
+            "type": "boolean"
+          },
+          "link": {
+            "$ref": "#/components/schemas/TaskSpecLink"
+          },
+          "revision_drifted": {
+            "type": "boolean"
+          },
+          "scenarios": {
+            "items": {
+              "$ref": "#/components/schemas/ScenarioTraceStatus"
+            },
+            "nullable": true,
+            "type": "array"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/TraceabilitySpecSummary"
+          }
+        },
+        "required": [
+          "link",
+          "spec",
+          "revision_drifted",
+          "scenarios"
+        ],
+        "type": "object"
+      },
+      "TaskSpecLinksView": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "example": "https://example.com/schemas/TaskSpecLinksView.json",
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/TaskSpecLink"
+            },
+            "nullable": true,
+            "type": "array"
+          },
+          "missing_spec_link": {
+            "type": "boolean"
+          },
+          "suggestions": {
+            "items": {
+              "$ref": "#/components/schemas/SpecLinkSuggestion"
+            },
+            "nullable": true,
+            "type": "array"
+          },
+          "task_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "missing_spec_link",
+          "links",
+          "suggestions"
+        ],
+        "type": "object"
+      },
       "TaskSubscription": {
         "additionalProperties": false,
         "properties": {
@@ -5563,6 +6576,90 @@
         ],
         "type": "object"
       },
+      "TaskSyncIndexBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "example": "https://example.com/schemas/TaskSyncIndexBody.json",
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "already_indexed": {
+            "type": "boolean"
+          },
+          "continuity": {
+            "$ref": "#/components/schemas/TaskContinuitySummary"
+          },
+          "queued": {
+            "type": "boolean"
+          },
+          "retry_error": {
+            "type": "string"
+          },
+          "retry_triggered": {
+            "type": "boolean"
+          },
+          "source_name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "queued",
+          "retry_triggered",
+          "already_indexed",
+          "continuity"
+        ],
+        "type": "object"
+      },
+      "TaskTraceability": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "example": "https://example.com/schemas/TaskTraceability.json",
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "admissions": {
+            "items": {
+              "$ref": "#/components/schemas/TraceabilityAdmission"
+            },
+            "nullable": true,
+            "type": "array"
+          },
+          "missing_spec_link": {
+            "type": "boolean"
+          },
+          "spec_links": {
+            "items": {
+              "$ref": "#/components/schemas/TaskSpecLinkProjection"
+            },
+            "nullable": true,
+            "type": "array"
+          },
+          "suggestions": {
+            "items": {
+              "$ref": "#/components/schemas/SpecLinkSuggestion"
+            },
+            "nullable": true,
+            "type": "array"
+          },
+          "task": {
+            "$ref": "#/components/schemas/TraceabilityTaskSummary"
+          }
+        },
+        "required": [
+          "task",
+          "missing_spec_link",
+          "suggestions",
+          "spec_links",
+          "admissions"
+        ],
+        "type": "object"
+      },
       "TraceDiagnostic": {
         "additionalProperties": false,
         "properties": {
@@ -5586,6 +6683,94 @@
           "code",
           "severity",
           "message"
+        ],
+        "type": "object"
+      },
+      "TraceabilityAdmission": {
+        "additionalProperties": false,
+        "properties": {
+          "admission": {
+            "$ref": "#/components/schemas/Admission"
+          },
+          "direct_task_link": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "admission",
+          "direct_task_link"
+        ],
+        "type": "object"
+      },
+      "TraceabilitySpecSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "approved_sha256": {
+            "type": "string"
+          },
+          "current_revision": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "current_sha256": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "repo_name": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "title",
+          "status",
+          "current_revision",
+          "current_sha256"
+        ],
+        "type": "object"
+      },
+      "TraceabilityTaskSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "phase": {
+            "type": "string"
+          },
+          "source_proposal_id": {
+            "type": "string"
+          },
+          "spec_id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "ticket_key": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "status",
+          "phase"
         ],
         "type": "object"
       },
@@ -6052,6 +7237,52 @@
           "kind",
           "config"
         ],
+        "type": "object"
+      },
+      "UpsertTaskSpecLinkRequestInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "example": "https://example.com/schemas/UpsertTaskSpecLinkRequestInputBody.json",
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "link_role": {
+            "type": "string"
+          },
+          "repo_name": {
+            "type": "string"
+          },
+          "requirement_refs": {
+            "items": {
+              "type": "string"
+            },
+            "nullable": true,
+            "type": "array"
+          },
+          "scenario_ids": {
+            "items": {
+              "type": "string"
+            },
+            "nullable": true,
+            "type": "array"
+          },
+          "spec_id": {
+            "type": "string"
+          },
+          "spec_revision": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "spec_sha256": {
+            "type": "string"
+          },
+          "spec_slug": {
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "WatchdogStatus": {
@@ -10247,6 +11478,52 @@
         "summary": "Открыть или переиспользовать Go SSR Decision Page (/pages/{id}) для утверждения спецификации"
       }
     },
+    "/api/v1/specs/{slug}/traceability": {
+      "get": {
+        "operationId": "get-spec-traceability",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "repo",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecTraceability"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get reverse specification traceability graph (linked tasks, current-revision scenario status, historical checks, and commits)"
+      }
+    },
     "/api/v1/tasks": {
       "get": {
         "operationId": "list-tasks",
@@ -10465,6 +11742,56 @@
         "summary": "Update task fields using optimistic concurrency (expected_revision)"
       }
     },
+    "/api/v1/tasks/{id}/continuity": {
+      "get": {
+        "operationId": "get-task-continuity",
+        "parameters": [
+          {
+            "description": "Task UUID, ticket key, or change slug",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Task UUID, ticket key, or change slug",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskContinuitySummary"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Compute read-time task continuity summary and 3 verifiable completion facts",
+        "tags": [
+          "tasks"
+        ]
+      }
+    },
     "/api/v1/tasks/{id}/messages": {
       "get": {
         "operationId": "list-task-messages",
@@ -10558,6 +11885,277 @@
           }
         },
         "summary": "Отправить сообщение в асинхронный тред задачи"
+      }
+    },
+    "/api/v1/tasks/{id}/scenario-evidence": {
+      "post": {
+        "operationId": "record-task-scenario-evidence",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordScenarioEvidenceRequestInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScenarioEvidenceRecord"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Record revision-pinned verification evidence for an OpenSpec scenario"
+      }
+    },
+    "/api/v1/tasks/{id}/spec-links": {
+      "get": {
+        "operationId": "list-task-spec-links",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskSpecLinksView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List verified specification revision links for a task (or legacy gap with title suggestions)"
+      },
+      "post": {
+        "operationId": "upsert-task-spec-link",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpsertTaskSpecLinkRequestInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskSpecLink"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Bind or update a task-to-specification revision link (including manual linking of legacy tasks)"
+      }
+    },
+    "/api/v1/tasks/{id}/spec-links/{spec_id}": {
+      "delete": {
+        "operationId": "delete-task-spec-link",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "spec_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteTaskSpecLinkOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Remove a task-to-specification link"
+      }
+    },
+    "/api/v1/tasks/{id}/sync-index": {
+      "post": {
+        "operationId": "sync-task-index",
+        "parameters": [
+          {
+            "description": "Task UUID, ticket key, or change slug",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Task UUID, ticket key, or change slug",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskSyncIndexBody"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Idempotently retry source synchronization or search indexing for a task's bound spec",
+        "tags": [
+          "tasks"
+        ]
+      }
+    },
+    "/api/v1/tasks/{id}/traceability": {
+      "get": {
+        "operationId": "get-task-traceability",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskTraceability"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get forward task traceability graph (linked spec revisions, scenarios, historical checks, commits, and legacy gaps)"
       }
     },
     "/api/v1/tasks/{id}/workflow": {

@@ -112,9 +112,9 @@ func TestArchitectureInteractiveSVGAndDriftMarkers(t *testing.T) {
 		t.Fatalf("unexpected CSP header: %q", hdr.Get("Content-Security-Policy"))
 	}
 	for _, want := range []string{
-		`<a href="#c3-components" class="ctx-svg-link">`,
+		`<a href="/acme/payments-core/architecture?container=payments-api&amp;view=c3#c3-components" class="ctx-svg-link">`,
 		`<title>Контейнер payments-api`,
-		`<a href="/specs/payments-contract" class="ctx-svg-link">`,
+		`<a href="/acme/payments-core/specs/payments-contract" class="ctx-svg-link">`,
 		`id="c3-components"`,
 	} {
 		if !strings.Contains(c2Body, want) {
@@ -157,7 +157,7 @@ func TestArchitectureInteractiveSVGAndDriftMarkers(t *testing.T) {
 	for _, want := range []string{
 		`ctx-svg-edge-drift`,
 		`DRIFT: payments-contract`,
-		`<a href="/specs/payments-contract" class="ctx-svg-edge-link">`,
+		`<a href="/acme/payments-core/specs/payments-contract" class="ctx-svg-edge-link">`,
 	} {
 		if !strings.Contains(landBody, want) {
 			t.Fatalf("GET /architecture?view=landscape missing %q", want)

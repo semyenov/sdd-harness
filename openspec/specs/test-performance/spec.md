@@ -1,29 +1,29 @@
-# Spec: Test Performance and Deterministic Timers
+# Спецификация: производительность тестов и детерминированные таймеры
 
 ## Requirements
 
-### Requirement: Parallel execution of isolated ctxclient tests
-Safe, independent unit and git-worktree tests in `internal/ctxclient` MUST call `t.Parallel()` while keeping tests that call `t.Setenv` or mutate process-global state sequential.
+### Requirement: Параллельное выполнение изолированных тестов ctxclient
+Безопасные независимые модульные и git-worktree тесты в `internal/ctxclient` MUST вызывать `t.Parallel()`, оставляя последовательными тесты, которые вызывают `t.Setenv` или изменяют глобальное состояние процесса.
 
-#### Scenario: Parallel ctxclient test suite passes under race detector
-- **GIVEN** `internal/ctxclient` tests that operate on isolated `t.TempDir()` directories and `httptest.Server` instances without per-test `t.Setenv` or `t.Chdir`
-- **WHEN** `go test -race -count=1 ./internal/ctxclient/...` is executed
-- **THEN** all parallel and sequential tests pass with zero data races and total package wall-clock time is significantly reduced compared to sequential execution
+#### Scenario: Параллельный набор тестов ctxclient проходит под детектором гонок
+- **GIVEN** тесты `internal/ctxclient`, работающие с изолированными каталогами `t.TempDir()` и экземплярами `httptest.Server` без вызовов `t.Setenv` или `t.Chdir` в рамках теста
+- **WHEN** выполняется `go test -race -count=1 ./internal/ctxclient/...`
+- **THEN** все параллельные и последовательные тесты проходят с нулем гонок данных, а общее реальное время выполнения пакета существенно сокращается по сравнению с последовательным запуском
 
-### Requirement: Deterministic synctest coverage for harness TTL and timer logic
-Timer- and TTL-based expiration logic in `internal/harness` MUST have deterministic `testing/synctest` (`synctest.Test`) tests that advance virtual time without real wall-clock sleeps.
+### Requirement: Детерминированное покрытие synctest для логики TTL и таймеров harness
+Логика истечения по таймерам и TTL в `internal/harness` MUST иметь детерминированные тесты на базе `testing/synctest` (`synctest.Test`), продвигающие виртуальное время без реальных ожиданий по системным часам.
 
-#### Scenario: Remote lease TTL expires deterministically under synctest
-- **GIVEN** an `Engine` inside `synctest.Test` with a remote lease whose `ExpiresAt` is 5 minutes in the future
-- **WHEN** virtual time advances past 5 minutes via `time.Sleep` and `SyncRemoteLeases` runs
-- **THEN** the expired remote lease is dropped and no longer blocks worktree lease claims, completing in negligible real time
+#### Scenario: TTL удаленного lease детерминированно истекает под synctest
+- **GIVEN** экземпляр `Engine` внутри `synctest.Test` с удаленным lease, у которого `ExpiresAt` установлен на 5 минут в будущем
+- **WHEN** виртуальное время продвигается более чем на 5 минут через `time.Sleep` и выполняется `SyncRemoteLeases`
+- **THEN** истекший удаленный lease удаляется и больше не блокирует захват lease worktree, завершаясь за пренебрежимо малое реальное время
 
-#### Scenario: Peer presence TTL expires deterministically under synctest
-- **GIVEN** an `Engine` inside `synctest.Test` with a peer presence entry recorded at `time.Now()`
-- **WHEN** virtual time advances past `peerPresenceTTL` (10 minutes) via `time.Sleep`
-- **THEN** `PeerPresenceSnapshot` no longer returns the expired peer session
+#### Scenario: TTL присутствия пиров детерминированно истекает под synctest
+- **GIVEN** экземпляр `Engine` внутри `synctest.Test` с записью присутствия пира, зафиксированной в `time.Now()`
+- **WHEN** виртуальное время продвигается за пределы `peerPresenceTTL` (10 минут) через `time.Sleep`
+- **THEN** `PeerPresenceSnapshot` больше не возвращает истекшую сессию пира
 
-#### Scenario: Timer-gated daemon loop wakes at exact virtual deadline and cancels cleanly
-- **GIVEN** a goroutine waiting on `time.NewTimer` inside `synctest.Test`
-- **WHEN** `synctest.Wait()` confirms durable blocking and virtual time advances to the timer deadline
-- **THEN** the timer fires deterministically without real wall-clock delay and exits cleanly on context cancellation
+#### Scenario: Цикл демона на таймере пробуждается точно в виртуальный дедлайн и чисто завершается при отмене
+- **GIVEN** горутина, ожидающая `time.NewTimer` внутри `synctest.Test`
+- **WHEN** `synctest.Wait()` подтверждает устойчивую блокировку и виртуальное время продвигается до дедлайна таймера
+- **THEN** таймер срабатывает детерминированно без реальной задержки по системным часам и чисто завершается при отмене контекста

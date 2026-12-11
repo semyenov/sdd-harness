@@ -326,3 +326,30 @@ components:
 		t.Fatalf("expected explicit AllowedWritePaths to deny internal/harness/policy.go, got %+v", explicitDeny)
 	}
 }
+
+func TestPolicyEvaluateFailsClosedOnCorruptArchitectureYAML(t *testing.T) {
+	eng, err := NewPolicyEngine()
+	if err != nil {
+		t.Fatalf("NewPolicyEngine: %v", err)
+	}
+	root := t.TempDir()
+	archPath := filepath.Join(root, "openspec", "architecture.yaml")
+	if err := os.MkdirAll(filepath.Dir(archPath), 0o755); err != nil {
+		t.Fatalf("mkdir openspec: %v", err)
+	}
+	if err := os.WriteFile(archPath, []byte("schema_version: v1\ncomponents: [:::corrupt\n"), 0o600); err != nil {
+		t.Fatalf("write corrupt architecture.yaml: %v", err)
+	}
+
+	resp := eng.Evaluate(ToolCheckInput{
+		Phase:          contracts.PhaseImplement,
+		SpecSHA256:     "deadbeef",
+		WorktreeRoot:   root,
+		PinnedSpecPath: "openspec/specs/c3-write-scope/spec.md",
+		ToolName:       "write_file",
+		ToolArgs:       map[string]any{"path": "internal/harness/policy.go"},
+	})
+	if resp.Decision != hookwire.DecisionDeny || resp.Status != StatusC3WriteScopeViolation {
+		t.Fatalf("expected fail-closed deny with %q on corrupt architecture.yaml, got %+v", StatusC3WriteScopeViolation, resp)
+	}
+}

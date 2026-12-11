@@ -19,13 +19,74 @@ import (
 
 type BriefCmd struct {
 	Dir  string `default:"." help:"Каталог worktree или репозитория для брифинга"`
+	Full bool   `name:"full" help:"Показать полный список worktree, волн и попарных конфликтов merge-tree"`
 	JSON bool   `name:"json" help:"Вывести машиночитаемый брифинг в формате JSON"`
 }
 
+func formatBriefCLICommand(cmd string, isAgent bool) string {
+	if !isAgent {
+		return cmd
+	}
+	trimmed := strings.TrimSpace(cmd)
+	switch {
+	case trimmed == "ctx start <slug>":
+		return `ctx agent start <slug> --why "..."`
+	case strings.HasPrefix(trimmed, "ctx start "):
+		return "ctx agent start " + strings.TrimPrefix(trimmed, "ctx start ")
+	case strings.HasPrefix(trimmed, "ctx worktree sync"):
+		return "ctx agent sync"
+	case strings.HasPrefix(trimmed, "ctx spec "):
+		return "ctx agent spec " + strings.TrimPrefix(trimmed, "ctx spec ")
+	case strings.HasPrefix(trimmed, "ctx worktree phase "):
+		return "ctx agent phase " + strings.TrimPrefix(trimmed, "ctx worktree phase ")
+	case strings.HasPrefix(trimmed, "ctx check"):
+		return "ctx agent check" + strings.TrimPrefix(trimmed, "ctx check")
+	default:
+		return cmd
+	}
+}
+
+func prioritizeBriefWorktrees(wts []ctxclient.BriefWorktreeSummary) []ctxclient.BriefWorktreeSummary {
+	ordered := make([]ctxclient.BriefWorktreeSummary, len(wts))
+	copy(ordered, wts)
+	score := func(wt ctxclient.BriefWorktreeSummary) int {
+		s := 0
+		if strings.HasPrefix(wt.Branch, "feat/") {
+			s += 4
+		}
+		if wt.ChangeName != "" {
+			s += 3
+		}
+		if wt.DirtyCount > 0 {
+			s += 2
+		}
+		if len(wt.Conflicts) > 0 {
+			s++
+		}
+		return s
+	}
+	for i := 1; i < len(ordered); i++ {
+		cur := ordered[i]
+		j := i - 1
+		for j >= 0 && score(ordered[j]) < score(cur) {
+			ordered[j+1] = ordered[j]
+			j--
+		}
+		ordered[j+1] = cur
+	}
+	return ordered
+}
+
 func (c *BriefCmd) Run(cli *CLI) error {
-	summary, err := ctxclient.BuildBrief(context.Background(), cli.clientForDir(c.Dir), c.Dir)
+	isAgent := cli.executorKind == "agent"
+	summary, err := ctxclient.BuildBriefWithOptions(context.Background(), cli.clientForDir(c.Dir), c.Dir, ctxclient.BriefOptions{
+		Full: c.Full || c.JSON,
+	})
 	if err != nil {
 		return err
+	}
+	if isAgent {
+		summary.NextStep.CLICommand = formatBriefCLICommand(summary.NextStep.CLICommand, true)
 	}
 	if c.JSON {
 		raw, err := json.MarshalIndent(summary, "", "  ")
@@ -46,10 +107,18 @@ func (c *BriefCmd) Run(cli *CLI) error {
 	}
 	fmt.Fprintf(cli.stdout(), "Фаза SDD:  %s | Спецификация: %s\n", summary.Phase, specLabel)
 	if summary.SpecDrifted {
-		fmt.Fprintln(cli.stdout(), "ВНИМАНИЕ:  SPEC DRIFT (спецификация обновлена в CTX Hub; выполните ctx worktree sync)")
+		if isAgent {
+			fmt.Fprintln(cli.stdout(), "ВНИМАНИЕ:  SPEC DRIFT (спецификация обновлена в CTX Hub; выполните ctx agent sync)")
+		} else {
+			fmt.Fprintln(cli.stdout(), "ВНИМАНИЕ:  SPEC DRIFT (спецификация обновлена в CTX Hub; выполните ctx worktree sync)")
+		}
 	}
 	if summary.LocalSpecDrifted {
-		fmt.Fprintf(cli.stdout(), "ВНИМАНИЕ:  LOCAL SPEC CHANGED (выполните ctx spec validate и после подтверждения ctx spec repin %s)\n", summary.SpecSlug)
+		if isAgent {
+			fmt.Fprintf(cli.stdout(), "ВНИМАНИЕ:  LOCAL SPEC CHANGED (выполните ctx agent spec validate и после подтверждения ctx agent spec repin %s)\n", summary.SpecSlug)
+		} else {
+			fmt.Fprintf(cli.stdout(), "ВНИМАНИЕ:  LOCAL SPEC CHANGED (выполните ctx spec validate и после подтверждения ctx spec repin %s)\n", summary.SpecSlug)
+		}
 	}
 	if summary.UnresolvedAuditMarkers != nil && summary.UnresolvedAuditMarkers.Count > 0 {
 		fmt.Fprintf(cli.stdout(), "ВНИМАНИЕ:  НЕРАЗРЕШЕННЫЕ МАРКЕРЫ АУДИТА CTX Daemon (%d): %s -> выполните `ctx unlock`\n",
@@ -75,8 +144,15 @@ func (c *BriefCmd) Run(cli *CLI) error {
 		}
 	}
 	if len(summary.LinkedWorktrees) > 0 {
-		fmt.Fprintln(cli.stdout(), "Связанные worktree / задачи:")
-		for _, wt := range summary.LinkedWorktrees {
+		displayWTs := summary.LinkedWorktrees
+		hiddenWTs := 0
+		if !c.Full && len(displayWTs) > 5 {
+			displayWTs = prioritizeBriefWorktrees(displayWTs)
+			hiddenWTs = len(displayWTs) - 5
+			displayWTs = displayWTs[:5]
+		}
+		fmt.Fprintf(cli.stdout(), "Связанные worktree / задачи (%d):\n", len(summary.LinkedWorktrees))
+		for _, wt := range displayWTs {
 			line := fmt.Sprintf("  - %s [phase=%s", wt.Branch, wt.Phase)
 			if wt.ChangeName != "" {
 				line += ", change=" + wt.ChangeName
@@ -110,6 +186,13 @@ func (c *BriefCmd) Run(cli *CLI) error {
 			line += "] " + wt.Path
 			fmt.Fprintln(cli.stdout(), line)
 		}
+		if hiddenWTs > 0 {
+			hint := "ctx brief --full"
+			if isAgent {
+				hint = "ctx agent brief --full"
+			}
+			fmt.Fprintf(cli.stdout(), "  ... и еще %d worktree (подробнее: %s)\n", hiddenWTs, hint)
+		}
 	}
 	if len(summary.ActiveLeases) > 0 {
 		fmt.Fprintf(cli.stdout(), "Активные агенты (%d):\n", len(summary.ActiveLeases))
@@ -129,29 +212,44 @@ func (c *BriefCmd) Run(cli *CLI) error {
 		}
 	}
 	if summary.WavePlan != nil {
-		if len(summary.WavePlan.Waves) > 0 {
-			fmt.Fprintf(cli.stdout(), "План волн (%d):\n", len(summary.WavePlan.Waves))
+		if !c.Full && len(summary.WavePlan.Waves) > 5 {
+			readyCount := 0
 			for _, w := range summary.WavePlan.Waves {
-				state := "ready"
-				if w.ParseError != "" {
-					state = "frontmatter_error=" + w.ParseError
-				} else if len(w.BlockedBy) > 0 {
-					state = "blocked_by=" + strings.Join(w.BlockedBy, ",")
-				} else if len(w.MissingDependencies) > 0 {
-					state = "missing_deps=" + strings.Join(w.MissingDependencies, ",")
+				if w.ParseError == "" && len(w.BlockedBy) == 0 && len(w.MissingDependencies) == 0 {
+					readyCount++
 				}
-				waveTag := ""
-				if w.Wave > 0 {
-					waveTag = fmt.Sprintf("wave=%d, ", w.Wave)
-				}
-				fmt.Fprintf(cli.stdout(), "  - %s [%s%s]\n", w.Change, waveTag, state)
 			}
-		}
-		for _, ov := range summary.WavePlan.PathOverlaps {
-			fmt.Fprintf(cli.stdout(), "  ! ПЕРЕСЕЧЕНИЕ owned_paths: %s (%s) <-> %s (%s)\n", ov.ChangeA, ov.PathA, ov.ChangeB, ov.PathB)
-		}
-		for _, cyc := range summary.WavePlan.Cycles {
-			fmt.Fprintf(cli.stdout(), "  ! ЦИКЛ depends_on: %s\n", strings.Join(cyc, " -> "))
+			waveHint := "ctx wave plan"
+			if isAgent {
+				waveHint = "ctx agent wave plan"
+			}
+			fmt.Fprintf(cli.stdout(), "План волн: %d изменений (ready=%d, пересечений=%d, циклов=%d) -> %s\n",
+				len(summary.WavePlan.Waves), readyCount, len(summary.WavePlan.PathOverlaps), len(summary.WavePlan.Cycles), waveHint)
+		} else {
+			if len(summary.WavePlan.Waves) > 0 {
+				fmt.Fprintf(cli.stdout(), "План волн (%d):\n", len(summary.WavePlan.Waves))
+				for _, w := range summary.WavePlan.Waves {
+					state := "ready"
+					if w.ParseError != "" {
+						state = "frontmatter_error=" + w.ParseError
+					} else if len(w.BlockedBy) > 0 {
+						state = "blocked_by=" + strings.Join(w.BlockedBy, ",")
+					} else if len(w.MissingDependencies) > 0 {
+						state = "missing_deps=" + strings.Join(w.MissingDependencies, ",")
+					}
+					waveTag := ""
+					if w.Wave > 0 {
+						waveTag = fmt.Sprintf("wave=%d, ", w.Wave)
+					}
+					fmt.Fprintf(cli.stdout(), "  - %s [%s%s]\n", w.Change, waveTag, state)
+				}
+			}
+			for _, ov := range summary.WavePlan.PathOverlaps {
+				fmt.Fprintf(cli.stdout(), "  ! ПЕРЕСЕЧЕНИЕ owned_paths: %s (%s) <-> %s (%s)\n", ov.ChangeA, ov.PathA, ov.ChangeB, ov.PathB)
+			}
+			for _, cyc := range summary.WavePlan.Cycles {
+				fmt.Fprintf(cli.stdout(), "  ! ЦИКЛ depends_on: %s\n", strings.Join(cyc, " -> "))
+			}
 		}
 	}
 	if len(summary.Materials) > 0 {
@@ -249,6 +347,7 @@ func (c *CheckCmd) Run(cli *CLI) error {
 type StartCmd struct {
 	Slug       string   `arg:"" help:"Название или slug фичи (например, simplify-ux)"`
 	Why        string   `help:"Краткое описание проблемы или задачи"`
+	Capability string   `name:"capability" aliases:"cap" help:"Каноническая capability OpenSpec для каркаса specs/<cap>/spec.md"`
 	Ticket     string   `help:"Ключ командного тикета (например SDD-9) для привязки к существующей задаче"`
 	Project    string   `help:"Имя проекта в CTX Hub (используется вместе с --ticket)"`
 	Wave       int      `help:"Необязательный номер волны в YAML frontmatter proposal.md"`
@@ -276,6 +375,7 @@ func (c *StartCmd) Run(cli *CLI) error {
 		Repo:       c.Repo,
 		Name:       c.Slug,
 		Why:        c.Why,
+		Capability: c.Capability,
 		Ticket:     c.Ticket,
 		Project:    c.Project,
 		Wave:       c.Wave,
@@ -291,6 +391,9 @@ func (c *StartCmd) Run(cli *CLI) error {
 	}
 	fmt.Fprintf(cli.stdout(), "Worktree: %s (%s, phase=spec)\n", res.WorktreeDir, res.Branch)
 	fmt.Fprintf(cli.stdout(), "OpenSpec: %s\n", res.ChangeDir)
+	if res.SyncError != "" {
+		fmt.Fprintf(cli.stderr(), "ПРЕДУПРЕЖДЕНИЕ: синхронизация задачи в CTX Hub не выполнена: %s\n", res.SyncError)
+	}
 	for _, w := range res.OverlapWarnings {
 		fmt.Fprintf(cli.stdout(), "ВНИМАНИЕ: %s\n", w)
 	}

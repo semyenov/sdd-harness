@@ -4,13 +4,14 @@ package confluence
 
 import (
 	"context"
+	cryptorand "crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"math/rand/v2"
 	"net/http"
 	"net/url"
 	"os"
@@ -395,8 +396,18 @@ func (c *Client) retryDelay(retryAfterHeader string, attempt int, now time.Time)
 		delay = c.retryMaxBackoff
 	}
 	// Ограниченный джиттер в диапазоне [0.5, 1.0] от вычисленной задержки.
-	jitterFactor := 0.5 + rand.Float64()*0.5
+	jitterFactor := cryptoJitterFactor()
 	return time.Duration(float64(delay) * jitterFactor)
+}
+
+// cryptoJitterFactor возвращает криптостойкий множитель джиттера в диапазоне [0.5, 1.0].
+func cryptoJitterFactor() float64 {
+	var buf [8]byte
+	if _, err := cryptorand.Read(buf[:]); err != nil {
+		return 0.75
+	}
+	u := binary.BigEndian.Uint64(buf[:]) >> 11
+	return 0.5 + (float64(u)/(1<<53))*0.5
 }
 
 func parseRetryAfter(header string, now time.Time) (time.Duration, bool) {

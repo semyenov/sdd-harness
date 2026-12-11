@@ -225,6 +225,7 @@ func NewRouter(deps Dependencies) (chi.Router, huma.API) {
 	registerAdmissionAndAuditRoutes(humaAPI, deps)
 	registerAuditV1Route(r, deps)
 	registerRecoveryAndSSERoutes(r, deps, sseHub)
+	registerCanonicalURLRoutes(r, deps)
 
 	// Монтируем Streamable HTTP MCP на /mcp с той же токен-аутентификацией.
 	mcpHandler := sddmcp.NewHandler(deps.Repo, deps.OV, deps.Scanner)

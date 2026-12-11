@@ -6,7 +6,14 @@
 
 ### Requirement: Fail-closed сканирование секретов в internal/security и изоляция серверных зависимостей
 
-Единый пакет `internal/security` (`Scanner`, `NewScanner`, `DetectSecrets`, `SanitizeForIngestion`) MUST объединять стандартный набор правил `github.com/zricethezav/gitleaks/v8/detect` с явными детекторами приватных PEM-ключей (`pem-private-key`), Bearer-токенов (`bearer-token`) и явных присваиваний секретов/паролей (`generic-secret-assignment`), возвращая метаданные `SecretFinding` (`RuleID`, `Description`, `Line`) без раскрытия самого секретного значения. Обнаружение секретов MUST работать строго в режиме fail-closed: любое срабатывание блокирует загрузку материалов, спецификаций, предложений, навыков и личных источников в OpenViking/CTX Hub, а также блокирует отправку промптов модели на хуке `BeforeTurn`. Серверные пакеты (`cmd/ctx-serve`, `internal/api`, `internal/jobs`, `internal/mcp`, `internal/sources/*`) MUST использовать `internal/security` и MUST NOT импортировать `internal/harness`.
+Единый пакет `internal/security` (`Scanner`, `NewScanner`, `DetectSecrets`, `SanitizeForIngestion`) MUST объединять стандартный набор правил `github.com/zricethezav/gitleaks/v8/detect` с явными детекторами приватных PEM-ключей (`pem-private-key`), Bearer-токенов (`bearer-token`), явных присваиваний секретов/паролей (`generic-secret-assignment`) и встроенных в URL учетных данных (`url-embedded-credentials`), возвращая метаданные `SecretFinding` (`RuleID`, `Description`, `Line`) без раскрытия самого секретного значения.
+
+Обнаружение секретов MUST работать строго в режиме fail-closed:
+- При `s == nil || s.detector == nil` метод `DetectSecrets` MUST немедленно (до проверки пустоты входного текста) возвращать синтетическую блокирующую находку `SecretFinding{RuleID: "scanner-uninitialized", Description: "secret scanner detector is not initialized"}` вместо молчаливого пропуска `gitleaks`. Следовательно, вызов `SanitizeForIngestion` на `nil` или нулевом значении `&Scanner{}` MUST завершаться блокировкой fail-closed (пустая очищенная строка `""` и непустой список находок с `RuleID == "scanner-uninitialized"`).
+- Детектор `reExplicitSecret` (`generic-secret-assignment`) MUST покрывать значения длиной от 12 символов, включая Base64-выравнивание (`=`) и типовые символы пунктуации паролей (`!`, `@`, `#`, `$`, `%`, `^`, `&`, `*`, `~`).
+- Детектор `url-embedded-credentials` MUST обнаруживать URL с встроенными учетными данными в userinfo секции authority (например, `postgres://<user>:<pass>@host`, `https://<user>:<token>@host`, `redis://:<secret>@host`), не вызывая ложных срабатываний на обычные URL без учетных данных и на адреса электронной почты.
+- Все fallback-детекторы на регулярных выражениях (`pem-private-key`, `bearer-token`, `generic-secret-assignment`, `url-embedded-credentials`) MUST вычислять точный 1-based номер строки `Line` (>= 1) для каждого совпадения вместо зашитого `Line: 0`, дедуплицируя находки по паре `(RuleID, Line)`.
+- Любое срабатывание блокирует загрузку материалов, спецификаций, предложений, навыков и личных источников в OpenViking/CTX Hub, а также блокирует отправку промптов модели на хуке `BeforeTurn`. Серверные пакеты (`cmd/ctx-serve`, `internal/api`, `internal/jobs`, `internal/mcp`, `internal/sources/*`) MUST использовать `internal/security` и MUST NOT импортировать `internal/harness`.
 
 #### Scenario: Найденный секрет блокирует загрузку в OpenViking и промпт на BeforeTurn без раскрытия значения
 - **GIVEN** текст документа или пользовательского промпта, содержащий приватный PEM-ключ или заголовок `Authorization: Bearer <token>`
@@ -18,14 +25,52 @@
 - **WHEN** выполняется проверка зависимостей (`ctx agent arch check` или `go list`)
 - **THEN** ни один серверный пакет не импортирует `internal/harness`, используя `internal/security` для сканирования секретов и маскирования PII
 
+#### Scenario: Nil или неинициализированный Scanner блокирует обработку fail-closed
+- **GIVEN** указатель `(*Scanner)(nil)` или нулевое значение `&Scanner{}` (с `detector == nil`) и чистый или пустой входной текст
+- **WHEN** вызываются `DetectSecrets` или `SanitizeForIngestion`
+- **THEN** `DetectSecrets` возвращает `SecretFinding{RuleID: "scanner-uninitialized", Description: "secret scanner detector is not initialized"}`
+- **AND** `SanitizeForIngestion` возвращает пустую строку `""` и непустой список находок, блокируя операцию fail-closed
+
+#### Scenario: Явные секреты с Base64/пунктуацией и учетные данные в URL блокируются с 1-based номером строки
+- **GIVEN** инициализированный `Scanner` и многострочный текст, где на строке 2 указано присваивание пароля с пунктуацией (`password=<12+-char-with-punctuation>`), на строке 4 указано присваивание Base64-ключа с выравниванием `=` (`api_key=<base64-value>=`), а на строке 6 указан URL с встроенными учетными данными (`postgres://<user>:<pass>@db.internal:5432/ctx` или `https://<user>:<token>@git.example.com/repo.git`)
+- **WHEN** вызывается `Scanner.DetectSecrets` и `Scanner.SanitizeForIngestion`
+- **THEN** возвращаются находки `generic-secret-assignment` с `Line: 2` и `Line: 4` и `url-embedded-credentials` с `Line: 6` без раскрытия значений секретов
+- **AND** `SanitizeForIngestion` возвращает пустую очищенную строку `""`
+
+#### Scenario: Безопасные URL без учетных данных не вызывают ложных срабатываний
+- **GIVEN** инициализированный `Scanner` и текст, содержащий `https://docs.example.com/guide`, `postgres://db.internal:5432/ctx` и обычный адрес электронной почты `<user>@<domain>`
+- **WHEN** вызывается `Scanner.DetectSecrets`
+- **THEN** список находок секретов пуст (`len(findings) == 0`)
+
 ### Requirement: Детерминированное маскирование российских персональных данных (PII)
 
-Функция `security.RedactPII` SHALL детерминированно заменять российские персональные идентификаторы и контактные данные на стабильные заглушки до сохранения в общий контекст, публикации в OpenViking или выгрузки в CSV: 20-значные банковские счета (`[REDACTED:ACCOUNT]`), 16-значные номера карт (`[REDACTED:CARD]`), СНИЛС (`[REDACTED:SNILS]`), паспортные реквизиты (`[REDACTED:PASSPORT]`), ОГРН (`[REDACTED:OGRN]`), ИНН (`[REDACTED:INN]`), адреса электронной почты (`[REDACTED:EMAIL]`) и российские номера телефонов (`[REDACTED:PHONE]`). Метод `SanitizeForIngestion` MUST сначала выполнять fail-closed проверку на секреты и возвращать очищенный от PII текст только при нулевом числе найденных секретов.
+Функция `security.RedactPII` (и `security.RedactPIIWithStats`) SHALL детерминированно заменять российские персональные идентификаторы и контактные данные на стабильные заглушки до сохранения в общий контекст, публикации в OpenViking или выгрузки в CSV: 20-значные банковские счета (`[REDACTED:ACCOUNT]`), 16-значные номера карт (`[REDACTED:CARD]`), СНИЛС (`[REDACTED:SNILS]`), паспортные реквизиты (`[REDACTED:PASSPORT]`), ОГРН (`[REDACTED:OGRN]`), ИНН (`[REDACTED:INN]`), адреса электронной почты (`[REDACTED:EMAIL]`) и российские номера телефонов (`[REDACTED:PHONE]`).
+
+Регулярные выражения PII MUST соблюдать строгие границы слов и чисел:
+- Шаблон `rePhoneRU` MUST ограничивать левую и правую границы так, чтобы числовые идентификаторы и временные метки длиной от 12 цифр, содержащие цифру `8` с последующими 10 цифрами (например, `<prefix>8<10-digits>`), не маскировались ложно, при сохранении маскирования валидных российских телефонов с `+7` и `8`.
+- Шаблоны `reINN` и `reOGRN` MUST использовать границы слов, корректные для кириллицы и латиницы в Go RE2, а также правую цифровую границу, чтобы английские или русские слова с подстрокой `inn`/`ogrn` (например, слово `"beginning"` перед 10-значным числом) и префиксы более длинных чисел (13+ цифр после ИНН, 16+ цифр после ОГРН) не маскировались ложно.
+- WHEN входной текст содержит СНИЛС с пробельным разделителем (включая пробел, табуляцию или перенос строки `\n`, например `NNN-NNN-NNN CC` или `NNN-NNN-NNN\nCC`) либо дефисным разделителем (`NNN-NNN-NNN-CC`) перед 2-значным контрольным числом, шаблон `reSNILS` MUST поддерживать разделитель `[\s\-]` и MUST требовать цифровых/словесных границ (`\b`) с обеих сторон, исключая ложные срабатывания на более длинные числовые последовательности (`NNNN-NNN-NNN-CC`, `NNN-NNN-NNN-CCC`).
+- Метод `SanitizeForIngestion` MUST сначала выполнять fail-closed проверку на секреты и возвращать очищенный от PII текст только при нулевом числе найденных секретов.
 
 #### Scenario: Текст с российскими PII заменяется на стабильные заглушки
-- **GIVEN** строка с email, российским телефоном `+7 (999) 123-45-67`, СНИЛС, ИНН, номером карты и 20-значным счетом без секретов
+- **GIVEN** строка с email, российским телефоном формата `+7 (XXX) XXX-XX-XX`, СНИЛС, ИНН, номером карты и 20-значным счетом без секретов
 - **WHEN** вызывается `Scanner.SanitizeForIngestion`
 - **THEN** возвращается пустой список `SecretFinding`, а все персональные данные заменены на `[REDACTED:EMAIL]`, `[REDACTED:PHONE]`, `[REDACTED:SNILS]`, `[REDACTED:INN]`, `[REDACTED:CARD]` и `[REDACTED:ACCOUNT]`
+
+#### Scenario: СНИЛС маскируется как с пробелом, так и с дефисом перед контрольным числом
+- **GIVEN** текст, содержащий СНИЛС в обоих форматах: с пробелом (`NNN-NNN-NNN CC`) и с дефисом (`NNN-NNN-NNN-CC`) перед 2-значной контрольной суммой
+- **WHEN** вызывается `security.RedactPIIWithStats`
+- **THEN** оба значения заменены на `[REDACTED:SNILS]` и `stats["SNILS"] == 2`
+
+#### Scenario: Многострочный СНИЛС с переносом строки перед контрольным числом маскируется fail-closed
+- **GIVEN** текст, содержащий обфусцированный переносом строки СНИЛС (`"123-456-789\n01"` или `"СНИЛС:\n123-456-789\n00"`)
+- **WHEN** вызывается `security.RedactPIIWithStats` (в том числе при fail-closed проверке PII в `POST /api/v1/pages`)
+- **THEN** многострочный СНИЛС заменяется на `[REDACTED:SNILS]` с `stats["SNILS"] == 1`, а сырое значение не сохраняется и не пропускается через PII-фильтр
+
+#### Scenario: Длинные числовые ID, английские слова с подстрокой inn и числа неверной длины не маскируются ложно
+- **GIVEN** технический текст, содержащий 12+ значные числовые идентификаторы/временные метки с `8` и 10 последующими цифрами, фразу со словом `"beginning"` перед 10-значным числом, `ИНН` с 13-значным числом, `ОГРН` с 16-значным числом и СНИЛС-подобные последовательности с лишней ведущей или хвостовой цифрой (`NNNN-NNN-NNN-CC`, `NNN-NNN-NNN-CCC`)
+- **WHEN** вызывается `security.RedactPIIWithStats`
+- **THEN** исходная строка возвращается без изменений и карта статистики `stats` пуста
 
 ### Requirement: Запрет сырых PII, токенов, PAT и промптов в логах и audit_events с SQL ACL
 
@@ -120,3 +165,52 @@
 - **GIVEN** аутентифицированный участник и активный `deps.Scanner`
 - **WHEN** отправляется `POST /api/v1/repos/register` с `slug = "../../evil"` или `repo_id`, формирующим недопустимый `viking://` URI
 - **THEN** проверка `openviking.ValidateResourceURI` отклоняет запрос с HTTP `422 Unprocessable Entity` до вызова `UpsertMaterial`
+
+### Requirement: Верификация артефакта GitHub Pages по актуальному генератору scripts/gen_pages.go
+
+Тест конфигурации релизов и GitHub Pages `TestGitHubReleaseAndPagesConfiguration` (`cmd/ctx-serve/github_installer_test.go`) MUST NOT требовать наличия удаленного устаревшего файла `docs/site/index.html`. Вместо этого тест MUST проверять отсутствие `docs/site/index.html` в репозитории (синхронно с `scripts/gen_pages_test.go`) и проверять актуальный артефакт GitHub Pages, собираемый генератором `scripts/gen_pages.go` в герметичный временный каталог `t.TempDir()` через `os/exec` с явным срезом аргументов (без shell-интерполяции и без записи в дерево репозитория).
+
+Сгенерированный артефакт GitHub Pages MUST содержать:
+- `index.html`, включающий ссылки на установщики `install.sh` и `install.ps1`;
+- файлы `install.sh` и `install.ps1`, побайтно совпадающие с `scripts/install.sh` и `scripts/install.ps1`;
+- файл `.nojekyll` и валидный непустой `search-index.json`.
+
+Все действующие проверки `Makefile`, `.github/workflows/release.yml`, `.github/workflows/pages.yml` и `scripts/install.ps1` в `TestGitHubReleaseAndPagesConfiguration` MUST сохраняться без ослабления. Локальная цель `make test` (`Makefile`) и джоба `test-and-spec` (`.github/workflows/ci.yml`) MUST запускать `go test -race -tags pagesgen ./scripts` наряду с `go test -race ./...`, чтобы тесты генератора Pages и тесты `cmd/ctx-serve` выполнялись совместно.
+
+#### Scenario: Генератор GitHub Pages собирает актуальный артефакт с install.sh и install.ps1 в t.TempDir()
+- **GIVEN** репозиторий без устаревшего файла `docs/site/index.html` и актуальный генератор `scripts/gen_pages.go`
+- **WHEN** выполняется `TestGitHubReleaseAndPagesConfiguration` (`go test -race ./cmd/ctx-serve -run TestGitHubReleaseAndPagesConfiguration`)
+- **THEN** проверка подтверждает отсутствие `docs/site/index.html`, запускает `go run ./scripts/gen_pages.go` в `t.TempDir()`, подтверждает наличие `install.sh` и `install.ps1` в сгенерированном `index.html`, точное совпадение скопированных `install.sh` и `install.ps1`, наличие `.nojekyll` и валидного `search-index.json`, а также не оставляет артефактов в рабочем дереве репозитория
+
+#### Scenario: Появление устаревшего docs/site/index.html или дефект артефакта Pages отклоняются fail-closed
+- **GIVEN** изолированный тестовый каталог репозитория с восстановленным устаревшим файлом `docs/site/index.html` либо сгенерированный артефакт Pages, в котором отсутствует `install.ps1`, отсутствует ссылка `install.sh` в `index.html` или содержимое `install.sh` расходится с `scripts/install.sh`
+- **WHEN** выполняется функция валидации конфигурации и артефакта GitHub Pages
+- **THEN** проверка завершается с ошибкой fail-closed, явно указывающей конкретное нарушение (наличие устаревшего `docs/site/index.html`, отсутствие обязательного файла/маркера или расхождение установщика)
+
+#### Scenario: Полный прогон make test и CI включает тесты scripts с тегом pagesgen
+- **GIVEN** файлы `Makefile` и `.github/workflows/ci.yml`
+- **WHEN** выполняется проверка конфигурации CI и цели `make test` (`internal/openspec/ci_lint_config_test.go`) или запускается `go test -race -tags pagesgen ./scripts`
+- **THEN** `Makefile` (`test`) и `.github/workflows/ci.yml` (`test-and-spec`) содержат команду `go test -race -tags pagesgen ./scripts`, а все тесты `scripts/gen_pages_test.go` проходят успешно совместно с `go test -race ./...`
+
+### Requirement: Отсутствие уязвимостей вызываемого кода в зависимостях Go (govulncheck)
+
+Манифест зависимостей `go.mod` и контрольные суммы `go.sum` (включая директиву версии Go при наличии уязвимостей стандартной библиотеки) MUST поддерживаться в состоянии, при котором `govulncheck ./...` завершается с кодом возврата `0` и нулем найденных уязвимостей в вызываемом коде.
+
+Устранение результатов `govulncheck` MUST выполняться обновлением затронутых прямых или транзитивных модулей (либо patch-версии Go) и синхронизацией `go mod tidy`; проект MUST NOT отключать вызов `govulncheck ./...` в `Makefile` (`make lint` / `make check`) или джобу `vulncheck` в `.github/workflows/ci.yml` и MUST NOT скрывать уязвимости вызываемого кода путем подавления или обхода сканера.
+
+После обновления зависимостей MUST успешно выполняться полный цикл проверок: `make check` (`golangci-lint`, `govulncheck ./...`, `go vet ./...`, `go test -race ./...`, `go test -race -tags pagesgen ./scripts`, `ctx spec validate --dir .`) и проверка архитектурных границ `ctx agent arch check --dir .`, с сохранением инварианта чистого Go, двух бинарников `cmd/ctx`/`cmd/ctx-serve` и `stdlib_only` пакетов.
+
+#### Scenario: govulncheck и make check завершаются успешно с нулем уязвимостей в вызываемом коде
+- **GIVEN** обновленные `go.mod` и `go.sum` с устраненными 7 уязвимостями вызываемого кода и совмещенная проверка GitHub Pages
+- **WHEN** разработчик или CI запускает `govulncheck ./...` и `make check`
+- **THEN** `govulncheck ./...` завершается с кодом возврата `0` и сообщает об отсутствии уязвимостей в вызываемом коде, а `make check` проходит без ошибок на всех этапах (`lint`, `test`, `spec-validate`)
+
+#### Scenario: Отсутствие или поломка сканирования vulncheck отклоняется тестами контракта CI
+- **GIVEN** конфигурация `Makefile` и `.github/workflows/ci.yml`
+- **WHEN** выполняется проверка контракта линтеров и CI (`TestMakefileLintTargetAndMissingToolDiagnostic`, `TestGitHubActionsCIWorkflow`)
+- **THEN** подтверждается наличие `govulncheck` в цели `make lint` и обязательной джобы `vulncheck` с `govulncheck ./...` в `.github/workflows/ci.yml` при минимальных правах `permissions: contents: read`; удаление или отключение проверки приводит к падению теста
+
+#### Scenario: Обновление зависимостей сохраняет C3-границы архитектуры и stdlib_only пакеты
+- **GIVEN** обновленный граф модулей в `go.mod` и `go.sum`
+- **WHEN** выполняется `ctx agent arch check --dir .`
+- **THEN** проверка C3-границ завершается успешно без нарушений `allowed_imports` и `stdlib_only` для `internal/hookwire`, `internal/ctxpaths`, `internal/adapters/...` и корневого пакета `.`

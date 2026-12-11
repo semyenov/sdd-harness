@@ -82,78 +82,78 @@
 - **WHEN** проверяются сети и переменные окружения `agent-host` и `openviking`
 - **THEN** `openviking` подключен только к `cp-internal` без `sdd-net`, `agent-host` не имеет `OPENVIKING_API_KEY` и мастер-ключей LLM-провайдеров и работает с контекстом исключительно через `control-plane:8080`
 
-### Requirement: MCP proposal submission delegates to ProposalService
-The MCP `sdd_propose_note` tool handler SHALL delegate proposal validation, RBAC enforcement, fail-closed secret scanning, PII redaction, persistence, audit logging, and event publication to `internal/service.ProposalService` while preserving MCP response fields and executor context.
+### Requirement: Подача предложений через MCP делегируется в `ProposalService`
+Обработчик MCP-инструмента `sdd_propose_note` SHALL делегировать валидацию предложений, проверку RBAC, fail-closed сканирование секретов, маскирование PII, сохранение в хранилище, запись аудита и публикацию событий в `internal/service.ProposalService` с сохранением полей ответа MCP и контекста исполнителя.
 
-#### Scenario: MCP proposal submission succeeds via ProposalService
-- **WHEN** an authenticated member invokes `sdd_propose_note` with a valid title, body, and optional `repo_id`
-- **THEN** `ProposalService.CreateProposal` validates, redacts PII, persists the pending proposal, records an audit event, and appends a `proposal.created` event
-- **AND** the MCP tool returns the proposal ID, repo ID, pending status, and SHA-256 digest
+#### Scenario: Успешная подача предложения через MCP с использованием `ProposalService`
+- **WHEN** аутентифицированный участник с ролью `member` вызывает `sdd_propose_note` с валидными заголовком, телом и опциональным `repo_id`
+- **THEN** `ProposalService.CreateProposal` выполняет валидацию, маскирует PII, сохраняет предложение в статусе `pending`, записывает событие аудита и добавляет событие `proposal.created`
+- **AND** MCP-инструмент возвращает ID предложения, `repo_id`, статус `pending` и дайджест SHA-256
 
-#### Scenario: MCP proposal submission rejects secrets fail-closed via ProposalService
-- **WHEN** an authenticated member invokes `sdd_propose_note` with a secret in title or body, or with a nil scanner
-- **THEN** `ProposalService.CreateProposal` rejects the request fail-closed and no proposal is persisted
+#### Scenario: Подача предложения через MCP отклоняет секреты в режиме fail-closed через `ProposalService`
+- **WHEN** аутентифицированный участник с ролью `member` вызывает `sdd_propose_note` с секретом в заголовке или теле либо при `nil`-сканере
+- **THEN** `ProposalService.CreateProposal` отклоняет запрос в режиме fail-closed и предложение не сохраняется
 
-### Requirement: Project task ensure endpoint accepts optional repo_id
-`PUT /api/v1/projects/{project}/tickets/{ticket}` SHALL accept an optional `repo_id` string in its JSON request body without failing schema validation.
+### Requirement: Эндпоинт создания или получения проектной задачи принимает опциональный `repo_id`
+Эндпоинт `PUT /api/v1/projects/{project}/tickets/{ticket}` SHALL принимать опциональную строку `repo_id` в JSON-теле запроса без ошибки валидации схемы.
 
-#### Scenario: Team task ensure request includes repo_id in body
-- **WHEN** a client sends `PUT /api/v1/projects/{project}/tickets/{ticket}` with `title` and `repo_id` in the JSON body
-- **THEN** the API accepts the request with HTTP 200 and returns the resolved task identity instead of HTTP 422
+#### Scenario: Запрос создания или получения командной задачи включает `repo_id` в теле
+- **WHEN** клиент отправляет `PUT /api/v1/projects/{project}/tickets/{ticket}` с полями `title` и `repo_id` в JSON-теле
+- **THEN** API принимает запрос со статусом HTTP `200` и возвращает разрешенный идентификатор задачи вместо HTTP `422`
 
-### Requirement: Proposal creation via HTTP API delegates to ProposalService
-`POST /api/v1/proposals` SHALL delegate proposal validation, fail-closed secret scanning, PII redaction, persistence, audit logging, and event publication to `service.ProposalService.CreateProposal`, while preserving repository scoping resolution and HTTP status code contracts.
+### Requirement: Создание предложения через HTTP API делегируется в `ProposalService`
+Эндпоинт `POST /api/v1/proposals` SHALL делегировать валидацию предложений, fail-closed сканирование секретов, маскирование PII, сохранение в хранилище, запись аудита и публикацию событий в `service.ProposalService.CreateProposal`, сохраняя разрешение скоупа репозитория и контракты HTTP-кодов ответа.
 
-#### Scenario: Developer submits a valid proposal via HTTP
-- **WHEN** an authenticated non-viewer actor sends `POST /api/v1/proposals` with valid title, body, and repository/spec/task scope
-- **THEN** the handler resolves the repository scope via `resolveProposalRepoName` and delegates creation to `service.ProposalService.CreateProposal`
-- **AND** returns HTTP 200 with the created `ProposalRecord`
+#### Scenario: Разработчик отправляет валидное предложение через HTTP
+- **WHEN** аутентифицированный актор (не `viewer`) отправляет `POST /api/v1/proposals` с валидными заголовком, телом и скоупом репозитория/спецификации/задачи
+- **THEN** обработчик определяет скоуп репозитория через `resolveProposalRepoName` и делегирует создание в `service.ProposalService.CreateProposal`
+- **AND** возвращает HTTP `200` с созданной записью `ProposalRecord`
 
-#### Scenario: Proposal containing a secret is rejected fail-closed
-- **WHEN** an actor sends `POST /api/v1/proposals` with a secret in the title or body
-- **THEN** `ProposalService.CreateProposal` returns `service.ErrSecretDetected`
-- **AND** the HTTP handler responds with HTTP 422 Unprocessable Entity
+#### Scenario: Предложение с секретом отклоняется в режиме fail-closed
+- **WHEN** актор отправляет `POST /api/v1/proposals` с секретом в заголовке или теле
+- **THEN** `ProposalService.CreateProposal` возвращает `service.ErrSecretDetected`
+- **AND** HTTP-обработчик отвечает статусом HTTP `422 Unprocessable Entity`
 
-#### Scenario: Unauthorized actor or unavailable scanner is rejected
-- **WHEN** a viewer actor sends `POST /api/v1/proposals` or the secret scanner is unavailable
-- **THEN** `ProposalService.CreateProposal` returns `service.ErrForbidden` (mapped to HTTP 403) or `service.ErrScannerUnavailable` (mapped to HTTP 503)
+#### Scenario: Неавторизованный актор или недоступный сканер отклоняются
+- **WHEN** актор с ролью `viewer` отправляет `POST /api/v1/proposals` либо сканер секретов недоступен
+- **THEN** `ProposalService.CreateProposal` возвращает `service.ErrForbidden` (преобразуется в HTTP `403`) или `service.ErrScannerUnavailable` (преобразуется в HTTP `503`)
 
-### Requirement: Single-Connection PG LISTEN/NOTIFY Fan-Out Broker
-`PGStore.SubscribeEvents(ctx)` SHALL multiplex PostgreSQL `LISTEN sdd_events` notifications through a single dedicated connection per `PGStore` instead of acquiring a `pgxpool` connection per subscriber. The broker SHALL start lazily on the first subscriber, reconnect with exponential backoff on connection failure, deliver notifications without blocking on slow subscribers, unsubscribe on context cancellation, and shut down cleanly on `PGStore.Close()`.
+### Requirement: Брокер рассылки PG `LISTEN/NOTIFY` на одном выделенном соединении
+Метод `PGStore.SubscribeEvents(ctx)` SHALL мультиплексировать уведомления PostgreSQL `LISTEN sdd_events` через одно выделенное соединение на экземпляр `PGStore` вместо захвата соединения из `pgxpool` на каждого подписчика. Брокер SHALL запускаться лениво при появлении первого подписчика, переподключаться с экспоненциальным backoff при разрыве соединения, доставлять уведомления без блокировки на медленных подписчиках, отписывать при отмене контекста и корректно останавливаться при вызове `PGStore.Close()`.
 
-#### Scenario: Multiple subscribers share one fan-out broker
-- **WHEN** multiple callers invoke `SubscribeEvents(ctx)` on the same `PGStore`
-- **THEN** all active subscribers receive broadcast event sequence numbers through their buffered channels without acquiring additional `pgxpool` connections
+#### Scenario: Несколько подписчиков разделяют один брокер рассылки
+- **WHEN** несколько вызывающих сторон вызывают `SubscribeEvents(ctx)` на одном экземпляре `PGStore`
+- **THEN** все активные подписчики получают широковещательные номера последовательностей событий через свои буферизованные каналы без захвата дополнительных соединений `pgxpool`
 
-#### Scenario: Slow subscriber does not block fast subscribers
-- **WHEN** one subscriber's buffered channel is full and a new notification arrives
-- **THEN** the broker drops the notification for the full subscriber and delivers it to other subscribers without blocking
+#### Scenario: Медленный подписчик не блокирует быстрых подписчиков
+- **WHEN** буферизованный канал одного подписчика переполнен и приходит новое уведомление
+- **THEN** брокер отбрасывает уведомление для переполненного подписчика и доставляет его остальным подписчикам без блокировки
 
-#### Scenario: Context cancellation unsubscribes and closes channel
-- **WHEN** a subscriber's context is cancelled or its cancel function is invoked
-- **THEN** the subscriber is removed from the broker and its channel is closed
+#### Scenario: Отмена контекста отписывает подписчика и закрывает канал
+- **WHEN** контекст подписчика отменяется или вызывается его функция отмены
+- **THEN** подписчик удаляется из брокера и его канал закрывается
 
-#### Scenario: Broker close shuts down listener and subscribers
-- **WHEN** `PGStore.Close()` is called
-- **THEN** the background listener stops and all active subscriber channels are closed
+#### Scenario: Закрытие брокера останавливает слушатель и всех подписчиков
+- **WHEN** вызывается `PGStore.Close()`
+- **THEN** фоновый слушатель останавливается и все активные каналы подписчиков закрываются
 
-### Requirement: Incremental Publication Reconciliation
-`ReconcileAuthoritativeProjections` SHALL operate incrementally by default, skipping owned URIs that are already `confirmed` and unchanged, while supporting an optional full sweep mode (`ReconcileOptions{FullSweep: true}`) for full convergence.
+### Requirement: Инкрементальная сверка публикаций
+Функция `ReconcileAuthoritativeProjections` SHALL работать инкрементально по умолчанию, пропуская принадлежащие URI, которые уже находятся в статусе `confirmed` и не изменились, и одновременно поддерживать опциональный режим полного прохода (`ReconcileOptions{FullSweep: true}`) для полной конвергенции.
 
-#### Scenario: Incremental reconciliation skips confirmed unchanged URIs
-- **WHEN** `ReconcileAuthoritativeProjections` runs and an owned URI is already `confirmed` with matching revision
-- **THEN** `PutResource` is not called for that URI and `summary.Skipped` is incremented
+#### Scenario: Инкрементальная сверка пропускает подтвержденные неизмененные URI
+- **WHEN** выполняется `ReconcileAuthoritativeProjections` и принадлежащий URI уже находится в статусе `confirmed` с совпадающей ревизией
+- **THEN** `PutResource` не вызывается для этого URI и счетчик `summary.Skipped` увеличивается
 
-#### Scenario: Full sweep re-publishes confirmed URIs
-- **WHEN** `ReconcileAuthoritativeProjectionsWithOptions` runs with `FullSweep: true`
-- **THEN** confirmed URIs are re-published to converge delayed remote writes
+#### Scenario: Полный проход повторно публикует подтвержденные URI
+- **WHEN** вызывается `ReconcileAuthoritativeProjectionsWithOptions` с `FullSweep: true`
+- **THEN** подтвержденные URI публикуются повторно для схождения отложенных удаленных записей
 
-### Requirement: River Worker Error Cause Preservation
-`SyncSourceWorker.Work` and `ReconcilePublicationsWorker.Work` SHALL preserve the underlying error cause in the returned error chain (`errors.Is`/`errors.As`) while keeping emitted error messages sanitized.
+### Requirement: Сохранение первопричины ошибки в River-воркерах
+Методы `SyncSourceWorker.Work` и `ReconcilePublicationsWorker.Work` SHALL сохранять исходную причину ошибки в возвращаемой цепочке ошибок (`errors.Is`/`errors.As`), оставляя выводимые сообщения об ошибках санитизированными.
 
-#### Scenario: Worker preserves error cause for inspection
-- **WHEN** `SyncSourceWorker.Work` or `ReconcilePublicationsWorker.Work` fails
-- **THEN** the returned error wraps the underlying cause so `errors.Is` matches the root error while `Error()` does not leak raw credentials
+#### Scenario: Воркер сохраняет причину ошибки для программной проверки
+- **WHEN** `SyncSourceWorker.Work` или `ReconcilePublicationsWorker.Work` завершается с ошибкой
+- **THEN** возвращаемая ошибка оборачивает исходную причину так, что `errors.Is` совпадает с корневой ошибкой, а `Error()` не раскрывает сырые учетные данные
 
 ### Requirement: Доменный сервисный слой `internal/service` для создания предложений
 Пакет `internal/service` SHALL предоставлять `ProposalService`, принимающий узкие зависимости (`store.SpecProposalStore`, `store.EventStreamStore`, интерфейс записи аудита и `*security.Scanner`) без зависимости от полного `store.Repository`. Метод `ProposalService.CreateProposal` MUST обеспечивать единую доменную логику создания предложений: запрещать роль `viewer` (RBAC), выполнять fail-closed сканирование секретов и маскирование PII через `SanitizeForIngestion`, валидировать `ProposalKind` (`decision`, `note`, `spec_delta`, по умолчанию `note`), сохранять `repo_id` через `CreateProposalForRepo`, записывать `AuditEvent` (`proposal.created`) и публиковать событие `proposal_created` через `AppendEvent`. Компонент `service` SHALL быть зарегистрирован в `openspec/architecture.yaml` с разрешенным импортом из `api` и `mcp`.
@@ -176,7 +176,7 @@ The MCP `sdd_propose_note` tool handler SHALL delegate proposal validation, RBAC
 - **WHEN** выполняются `Work(ctx, job)` для обоих воркеров и создаются периодические задачи через `NewWatchdogPeriodicJob` и `NewBackupPeriodicJob`
 - **THEN** оба воркера вызывают свои `Run`-обработчики и возвращают ошибку при отсутствии `Run`, а аргументы задач имеют непустые `Kind()` и дедупликацию `UniqueOpts.ByPeriod > 0`
 
-### Requirement: Isolated PostgreSQL 17 Test Harness in internal/store
+### Requirement: Изолированный тестовый харнес PostgreSQL 17 в `internal/store`
 
 Пакет `internal/store` MUST предоставлять единый тестовый хелпер `openIsolatedPostgresStore(t *testing.T) *PostgresStore` для запуска тестов хранилища против реального PostgreSQL 17 в изолированной схеме на каждый тест.
 
@@ -186,22 +186,22 @@ The MCP `sdd_propose_note` tool handler SHALL delegate proposal validation, RBAC
 - При отсутствии переменной окружения `SDD_TEST_POSTGRES_DSN` хелпер MUST пропускать тест через `t.Skip`.
 - При заданном, но недоступном или невалидном `SDD_TEST_POSTGRES_DSN` хелпер MUST завершать тест с ошибкой (`t.Fatalf`) и MUST NOT откатываться на `MemoryStore`.
 
-#### Scenario: Parallel tests run in isolated PG17 schemas without state leakage
+#### Scenario: Параллельные тесты выполняются в изолированных схемах PG17 без утечки состояния
 - **GIVEN** запущенный экземпляр PostgreSQL 17 и заданная переменная `SDD_TEST_POSTGRES_DSN`
 - **WHEN** два параллельных теста вызывают `openIsolatedPostgresStore(t)` и создают сущности с одинаковыми ключами
 - **THEN** каждый тест получает собственную схему `test_*`, операции не конфликтуют между собой, а после завершения тестов обе схемы удаляются через `t.Cleanup`
 
-#### Scenario: Missing SDD_TEST_POSTGRES_DSN skips PG17 store test cleanly
+#### Scenario: Отсутствие `SDD_TEST_POSTGRES_DSN` корректно пропускает тест хранилища PG17
 - **GIVEN** переменная окружения `SDD_TEST_POSTGRES_DSN` не задана (пустая строка)
 - **WHEN** тест вызывает `openIsolatedPostgresStore(t)`
 - **THEN** тест корректно пропускается через `t.Skip` без падения и без обращения к хостовым ресурсам
 
-#### Scenario: Unreachable SDD_TEST_POSTGRES_DSN fails closed without fallback
+#### Scenario: Недоступный `SDD_TEST_POSTGRES_DSN` завершается ошибкой fail-closed без fallback
 - **GIVEN** переменная окружения `SDD_TEST_POSTGRES_DSN` указывает на недоступный или невалидный адрес PostgreSQL
 - **WHEN** тест вызывает `openIsolatedPostgresStore(t)`
 - **THEN** тест завершается с ошибкой (`t.Fatalf`) и не выполняет fallback на `MemoryStore`
 
-### Requirement: Wave 1 Store Test Migration and MemoryStore Growth Guardrail
+### Requirement: Миграция тестов хранилища Волны 1 и предохранитель против роста `MemoryStore`
 
 Первая волна миграции в `internal/store/` MUST перевести целевые тесты хранилища (`adrs`, `core_integrity`, `tiered_gates`, `peer_session_consult`, `events_before`, `audit_export`, `task_subscriptions`, `agent_sessions`) на `openIsolatedPostgresStore` и MUST предотвратить появление новых зависимостей на `MemoryStore` внутри `internal/store/`.
 
@@ -210,97 +210,97 @@ The MCP `sdd_propose_note` tool handler SHALL delegate proposal validation, RBAC
 - Автоматический guardrail-тест `memory_store_guard_test.go` MUST проверять, что в `internal/store/*_test.go` не добавляются новые вызовы `NewMemoryStore(` сверх зафиксированного allowlist для Wave 2/3, и что число файлов `*_memory.go` не растет.
 - Существующий публичный конструктор `NewMemoryStore()` MUST оставаться работоспособным для внешних пакетов (`internal/api/`, `internal/sources/`, `internal/mcp/` и др.) в рамках Wave 1.
 
-#### Scenario: Guardrail passes for Wave 1 migrated store package
+#### Scenario: Предохранитель проходит для мигрированного в Волне 1 пакета хранилища
 - **GIVEN** целевые тесты Wave 1 переведены на `openIsolatedPostgresStore`, а `adrs_memory_test.go` удален
 - **WHEN** выполняется `go test -race ./internal/store -run TestMemoryStoreGuardrail`
 - **THEN** тест проходит успешно, подтверждая отсутствие новых вызовов `NewMemoryStore(` и новых `*_memory.go` файлов
 
-#### Scenario: Guardrail rejects unauthorized NewMemoryStore usage in internal/store tests
+#### Scenario: Предохранитель отклоняет несанкционированное использование `NewMemoryStore` в тестах `internal/store`
 - **GIVEN** в `internal/store/` добавлен новый тестовый файл или возвращен вызов `NewMemoryStore(` в мигрированный файл Wave 1
 - **WHEN** выполняется `TestMemoryStoreGuardrail` (или внутренняя функция проверки allowlist на тестовом каталоге `t.TempDir()`)
 - **THEN** проверка возвращает ошибку с указанием имени файла-нарушителя
 
-### Requirement: Configurable Base Image for Fast Local ctx-serve Build
+### Requirement: Настраиваемый базовый образ для быстрой локальной сборки `ctx-serve`
 
-`deploy/docker/Dockerfile.control-plane.fast` and `deploy/docker/docker-compose.fast.yml` MUST allow overriding the base Alpine image via the `ALPINE_IMAGE` build argument while defaulting to `alpine:3.21`.
+Файлы `deploy/docker/Dockerfile.control-plane.fast` и `deploy/docker/docker-compose.fast.yml` MUST позволять переопределять базовый образ Alpine через аргумент сборки `ALPINE_IMAGE` со значением по умолчанию `alpine:3.21`.
 
-#### Scenario: Default base image when ALPINE_IMAGE is unset
+#### Scenario: Базовый образ по умолчанию при незаданном `ALPINE_IMAGE`
 
-- **GIVEN** the host environment does not define `ALPINE_IMAGE`
-- **WHEN** `docker compose -f deploy/docker/docker-compose.yml -f deploy/docker/docker-compose.fast.yml config` is rendered
-- **THEN** `services.ctx-serve.build.args.ALPINE_IMAGE` SHALL resolve to `alpine:3.21`
+- **GIVEN** в окружении хоста переменная `ALPINE_IMAGE` не задана
+- **WHEN** выполняется рендеринг `docker compose -f deploy/docker/docker-compose.yml -f deploy/docker/docker-compose.fast.yml config`
+- **THEN** `services.ctx-serve.build.args.ALPINE_IMAGE` SHALL разрешаться в `alpine:3.21`
 
-#### Scenario: Custom base image override via ALPINE_IMAGE
+#### Scenario: Переопределение базового образа через `ALPINE_IMAGE`
 
-- **GIVEN** the host environment sets `ALPINE_IMAGE=alpine:latest` (or a corporate registry mirror)
-- **WHEN** `docker compose -f deploy/docker/docker-compose.yml -f deploy/docker/docker-compose.fast.yml config` is rendered
-- **THEN** `services.ctx-serve.build.args.ALPINE_IMAGE` SHALL resolve to `alpine:latest` and `Dockerfile.control-plane.fast` SHALL use `FROM ${ALPINE_IMAGE}`
+- **GIVEN** в окружении хоста задано `ALPINE_IMAGE=alpine:latest` (или адрес корпоративного зеркала реестра)
+- **WHEN** выполняется рендеринг `docker compose -f deploy/docker/docker-compose.yml -f deploy/docker/docker-compose.fast.yml config`
+- **THEN** `services.ctx-serve.build.args.ALPINE_IMAGE` SHALL разрешаться в `alpine:latest`, а `Dockerfile.control-plane.fast` SHALL использовать `FROM ${ALPINE_IMAGE}`
 
-### Requirement: Transactional L0/L1 Tier Persistence in `material_versions`
-`PGStore.UpsertMaterial` (`writeMaterial`) and `PGStore.CommitSourceVersion` MUST persist deterministic or caller-provided `abstract_l0` and `overview_l1` tier values into `material_versions` inside the same database transaction `tx` that inserts the version row, MUST check and propagate any SQL error, and MUST NOT issue an out-of-transaction `s.pool.Exec` update on the uncommitted row.
+### Requirement: Транзакционное сохранение уровней L0/L1 в `material_versions`
+Методы `PGStore.UpsertMaterial` (`writeMaterial`) и `PGStore.CommitSourceVersion` MUST сохранять детерминированные или переданные вызывающим значения уровней `abstract_l0` и `overview_l1` в `material_versions` внутри той же транзакции БД `tx`, которая вставляет строку версии, MUST проверять и пробрасывать любую SQL-ошибку и MUST NOT выполнять вне-транзакционное обновление `s.pool.Exec` по незафиксированной строке.
 
-#### Scenario: `UpsertMaterial` and `CommitSourceVersion` persist L0/L1 columns atomically inside `tx`
-- **GIVEN** an isolated PostgreSQL 17 database and a `PGStore` configured with a `pgxpool`
-- **WHEN** `UpsertMaterial` and `CommitSourceVersion` insert new material versions with markdown content
-- **THEN** the committed `material_versions` rows contain non-empty `abstract_l0` and `overview_l1` values immediately after commit
-- **AND** no out-of-transaction `s.pool.Exec` call is executed while `tx` is open
+#### Scenario: `UpsertMaterial` и `CommitSourceVersion` атомарно сохраняют колонки L0/L1 внутри `tx`
+- **GIVEN** изолированная база PostgreSQL 17 и `PGStore`, настроенный с `pgxpool`
+- **WHEN** `UpsertMaterial` и `CommitSourceVersion` вставляют новые версии материалов с Markdown-содержимым
+- **THEN** зафиксированные строки `material_versions` содержат непустые значения `abstract_l0` и `overview_l1` сразу после коммита
+- **AND** ни одного вне-транзакционного вызова `s.pool.Exec` не выполняется, пока открыта транзакция `tx`
 
-### Requirement: Restored Material Reactivation and `pending_delete` Intent Superseding
-When `PGStore.CommitSourceVersion` ingests a material whose `blob_sha256` matches the previously stored version (`curSHA == sha`), it MUST reset `materials.exposure = 'active'` and update `materials.viking_uri` inside `tx` so files restored via `git revert` become active again. Supersede updates on `publication_intents` in `PGStore.CommitSourceVersion`, `PGStore.TransferURIOwnership`, `MemoryStore.CommitSourceVersion`, and `MemoryStore.TransferURIOwnership` MUST transition intents in statuses `('pending', 'degraded', 'pending_delete')` to `'superseded'`.
+### Requirement: Реактивация восстановленного материала и вытеснение намерения `pending_delete`
+Когда `PGStore.CommitSourceVersion` принимает материал, чей `blob_sha256` совпадает с ранее сохраненной версией (`curSHA == sha`), он MUST сбрасывать `materials.exposure = 'active'` и обновлять `materials.viking_uri` внутри `tx`, чтобы файлы, восстановленные через `git revert`, снова становились активными. Обновления вытеснения в таблице `publication_intents` в `PGStore.CommitSourceVersion`, `PGStore.TransferURIOwnership`, `MemoryStore.CommitSourceVersion` и `MemoryStore.TransferURIOwnership` MUST переводить намерения из статусов `('pending', 'degraded', 'pending_delete')` в `'superseded'`.
 
-#### Scenario: Revoked material restored with identical SHA-256 reactivates and supersedes `pending_delete`
-- **GIVEN** an active material was revoked via `RevokeMaterial`, leaving `materials.exposure = 'revoked'` and a `publication_intents` row with `status = 'pending_delete'`
-- **WHEN** `CommitSourceVersion` is called for the same `(source_id, external_key, viking_uri)` with the exact same content SHA-256
-- **THEN** `materials.exposure` returns to `'active'` and the material appears in `ListActiveMaterials`
-- **AND** the prior `'pending_delete'` intent is marked `'superseded'` while only the new `'pending'` intent remains pending
+#### Scenario: Отозванный материал, восстановленный с тем же SHA-256, реактивируется и вытесняет `pending_delete`
+- **GIVEN** активный материал был отозван через `RevokeMaterial`, оставив `materials.exposure = 'revoked'` и строку `publication_intents` со `status = 'pending_delete'`
+- **WHEN** вызывается `CommitSourceVersion` для той же тройки `(source_id, external_key, viking_uri)` с тем же самым SHA-256 содержимого
+- **THEN** `materials.exposure` возвращается в `'active'` и материал появляется в `ListActiveMaterials`
+- **AND** прежнее намерение `'pending_delete'` помечается как `'superseded'`, а в статусе ожидания остается только новое намерение `'pending'`
 
-### Requirement: Multirepo-Unique Spec URIs in Recovery Snapshots
-`CreateRecoverySnapshot` in `PGStore` and `MemoryStore` SHALL select `repo_name` for every `specs` row and construct the snapshot item URI as `spec://<repo_name>/<slug>` whenever `strings.TrimSpace(repo_name) != ""`, falling back to `spec://<slug>` only when `repo_name` is empty, so multiple repositories sharing a capability slug never violate `UNIQUE (snapshot_id, kind, uri)` (`23505`).
+### Requirement: Уникальные по репозиториям URI спецификаций в снимках восстановления
+Метод `CreateRecoverySnapshot` в `PGStore` и `MemoryStore` SHALL выбирать `repo_name` для каждой строки `specs` и формировать URI элемента снимка в виде `spec://<repo_name>/<slug>` всякий раз, когда `strings.TrimSpace(repo_name) != ""`, используя `spec://<slug>` только при пустом `repo_name`, чтобы несколько репозиториев с одинаковым slug возможности никогда не нарушали ограничение `UNIQUE (snapshot_id, kind, uri)` (`23505`).
 
-#### Scenario: Recovery snapshot succeeds with duplicate spec slugs across repositories
-- **GIVEN** PostgreSQL 17 contains specs `(repo-a, auth)` and `(repo-b, auth)` alongside a repo-less spec `("", legacy)`
-- **WHEN** an active actor invokes `CreateRecoverySnapshot` with `scope = "all"`
-- **THEN** snapshot creation succeeds without PostgreSQL error `23505`
-- **AND** `GetRecoveryPage` returns distinct spec items with URIs `spec://repo-a/auth`, `spec://repo-b/auth`, and `spec://legacy`
+#### Scenario: Снимок восстановления успешно создается при дублирующихся slug спецификаций в разных репозиториях
+- **GIVEN** в PostgreSQL 17 хранятся спецификации `(repo-a, auth)` и `(repo-b, auth)`, а также спецификация без репозитория `("", legacy)`
+- **WHEN** активный актор вызывает `CreateRecoverySnapshot` с `scope = "all"`
+- **THEN** создание снимка завершается успешно без ошибки PostgreSQL `23505`
+- **AND** `GetRecoveryPage` возвращает отдельные элементы спецификаций с URI `spec://repo-a/auth`, `spec://repo-b/auth` и `spec://legacy`
 
-### Requirement: Atomic Agent Session Upsert and Assignee ACL Subscription in `AcceptTaskHandoff`
-When `PGStore.AcceptTaskHandoff` transfers a worktree lease to `h.ToActorID` with a non-empty sanitized `SessionID`, it MUST upsert the session into `agent_sessions` inside the same transaction `tx` prior to `UPDATE agent_leases` (returning `ErrConflict` if `SessionID` is already owned by a different actor) so foreign key `fk_agent_leases_session` (`23503`) is never violated. Regardless of whether a lease is transferred, `AcceptTaskHandoff` MUST atomically add `h.ToActorID` to `task_subscriptions` (`<to_actor_id>@human`, `source = 'auto'`) so the new assignee retains ACL access to restricted task messages and action pages.
+### Requirement: Атомарный upsert сессии агента и ACL-подписка исполнителя в `AcceptTaskHandoff`
+Когда `PGStore.AcceptTaskHandoff` передает lease worktree актору `h.ToActorID` с непустым санитизированным `SessionID`, метод MUST выполнить upsert сессии в `agent_sessions` внутри той же транзакции `tx` до выполнения `UPDATE agent_leases` (возвращая `ErrConflict`, если `SessionID` уже принадлежит другому актору), чтобы внешний ключ `fk_agent_leases_session` (`23503`) никогда не нарушался. Независимо от передачи lease, `AcceptTaskHandoff` MUST атомарно добавлять `h.ToActorID` в `task_subscriptions` (`<to_actor_id>@human`, `source = 'auto'`), чтобы новый исполнитель получал ACL-доступ к ограниченным сообщениям и страницам действий задачи.
 
-#### Scenario: Accepting a handoff with a new session transfers the lease and grants task ACL
-- **GIVEN** an open task handoff with `transfer_lease = true` from `dev-1` to `dev-2` on a task with restricted mail, and a brand-new `session_id` not yet present in `agent_sessions`
-- **WHEN** `dev-2` invokes `AcceptTaskHandoff` with that new `session_id`
-- **THEN** `agent_sessions` is upserted and `agent_leases` is transferred to `dev-2` without FK error `23503`
-- **AND** `dev-2` is subscribed in `task_subscriptions` and can read restricted task messages for that task
+#### Scenario: Принятие передачи задачи с новой сессией переводит lease и выдает ACL на задачу
+- **GIVEN** открытая передача задачи с `transfer_lease = true` от `dev-1` к `dev-2` по задаче с ограниченной почтой и новый `session_id`, еще отсутствующий в `agent_sessions`
+- **WHEN** `dev-2` вызывает `AcceptTaskHandoff` с этим новым `session_id`
+- **THEN** запись в `agent_sessions` создается или обновляется и `agent_leases` переводится на `dev-2` без ошибки внешнего ключа `23503`
+- **AND** `dev-2` подписан в `task_subscriptions` и может читать ограниченные сообщения этой задачи
 
-#### Scenario: Accepting a handoff with a session owned by another actor fails with conflict
-- **GIVEN** `agent_sessions` already contains `session_id = "sess-other"` owned by `dev-1`
-- **WHEN** `dev-2` invokes `AcceptTaskHandoff` with `transfer_lease = true` and `session_id = "sess-other"`
-- **THEN** `AcceptTaskHandoff` returns `ErrConflict` and rolls back the handoff acceptance and task reassignment
+#### Scenario: Принятие передачи задачи с сессией другого актора завершается конфликтом
+- **GIVEN** в `agent_sessions` уже существует `session_id = "sess-other"`, принадлежащий `dev-1`
+- **WHEN** `dev-2` вызывает `AcceptTaskHandoff` с `transfer_lease = true` и `session_id = "sess-other"`
+- **THEN** `AcceptTaskHandoff` возвращает `ErrConflict` и откатывает принятие передачи и переназначение задачи
 
-### Requirement: Actor Identity Enforcement in `PGStore.InsertAuditV1Batch`
-`PGStore.InsertAuditV1Batch` MUST verify that every event item in the batch has `ev.ActorID == actorID` (matching the authenticated actor bound to `producerID`). If any event carries a different `ActorID`, `PGStore.InsertAuditV1Batch` MUST reject the entire batch with `ErrProducerForbidden` and roll back the transaction without persisting any event from that batch.
+### Requirement: Контроль идентичности актора в `PGStore.InsertAuditV1Batch`
+Метод `PGStore.InsertAuditV1Batch` MUST проверять, что каждый элемент события в пакете имеет `ev.ActorID == actorID` (совпадающий с аутентифицированным актором, привязанным к `producerID`). Если хотя бы одно событие содержит иной `ActorID`, `PGStore.InsertAuditV1Batch` MUST отклонять весь пакет с ошибкой `ErrProducerForbidden` и откатывать транзакцию без сохранения каких-либо событий из этого пакета.
 
-#### Scenario: Audit batch with spoofed `ev.ActorID` is rejected atomically
-- **GIVEN** active producer `prod-1` bound to member actor `dev-1` in PostgreSQL 17
-- **WHEN** `PGStore.InsertAuditV1Batch` is called for `(prod-1, dev-1)` with one valid event (`ActorID = "dev-1"`) and one spoofed event (`ActorID = "admin-1"`)
-- **THEN** the call returns `ErrProducerForbidden`
-- **AND** neither event is persisted in `audit_events`
+#### Scenario: Пакет аудита с подмененным `ev.ActorID` отклоняется атомарно
+- **GIVEN** активный продюсер `prod-1`, привязанный к участнику `dev-1` с ролью `member` в PostgreSQL 17
+- **WHEN** вызывается `PGStore.InsertAuditV1Batch` для `(prod-1, dev-1)` с одним валидным событием (`ActorID = "dev-1"`) и одним подмененным событием (`ActorID = "admin-1"`)
+- **THEN** вызов возвращает `ErrProducerForbidden`
+- **AND** ни одно из событий не сохраняется в `audit_events`
 
-### Requirement: Pool Self-Deadlock Avoidance in `PGStore` Transactions
-`PGStore.CommitSourceVersion` (on `transition_key` deduplication), `PGStore.AcquireOrHeartbeatAgentLease` (on lease conflict/forbidden fallback), and `PGStore.ReleaseAgentLease` (on not-found/forbidden fallback) MUST close, commit, or roll back the open transaction `tx` before issuing follow-up queries against `s.pool` (or execute those reads through `tx`), so operations cannot self-deadlock on a saturated or single-connection pool (`MaxConns=1`).
+### Requirement: Предотвращение взаимной блокировки пула в транзакциях `PGStore`
+Методы `PGStore.CommitSourceVersion` (на ветке дедупликации `transition_key`), `PGStore.AcquireOrHeartbeatAgentLease` (на fallback-ветке конфликта или запрета lease) и `PGStore.ReleaseAgentLease` (на fallback-ветке отсутствия или запрета) MUST закрывать, фиксировать или откатывать открытую транзакцию `tx` до выполнения последующих запросов через `s.pool` (либо выполнять эти чтения внутри `tx`), чтобы операции не приводили к self-deadlock на насыщенном пуле или пуле с одним соединением (`MaxConns=1`).
 
-#### Scenario: Conflict, release, and dedup paths complete without deadlock on `MaxConns=1`
-- **GIVEN** a `PGStore` backed by a `pgxpool` configured with `MaxConns = 1`
-- **WHEN** callers execute a deduplicated `CommitSourceVersion`, a conflicting `AcquireOrHeartbeatAgentLease`, and an unauthorized `ReleaseAgentLease` with a bounded context timeout
-- **THEN** each call returns its expected result or domain error (`Deduplicated = true`, `ErrLeaseConflict`, `ErrLeaseForbidden`) without blocking or timing out
+#### Scenario: Ветки конфликта, освобождения и дедупликации завершаются без deadlock при `MaxConns=1`
+- **GIVEN** `PGStore` поверх `pgxpool`, настроенного с `MaxConns = 1`
+- **WHEN** вызывающие стороны выполняют дедуплицированный `CommitSourceVersion`, конфликтующий `AcquireOrHeartbeatAgentLease` и неавторизованный `ReleaseAgentLease` с ограниченным таймаутом контекста
+- **THEN** каждый вызов возвращает ожидаемый результат или доменную ошибку (`Deduplicated = true`, `ErrLeaseConflict`, `ErrLeaseForbidden`) без блокировки и превышения таймаута
 
-### Requirement: Concurrency-Safe Goose Migrations and Graceful `PGStore` Shutdown
-`store.RunMigrations` MUST apply embedded SQL migrations without mutating unsynchronized package-global Goose state (using an instance-scoped `goose.NewProvider` with `WithAllowOutofOrder(true)` and `WithDisableGlobalRegistry(true)` or equivalent synchronization), remaining data-race-free when invoked concurrently across isolated schemas under `go test -race`. `cmd/ctx-serve` MUST register `defer pgStore.Close()` immediately after `store.NewPGStore(pool)` so the `LISTEN/NOTIFY` fan-out broker stops cleanly before `pool.Close()`.
+### Requirement: Потокобезопасные миграции Goose и корректное завершение `PGStore`
+Функция `store.RunMigrations` MUST применять встроенные SQL-миграции без изменения несинхронизированного глобального состояния пакета Goose (используя экземплярный `goose.NewProvider` с `WithAllowOutofOrder(true)` и `WithDisableGlobalRegistry(true)` или эквивалентную синхронизацию), оставаясь свободной от гонок данных при конкурентном вызове на изолированных схемах под `go test -race`. Сервер `cmd/ctx-serve` MUST регистрировать `defer pgStore.Close()` сразу после `store.NewPGStore(pool)`, чтобы брокер рассылки `LISTEN/NOTIFY` корректно останавливался до `pool.Close()`.
 
-#### Scenario: Concurrent `RunMigrations` runs race-free across isolated PostgreSQL schemas
-- **GIVEN** two isolated PostgreSQL 17 schemas opened concurrently under `go test -race`
-- **WHEN** both goroutines invoke `store.RunMigrations` in parallel
-- **THEN** both migration runs succeed without errors and the Go race detector reports zero data races
+#### Scenario: Параллельный запуск `RunMigrations` выполняется без гонок данных на изолированных схемах PostgreSQL
+- **GIVEN** две изолированные схемы PostgreSQL 17, открытые одновременно под `go test -race`
+- **WHEN** обе горутины параллельно вызывают `store.RunMigrations`
+- **THEN** оба запуска миграций завершаются успешно без ошибок, а детектор гонок Go сообщает о нулевом числе data race
 
 ### Requirement: Поддержка Windows `.exe` артефактов в `GET /downloads/{file}`
 

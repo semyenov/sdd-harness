@@ -13,6 +13,7 @@ import (
 type InitCmd struct {
 	Dir       string   `default:"." help:"Каталог git-репозитория для инициализации"`
 	Base      string   `help:"Явно задать базовую ветку для openspec/config.yaml (по умолчанию автоопределение)"`
+	Lang      string   `name:"lang" aliases:"language" help:"Язык спецификаций OpenSpec для openspec/config.yaml (ru или en)"`
 	Arch      bool     `default:"true" negatable:"" help:"Сгенерировать стартовый openspec/architecture.yaml (отключить: --no-arch)"`
 	Gitignore bool     `default:"true" negatable:"" help:"Добавить .env и .worktrees/ в .gitignore (отключить: --no-gitignore)"`
 	Local     bool     `help:"Локальный режим: писать исключения в .git/info/exclude, не трогая .gitignore"`
@@ -34,6 +35,7 @@ func (c *InitCmd) Run(cli *CLI) error {
 	res, err := ctxclient.InitRepoHooks(context.Background(), ctxclient.InitRepoOptions{
 		RepoDir:       c.Dir,
 		BaseBranch:    c.Base,
+		Language:      c.Lang,
 		WithArch:      c.Arch,
 		SkipArch:      !c.Arch,
 		SkipGitignore: !c.Gitignore,
@@ -62,7 +64,11 @@ func (c *InitCmd) Run(cli *CLI) error {
 	if res.DryRun {
 		mode = "DRY-RUN инициализации"
 	}
-	fmt.Fprintf(cli.stdout(), "%s репозитория: %s (base_branch=%s)\n", mode, res.RepoRoot, res.BaseBranch)
+	langPart := ""
+	if res.Language != "" {
+		langPart = ", language=" + res.Language
+	}
+	fmt.Fprintf(cli.stdout(), "%s репозитория: %s (base_branch=%s%s)\n", mode, res.RepoRoot, res.BaseBranch, langPart)
 	for _, st := range res.Steps {
 		line := fmt.Sprintf("  [%s] %s", st.Status, st.Name)
 		if st.Detail != "" {

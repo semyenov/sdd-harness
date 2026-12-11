@@ -73,6 +73,7 @@ test-postgres-container:
 test:
 	$(GO) vet ./...
 	$(GO) test -race ./...
+	$(GO) test -race -tags pagesgen ./scripts
 
 spec-validate:
 	$(GO) run ./cmd/ctx spec validate --dir .

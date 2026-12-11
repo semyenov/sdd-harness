@@ -417,7 +417,21 @@ func (c *Client) Ls(ctx context.Context, vikingURI string) ([]TreeEntry, error) 
 	return decodeTreeEntries(items), nil
 }
 
-// Tree возвращает дерево записей под viking://resources/...
+// scanTimeout возвращает увеличенный таймаут для тяжелых операций обхода дерева и сверки
+// консистентности (Tree, CheckConsistency), которые не укладываются в 2s readTimeout при 1500+ ресурсах.
+func (c *Client) scanTimeout() time.Duration {
+	t := c.writeTimeout
+	if t <= 0 {
+		t = defaultWriteTimeout
+	}
+	if c.readTimeout > t {
+		t = c.readTimeout
+	}
+	return t
+}
+
+// Tree возвращает дерево записей под viking://resources/... с глубоким обходом
+// (достаточным для ресурсов на глубине 5-6 уровней) и увеличенным таймаутом сканирования.
 func (c *Client) Tree(ctx context.Context, vikingURI string) ([]TreeEntry, error) {
 	if c.baseURL == "" || c.sdk == nil {
 		return nil, nil
@@ -425,8 +439,16 @@ func (c *Client) Tree(ctx context.Context, vikingURI string) ([]TreeEntry, error
 	if err := validateResourceURI(vikingURI, true); err != nil {
 		return nil, err
 	}
-	items, err := doSDKCall(c, ctx, "tree", vikingURI, c.readTimeout, func(opCtx context.Context, sdk *ovsdk.Client) ([]map[string]any, error) {
-		return sdk.Tree(opCtx, vikingURI, nil)
+	levelLimit := 16
+	includeMeta := false
+	opts := &ovsdk.TreeOptions{
+		LevelLimit:      &levelLimit,
+		NodeLimit:       10000,
+		IncludeAbstract: &includeMeta,
+		IncludeOverview: &includeMeta,
+	}
+	items, err := doSDKCall(c, ctx, "tree", vikingURI, c.scanTimeout(), func(opCtx context.Context, sdk *ovsdk.Client) ([]map[string]any, error) {
+		return sdk.Tree(opCtx, vikingURI, opts)
 	})
 	if err != nil {
 		return nil, err
@@ -510,7 +532,7 @@ func (c *Client) Relations(ctx context.Context, vikingURI string) ([]Relation, e
 	}
 	done, ok := c.breaker.allow()
 	if !ok {
-		return nil, fmt.Errorf("openviking relations %s: %w (circuit open)", vikingURI, ErrUnavailable)
+		return nil, circuitOpenError("relations", vikingURI)
 	}
 	opCtx, cancel := withOpTimeout(ctx, c.readTimeout)
 	defer cancel()

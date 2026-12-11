@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -17,12 +18,88 @@ import (
 	"github.com/sdd-harness/sdd-harness/internal/openspec"
 )
 
+func dirExists(path string) bool {
+	if strings.TrimSpace(path) == "" {
+		return false
+	}
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
+}
+
+func findMainWorktreeRoot(dir string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	wts, err := ctxclient.ListWorktrees(ctx, dir, "")
+	if err == nil {
+		for _, wt := range wts {
+			if wt.IsMain && dirExists(wt.Path) {
+				return wt.Path
+			}
+		}
+	}
+	return ""
+}
+
+func resolveSurvivingRepoRoot(workDir, cfgWorkDir string, brief *ctxclient.BriefSummary) string {
+	cleanWD := filepath.Clean(strings.TrimSpace(workDir))
+	if absWD, err := filepath.Abs(cleanWD); err == nil {
+		cleanWD = absWD
+	}
+	if cfg := strings.TrimSpace(cfgWorkDir); cfg != "" {
+		if absCfg, err := filepath.Abs(cfg); err == nil && absCfg != cleanWD && dirExists(absCfg) {
+			if root := findMainWorktreeRoot(absCfg); root != "" {
+				return root
+			}
+		}
+	}
+	if brief != nil {
+		for _, wt := range brief.LinkedWorktrees {
+			p := strings.TrimSpace(wt.Path)
+			if p == "" {
+				continue
+			}
+			absP := filepath.Clean(p)
+			if a, err := filepath.Abs(absP); err == nil {
+				absP = a
+			}
+			if absP == cleanWD || !dirExists(absP) {
+				continue
+			}
+			if root := findMainWorktreeRoot(absP); root != "" {
+				return root
+			}
+		}
+	}
+	for cur := filepath.Dir(cleanWD); cur != "" && cur != cleanWD; {
+		if dirExists(cur) {
+			if _, err := os.Stat(filepath.Join(cur, ".git")); err == nil {
+				if root := findMainWorktreeRoot(cur); root != "" {
+					return root
+				}
+			}
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			break
+		}
+		cur = parent
+	}
+	return ""
+}
+
 func (m *Model) loadSnapshotCmd() tea.Cmd {
+	if wd := strings.TrimSpace(m.workDir); wd != "" {
+		if absWD, err := filepath.Abs(wd); err != nil || !dirExists(absWD) {
+			if root := resolveSurvivingRepoRoot(m.workDir, m.cfg.WorkDir, m.brief); root != "" {
+				m.workDir = root
+			}
+		}
+	}
 	workDir := m.workDir
 	stateDir := m.effectiveStateDir()
 	cl := m.cfg.Client
 	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		brief, err := ctxclient.BuildBrief(ctx, cl, workDir)
 		if err != nil {
@@ -31,35 +108,51 @@ func (m *Model) loadSnapshotCmd() tea.Cmd {
 		markers, note := inspectAuditSpoolReadOnly(stateDir)
 		var items []reviewItem
 		if cl != nil && brief.ControlPlane.Reachable {
-			if props, pErr := cl.ListProposals(ctx, contracts.ProposalPending); pErr == nil {
-				for _, p := range props {
-					items = append(items, reviewItem{
-						IsSpec:  false,
-						ID:      p.ID,
-						ShortID: shortID(p.ID),
-						Kind:    string(p.Kind),
-						Title:   p.Title,
-						SHA:     p.BlobSHA256,
-						Body:    p.BodyText,
-					})
-				}
-			}
-			if specs, sErr := cl.ListSpecs(ctx); sErr == nil {
-				for _, sp := range specs {
-					if sp.Status != contracts.SpecApproved {
-						items = append(items, reviewItem{
-							IsSpec:   true,
-							ID:       sp.Slug,
-							ShortID:  sp.Slug,
-							Kind:     "spec/" + string(sp.Status),
-							Title:    sp.Title,
-							SHA:      sp.CurrentSHA256,
-							Revision: sp.Revision,
-							Body:     sp.BodyText,
+			var (
+				propItems []reviewItem
+				specItems []reviewItem
+				wg        sync.WaitGroup
+			)
+			wg.Go(func() {
+				pCtx, pCancel := context.WithTimeout(ctx, 4*time.Second)
+				defer pCancel()
+				if props, pErr := cl.ListProposals(pCtx, contracts.ProposalPending); pErr == nil {
+					for _, p := range props {
+						propItems = append(propItems, reviewItem{
+							IsSpec:  false,
+							ID:      p.ID,
+							ShortID: shortID(p.ID),
+							Kind:    string(p.Kind),
+							Title:   p.Title,
+							SHA:     p.BlobSHA256,
+							Body:    p.BodyText,
 						})
 					}
 				}
-			}
+			})
+			wg.Go(func() {
+				sCtx, sCancel := context.WithTimeout(ctx, 4*time.Second)
+				defer sCancel()
+				if specs, sErr := cl.ListSpecs(sCtx); sErr == nil {
+					for _, sp := range specs {
+						if sp.Status != contracts.SpecApproved {
+							specItems = append(specItems, reviewItem{
+								IsSpec:   true,
+								ID:       sp.Slug,
+								ShortID:  sp.Slug,
+								Kind:     "spec/" + string(sp.Status),
+								Title:    sp.Title,
+								SHA:      sp.CurrentSHA256,
+								Revision: sp.Revision,
+								Body:     sp.BodyText,
+							})
+						}
+					}
+				}
+			})
+			wg.Wait()
+			items = append(items, propItems...)
+			items = append(items, specItems...)
 		}
 		return snapshotMsg{brief: brief, reviewItems: items, unresolvedMarkers: markers, unlockNote: note}
 	}

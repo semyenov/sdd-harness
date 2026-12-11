@@ -219,3 +219,45 @@ The system SHALL exist.
 		t.Fatalf("expected progress.jsonl not to be created on error, statErr=%v", statErr)
 	}
 }
+
+func TestGenerateTaskRegistryFromSpecs_IgnoresFencedScenarios(t *testing.T) {
+	changeDir := filepath.Join(t.TempDir(), "fenced-change")
+	capDir := filepath.Join(changeDir, "specs", "openspec-governance")
+	if err := os.MkdirAll(capDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	spec := "\uFEFF```markdown\n" +
+		"#### Scenario: Fake BOM fenced scenario\n" +
+		"```\n\n" +
+		"# Capability: openspec-governance\n\n" +
+		"## ADDED Requirements\n\n" +
+		"```code```\n\n" +
+		"### Requirement: Fence parity\n" +
+		"The system SHALL ignore fenced scenarios.\n\n" +
+		"#### Scenario: Real scenario\n" +
+		"- **GIVEN** a spec\n" +
+		"- **WHEN** parsed\n" +
+		"- **THEN** only real scenarios are extracted\n\n" +
+		"```markdown\n" +
+		"#### Scenario: Fake scenario in 3-backtick fence\n" +
+		"```\n\n" +
+		"~~~markdown\n" +
+		"#### Scenario: Fake scenario in tilde fence\n" +
+		"~~~\n\n" +
+		"````markdown\n" +
+		"```markdown\n" +
+		"#### Scenario: Fake scenario in nested 4-backtick fence\n" +
+		"```\n" +
+		"````\n"
+	if err := os.WriteFile(filepath.Join(capDir, "spec.md"), []byte(spec), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	reg, err := GenerateTaskRegistryFromSpecs(changeDir)
+	if err != nil {
+		t.Fatalf("GenerateTaskRegistryFromSpecs: %v", err)
+	}
+	if len(reg.Scenarios) != 1 || reg.Scenarios[0].Title != "Real scenario" {
+		t.Fatalf("Scenarios = %+v, want single 'Real scenario'", reg.Scenarios)
+	}
+}

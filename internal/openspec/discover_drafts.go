@@ -45,7 +45,11 @@ func GenerateDiscoverDrafts(repoRoot string, rep *DiscoverReport, opts DiscoverD
 	if err != nil {
 		return nil, fmt.Errorf("marshal architecture draft: %w", err)
 	}
-	agentsMD := BuildAgentsMDDraft(rep)
+	lang := LanguageEN
+	if cfg, cfgErr := LoadConfig(root); cfgErr == nil && cfg != nil {
+		lang = cfg.EffectiveLanguage()
+	}
+	agentsMD := BuildAgentsMDDraftForLanguage(rep, lang)
 
 	res := &DiscoverDraftResult{}
 	targets := []struct {
@@ -295,6 +299,15 @@ func sanitizeDraftID(raw string) string {
 
 // BuildAgentsMDDraft renders a deterministic starter AGENTS.md skeleton from a DiscoverReport.
 func BuildAgentsMDDraft(rep *DiscoverReport) string {
+	return BuildAgentsMDDraftForLanguage(rep, LanguageEN)
+}
+
+// BuildAgentsMDDraftForLanguage формирует детерминированный стартовый шаблон AGENTS.md
+// на выбранном языке OpenSpec (ru или en).
+func BuildAgentsMDDraftForLanguage(rep *DiscoverReport, lang string) string {
+	if strings.EqualFold(strings.TrimSpace(lang), LanguageRU) {
+		return buildAgentsMDDraftRU(rep)
+	}
 	var b strings.Builder
 	name := strings.TrimSpace(filepath.Base(rep.RootDir))
 	if name == "" || name == "." || name == string(filepath.Separator) {
@@ -348,6 +361,64 @@ func BuildAgentsMDDraft(rep *DiscoverReport) string {
 	b.WriteString("## Spec-Driven Development\n\n")
 	b.WriteString("- Start feature changes under `openspec/changes/<change-name>/` with `proposal.md`, `design.md`, `tasks.md`, and delta specs.\n")
 	b.WriteString("- Keep architecture boundaries aligned with `openspec/architecture.yaml`.\n")
+
+	return b.String()
+}
+
+func buildAgentsMDDraftRU(rep *DiscoverReport) string {
+	var b strings.Builder
+	name := strings.TrimSpace(filepath.Base(rep.RootDir))
+	if name == "" || name == "." || name == string(filepath.Separator) {
+		name = "Project"
+	}
+
+	fmt.Fprintf(&b, "# Правила проекта (%s)\n\n", name)
+	b.WriteString("<!-- Черновик создан командой `ctx agent discover --generate-drafts`. Проверьте и адаптируйте под команду. -->\n\n")
+
+	b.WriteString("## Стек и структура\n\n")
+	if len(rep.Languages) > 0 {
+		parts := make([]string, 0, len(rep.Languages))
+		for _, l := range rep.Languages {
+			parts = append(parts, fmt.Sprintf("%s (%d файлов)", l.Language, l.Files))
+		}
+		fmt.Fprintf(&b, "- Языки: %s\n", strings.Join(parts, ", "))
+	}
+	if len(rep.BuildManifests) > 0 {
+		fmt.Fprintf(&b, "- Манифесты сборки: `%s`\n", strings.Join(rep.BuildManifests, "`, `"))
+	}
+	if len(rep.Entrypoints) > 0 {
+		fmt.Fprintf(&b, "- Точки входа: `%s`\n", strings.Join(rep.Entrypoints, "`, `"))
+	}
+	if len(rep.Integrations) > 0 {
+		fmt.Fprintf(&b, "- Интеграции: %s\n", strings.Join(rep.Integrations, ", "))
+	}
+	if len(rep.DatabaseMigrations) > 0 {
+		fmt.Fprintf(&b, "- Миграции БД: `%s`\n", strings.Join(rep.DatabaseMigrations, "`, `"))
+	}
+	b.WriteString("\n")
+
+	if len(rep.Modules) > 0 {
+		b.WriteString("## Ключевые модули\n\n")
+		for _, m := range rep.Modules {
+			fmt.Fprintf(&b, "- `%s` (%d файлов)\n", m.Path, m.Files)
+		}
+		b.WriteString("\n")
+	}
+
+	b.WriteString("## Верификация\n\n")
+	if len(rep.Tests.Commands) > 0 {
+		for _, cmd := range rep.Tests.Commands {
+			fmt.Fprintf(&b, "- `%s`\n", cmd)
+		}
+	} else {
+		b.WriteString("- Добавьте команды тестирования и линтинга проекта.\n")
+	}
+	b.WriteString("- `ctx agent spec validate`\n")
+	b.WriteString("- `ctx agent arch check --dir .`\n\n")
+
+	b.WriteString("## Spec-Driven Development\n\n")
+	b.WriteString("- Начинайте изменения возможностей в `openspec/changes/<change-name>/` с `proposal.md`, `design.md`, `tasks.md` и дельта-спецификаций.\n")
+	b.WriteString("- Поддерживайте соответствие архитектурных границ `openspec/architecture.yaml`.\n")
 
 	return b.String()
 }

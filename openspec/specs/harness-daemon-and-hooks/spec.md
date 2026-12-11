@@ -126,29 +126,29 @@
 - **WHEN** первый worktree удерживает `AcquireRepoMergeLock`, второй пытается получить блокировку с коротким таймаутом, а затем первый вызывает `Release()`
 - **THEN** второй worktree получает ошибку ожидания блокировки, после `Release()` файл `<git-common-dir>/sdd-merge.lock` остается на диске (без unlink-гонки), и последующий вызов `AcquireRepoMergeLock` немедленно успешен
 
-### Requirement: Daemon-Driven Wakeup for ActionPage Decisions
+### Requirement: Пробуждение по решениям ActionPage на стороне демона
 
-The harness daemon MUST persist unread human `ActionPage` verdicts in session state when received via `action_page.responded` events or registered via `RecordPageDecision`, inject them into the next hook response's `InjectContext` (`additionalContext`), and mark them delivered so they are not repeated on subsequent hook calls.
+Демон harness MUST сохранять непрочитанные вердикты человека по `ActionPage` в состоянии сессии при их получении через события `action_page.responded` или регистрации через `RecordPageDecision`, инжектировать их в `InjectContext` (`additionalContext`) следующего ответа хука и помечать доставленными, чтобы они не повторялись при последующих вызовах хуков.
 
-#### Scenario: Unread ActionPage decision is delivered once on next hook call
+#### Scenario: Непрочитанное решение ActionPage доставляется один раз при следующем вызове хука
 
-- **GIVEN** an active session registered in the harness engine
-- **WHEN** a human verdict is registered via `RecordPageDecision` (or an `action_page.responded` event is applied)
-- **AND** the agent invokes the next hook (such as `PreTool`, `PostTool`, or `BeforeTurn`)
-- **THEN** the hook response includes the sanitized `ActionPage` verdict in `InjectContext`
-- **AND** a subsequent hook call does not include the already-delivered verdict
+- **GIVEN** активная сессия, зарегистрированная в движке harness
+- **WHEN** вердикт человека регистрируется через `RecordPageDecision` (или применяется событие `action_page.responded`)
+- **AND** агент вызывает следующий хук (например, `PreTool`, `PostTool` или `BeforeTurn`)
+- **THEN** ответ хука включает санитизированный вердикт `ActionPage` в `InjectContext`
+- **AND** последующий вызов хука не включает уже доставленный вердикт
 
-### Requirement: First-Class Local Mode for Harness Daemon
+### Requirement: Полноценный локальный режим демона harness
 
-The harness daemon MUST support an explicit local mode (`DaemonConfig.LocalMode == true` or `DaemonConfig.Mode == "local"`) in which it serves local policy gates over its Unix socket without attempting to connect to CTX Hub SSE or remote Hub APIs and without emitting Hub-unavailability warnings.
+Демон harness MUST поддерживать явный локальный режим (`DaemonConfig.LocalMode == true` или `DaemonConfig.Mode == "local"`), в котором он обслуживает локальные ворота политик через свой Unix-сокет без попыток подключения к SSE CTX Hub или удаленным API Hub и без вывода предупреждений о недоступности Hub.
 
-#### Scenario: Local mode serves policy gates without connecting to CTX Hub
+#### Scenario: Локальный режим обслуживает ворота политик без подключения к CTX Hub
 
-- **GIVEN** a `Daemon` configured with `LocalMode: true` (or `Mode: "local"`), even if `ControlPlaneURL` is set to an unreachable address
-- **WHEN** the daemon starts and handles hook requests over its Unix socket
-- **THEN** the daemon makes no outbound HTTP/SSE connections to CTX Hub
-- **AND** no Hub-unavailability warnings are logged
-- **AND** local policy gates (`PreTool`, `Health`) are evaluated normally
+- **GIVEN** экземпляр `Daemon`, настроенный с `LocalMode: true` (или `Mode: "local"`), даже если `ControlPlaneURL` указывает на недоступный адрес
+- **WHEN** демон запускается и обрабатывает запросы хуков через свой Unix-сокет
+- **THEN** демон не устанавливает исходящих HTTP/SSE-соединений с CTX Hub
+- **AND** в лог не выводятся предупреждения о недоступности Hub
+- **AND** локальные ворота политик (`PreTool`, `Health`) вычисляются штатно
 
 ### Requirement: Асинхронная авто-регистрация и продление agent_lease в ctx hook через ctx daemon
 При обработке событий хуков `SessionStart`, `PreToolUse` и `Stop` обработчик `ctx hook` / `harness.Engine` MUST асинхронно инициировать регистрацию, продление и освобождение `agent_lease` в CTX Hub через фоновый воркер `ctx daemon` без хардкода URL, токенов, путей или идентификаторов актора.
@@ -221,29 +221,29 @@ The harness daemon MUST support an explicit local mode (`DaemonConfig.LocalMode 
 - **WHEN** выполняются тесты `go test -race`
 - **THEN** все тесты проходят в изолированных временных каталогах без модификации хостового состояния
 
-### Requirement: Fail-Closed Production Writes in SDD Repositories
-`PolicyEngine.Evaluate` MUST deny write tool calls targeting non-test production files under `cmd/` or `internal/` when `EnforceSDDGate` is enabled or `openspec/config.yaml` is present in `WorktreeRoot`, unless the session is in `oneshot` mode or bound to `phase=implement` with a non-empty `SpecSHA256`.
+### Requirement: Защита production-записи в режиме fail-closed в SDD-репозиториях
+Метод `PolicyEngine.Evaluate` MUST отклонять вызовы записывающих инструментов, затрагивающие нетестовые production-файлы в каталогах `cmd/` или `internal/`, когда включен `EnforceSDDGate` или в `WorktreeRoot` присутствует `openspec/config.yaml`, если только сессия не находится в режиме `oneshot` или не привязана к `phase=implement` с непустым `SpecSHA256`.
 
-#### Scenario: Production write without session in SDD repo is denied
-- **WHEN** `WorktreeRoot` contains `openspec/config.yaml`
-- **AND** a write tool targets `cmd/ctx/main.go` with empty phase and empty `SpecSHA256`
-- **THEN** `PolicyEngine.Evaluate` returns `DecisionDeny`
-- **AND** the denial reason instructs the agent to run `ctx agent start` and obtain `CHECKPOINT 1` approval
+#### Scenario: Запись в production-код без сессии в SDD-репозитории отклоняется
+- **WHEN** `WorktreeRoot` содержит `openspec/config.yaml`
+- **AND** записывающий инструмент нацелен на `cmd/ctx/main.go` при пустой фазе и пустом `SpecSHA256`
+- **THEN** `PolicyEngine.Evaluate` возвращает `DecisionDeny`
+- **AND** причина отказа инструктирует агента выполнить `ctx agent start` и получить утверждение `CHECKPOINT 1`
 
-#### Scenario: Production write in implement phase with valid SpecSHA256 is allowed
-- **WHEN** `WorktreeRoot` contains `openspec/config.yaml`
-- **AND** a write tool targets `internal/harness/policy.go` with `Phase=implement` and a non-empty `SpecSHA256`
-- **THEN** `PolicyEngine.Evaluate` returns `DecisionAllow`
+#### Scenario: Запись в production-код в фазе implement с валидным SpecSHA256 разрешается
+- **WHEN** `WorktreeRoot` содержит `openspec/config.yaml`
+- **AND** записывающий инструмент нацелен на `internal/harness/policy.go` при `Phase=implement` и непустом `SpecSHA256`
+- **THEN** `PolicyEngine.Evaluate` возвращает `DecisionAllow`
 
-#### Scenario: Production write in oneshot mode is allowed
-- **WHEN** `WorktreeRoot` contains `openspec/config.yaml`
-- **AND** a write tool targets `cmd/ctx/main.go` with `Mode="oneshot"`
-- **THEN** `PolicyEngine.Evaluate` returns `DecisionAllow`
+#### Scenario: Запись в production-код в режиме oneshot разрешается
+- **WHEN** `WorktreeRoot` содержит `openspec/config.yaml`
+- **AND** записывающий инструмент нацелен на `cmd/ctx/main.go` с `Mode="oneshot"`
+- **THEN** `PolicyEngine.Evaluate` возвращает `DecisionAllow`
 
-#### Scenario: Non-production write to openspec is allowed without implement binding
-- **WHEN** `WorktreeRoot` contains `openspec/config.yaml`
-- **AND** a write tool targets `openspec/changes/demo/proposal.md` with empty phase and empty `SpecSHA256`
-- **THEN** `PolicyEngine.Evaluate` returns `DecisionAllow`
+#### Scenario: Не-production запись в openspec разрешается без привязки к implement
+- **WHEN** `WorktreeRoot` содержит `openspec/config.yaml`
+- **AND** записывающий инструмент нацелен на `openspec/changes/demo/proposal.md` при пустой фазе и пустом `SpecSHA256`
+- **THEN** `PolicyEngine.Evaluate` возвращает `DecisionAllow`
 
 ### Requirement: Соответствие генерируемого `.agents/hooks.json` официальной схеме Antigravity CLI
 
@@ -267,37 +267,37 @@ The harness daemon MUST support an explicit local mode (`DaemonConfig.LocalMode 
 - **THEN** `.agents/hooks.json` перезаписывается валидной схемой (Flat для `SessionStart`/`PreInvocation`/`Stop`, Grouped для `PreToolUse`/`PostToolUse`)
 - **AND** повторный запуск `ctx init --dir <repo>` возвращает для шага `agent_hooks` статус `unchanged`
 
-#### Scenario: Валидатор схемы отклоняет нарушенный формат событий `hooks.json` (negative)
+#### Scenario: Валидатор схемы отклоняет нарушенный формат событий `hooks.json` (негативный сценарий)
 - **GIVEN** JSON-документ `.agents/hooks.json`, в котором `SessionStart` (или `PreInvocation`, `PostInvocation`, `Stop`) содержит обертку `matcher`/`hooks`, либо `PreToolUse` (или `PostToolUse`) записан в Flat-формате без `matcher`/`hooks`
 - **WHEN** документ проверяется валидатором схемы Antigravity CLI `hooks.json`
 - **THEN** валидация завершается ошибкой с указанием имени некорректного события
 
-### Requirement: Modular Harness Policy Organization
+### Requirement: Модульная организация политик harness
 
-The `internal/harness` policy engine SHALL separate core evaluation (`policy.go`), shell read-only allowlist/tokenization (`policy_shell.go`), and path/tool classification (`policy_paths.go`) while preserving identical fail-closed policy decisions.
+Движок политик `internal/harness` SHALL разделять базовую оценку (`policy.go`), allowlist и токенизацию read-only shell-команд (`policy_shell.go`) и классификацию путей и инструментов (`policy_paths.go`), сохраняя идентичные fail-closed решения политик.
 
-#### Scenario: All existing harness policy and fail-closed tests pass unchanged
-- **GIVEN** the decomposed `policy.go`, `policy_shell.go`, and `policy_paths.go` in `internal/harness/`
-- **WHEN** `go test -race ./internal/harness/...` is executed
-- **THEN** all policy, fail-closed, shell allowlist, and C3 scope tests pass with zero regressions.
+#### Scenario: Все существующие тесты политик harness и fail-closed проходят без изменений
+- **GIVEN** декомпозированные файлы `policy.go`, `policy_shell.go` и `policy_paths.go` в `internal/harness/`
+- **WHEN** выполняется команда `go test -race ./internal/harness/...`
+- **THEN** все тесты политик, fail-closed, shell allowlist и C3-области проходят без единой регрессии.
 
-### Requirement: Modular Harness Session Activity and Peer Presence Tracking
+### Requirement: Модульное отслеживание активности сессий и присутствия коллег в harness
 
-`internal/harness` SHALL isolate session ownership, busy-state transitions, and `peerPresence` LRU tracking into `engine_presence.go` while preserving identical concurrency safety and lease-dirty notifications.
+Пакет `internal/harness` SHALL изолировать владение сессиями, переходы состояния занятости и LRU-отслеживание `peerPresence` в файле `engine_presence.go`, сохраняя идентичную потокобезопасность и уведомления об изменении lease.
 
-#### Scenario: All existing harness engine and lease tests pass under -race
-- **GIVEN** `Engine.Handle` delegating activity and presence updates to `engine_presence.go`
-- **WHEN** `go test -race ./internal/harness/...` is executed
-- **THEN** all engine, lease, peer presence, and race tests pass with zero regressions.
+#### Scenario: Все существующие тесты движка harness и lease проходят под -race
+- **GIVEN** метод `Engine.Handle` делегирует обновления активности и присутствия в `engine_presence.go`
+- **WHEN** выполняется команда `go test -race ./internal/harness/...`
+- **THEN** все тесты движка, lease, присутствия коллег и гонок проходят без единой регрессии.
 
-### Requirement: Git Worktree Boundary for Session Root Discovery
+### Requirement: Граница git worktree при поиске корня сессии
 
-`findNearestSessionRoot` in `internal/harness` MUST stop walking upward at a `.git` worktree boundary (file or directory) and MUST NOT attach a worktree without `.ctx/session.json` to an unrelated ancestor directory's session file.
+Функция `findNearestSessionRoot` в `internal/harness` MUST останавливать обход вверх по дереву каталогов на границе git worktree `.git` (файл или каталог) и MUST NOT привязывать worktree без `.ctx/session.json` к файлу сессии несвязанного родительского каталога.
 
-#### Scenario: Isolated worktree under ancestor with .ctx/session.json does not inherit ancestor session
-- **GIVEN** a temporary parent directory containing `.ctx/session.json` and a nested git worktree directory containing `.git` without `.ctx/session.json`
-- **WHEN** `findNearestSessionRoot` is called on a subdirectory inside the nested worktree
-- **THEN** it returns `""` instead of the parent directory.
+#### Scenario: Изолированный worktree под родительским каталогом с .ctx/session.json не наследует родительскую сессию
+- **GIVEN** временный родительский каталог с `.ctx/session.json` и вложенный каталог git worktree, содержащий `.git` без `.ctx/session.json`
+- **WHEN** функция `findNearestSessionRoot` вызывается для подкаталога внутри вложенного worktree
+- **THEN** она возвращает `""` вместо родительского каталога.
 
 ### Requirement: Quote-aware классификация read-only shell-команд в фазах spec и review
 
@@ -374,15 +374,15 @@ The `internal/harness` policy engine SHALL separate core evaluation (`policy.go`
 - **WHEN** выполняется `go test -race -count=20 -run TestTargetedSessionWakeupForParallelAgents ./internal/harness/...`
 - **THEN** все 20 итераций завершаются успешно с доставкой пробуждения `conv-2` на шаге 1 и паре (`conv-2`, `dev-2`) без `conv-1` на шаге 2
 
-### Requirement: Go 1.26 Lint Compliance for Harness Shell Policy and Release Hardening Tests
+### Requirement: Соответствие линтеру Go 1.26 для shell-политик harness и тестов релизного укрепления
 
-`internal/harness/policy_shell.go`, `internal/harness/engine_race_test.go`, and `cmd/ctx/apply_test.go` MUST pass `golangci-lint` (`modernize`) with zero findings while preserving identical shell policy and concurrency test semantics.
+Файлы `internal/harness/policy_shell.go`, `internal/harness/engine_race_test.go` и `cmd/ctx/apply_test.go` MUST проходить проверку `golangci-lint` (`modernize`) с нулевым числом замечаний, сохраняя идентичную семантику shell-политик и тестов конкурентности.
 
-#### Scenario: Full ctx agent check passes with zero golangci-lint modernize findings
+#### Scenario: Полная проверка ctx agent check проходит с нулевым числом замечаний golangci-lint modernize
 
-- **GIVEN** the merged `main` branch containing release-hardening changes in `internal/harness` and `cmd/ctx`
-- **WHEN** `ctx agent check --dir .` is executed
-- **THEN** `go-vet`, `golangci-lint`, `go-test`, `arch_fitness`, and `arch-c3` SHALL all exit with code 0
+- **GIVEN** объединенная ветка `main`, содержащая изменения релизного укрепления в `internal/harness` и `cmd/ctx`
+- **WHEN** выполняется команда `ctx agent check --dir .`
+- **THEN** проверки `go-vet`, `golangci-lint`, `go-test`, `arch_fitness` и `arch-c3` SHALL завершаться с кодом `0`
 
 ### Requirement: Атомарный конкурентный захват локального worktree lease без data race и инверсии времени
 
@@ -405,12 +405,12 @@ The `internal/harness` policy engine SHALL separate core evaluation (`policy.go`
 - **WHEN** конкурентные горутины одновременно вызывают `Engine.Handle` (`EventPreTool`), `SessionsSnapshot`, `SetAuditSpool`, `SyncRemoteLeases`, `HandleRemoteLeaseEvent` и атомарно обновляют `.ctx/session.json` на диске
 - **THEN** все вызовы завершаются без предупреждений Go race detector и без паник, а копии из `SessionsSnapshot` не разделяют изменяемые map/slice с внутренним состоянием `Engine`
 
-#### Scenario: Конкурентный запрос с пустым SessionID не захватывает lease и отклоняется fail-closed (negative)
+#### Scenario: Конкурентный запрос с пустым SessionID не захватывает lease и отклоняется fail-closed (негативный сценарий)
 - **GIVEN** worktree в фазе `implement`, в котором валидная сессия конкурирует с запросом `EventPreTool` с пустым `SessionID`
 - **WHEN** валидная сессия захватывает worktree и поступает мутирующий `EventPreTool` с пустым `SessionID`
 - **THEN** запрос с пустым `SessionID` никогда не закрепляет локальное владение и при активном владельце отклоняется fail-closed с `DecisionDeny` (`lease_conflict`)
 
-#### Scenario: Активный удаленный lease другого актора блокирует всех локальных конкурентов (negative)
+#### Scenario: Активный удаленный lease другого актора блокирует всех локальных конкурентов (негативный сценарий)
 - **GIVEN** worktree в фазе `implement` без локального владельца и кэшированный через `SyncRemoteLeases` активный неистекший удаленный lease другого актора (`dev-2`) для этого `worktree_key`
 - **WHEN** 8 локальных агентских сессий актора `dev-1` одновременно вызывают `Engine.Handle` с мутирующим `EventPreTool`
 - **THEN** все 8 вызовов отклоняются с `DecisionDeny` (`status="lease_conflict"`, 0 разрешений) и локальное владение не захватывается ни одной сессией
@@ -424,7 +424,87 @@ The `internal/harness` policy engine SHALL separate core evaluation (`policy.go`
 - **WHEN** выполняется команда `go test -race -count=15 -run TestConcurrentMutatingPreToolAutoClaimNoRace ./internal/harness/...`
 - **THEN** все 15 прогонов завершаются с кодом возврата `0`, без предупреждений data race и с выполнением инварианта `allows == 1 && conflicts == 1` на каждом раунде
 
-#### Scenario: Повторный мутирующий вызов проигравшего конкурента отклоняется после завершения гонки (negative)
+#### Scenario: Повторный мутирующий вызов проигравшего конкурента отклоняется после завершения гонки (негативный сценарий)
 - **GIVEN** завершенный раунд `TestConcurrentMutatingPreToolAutoClaimNoRace`, в котором одна из двух сессий победила и захватила worktree
 - **WHEN** проигравшая сессия немедленно выполняет повторный мутирующий вызов `EventPreTool` (`edit_file`)
 - **THEN** движок стабильно возвращает `DecisionDeny` со статусом `lease_conflict` и не перезаписывает владельца worktree
+
+### Requirement: Fail-closed извлечение множественных путей записи и обработка ошибок области C3
+
+В `internal/harness/policy_paths.go` функция `extractWritePaths(toolName string, args map[string]any) []string` MUST извлекать каждый целевой путь из ключей одиночного пути (`path`, `Path`, `file_path`, `TargetFile`, `filename`, `file`), аргументов-срезов (`paths`, `files`), директив `apply_patch` (`*** Add File:`, `*** Update File:`, `*** Delete File:`, `*** Move to:`) и заголовков unified diff (`+++ b/`, `--- a/`, `+++`, `---`, исключая `/dev/null`) в детерминированном дедуплицированном порядке. В `internal/harness/policy.go` метод `PolicyEngine.Evaluate` MUST проверять каждый извлеченный путь записи через `checkProtectedPathWrite`, `resolveInsideWorktree`, `EvaluateProductionWriteGuard`, `checkC3WriteScope`, `isSensitiveFile` и скомпилированные правила CEL (`review-no-write`, `spec-only-spec-paths`, `implement-freeze-approved-specs` и дополнительные правила), оценивая исключения конфликта слияния отдельно для каждого пути. Когда `isWrite == true` и `extractWritePaths` возвращает ноль целевых путей, `PolicyEngine.Evaluate` MUST работать в режиме fail-closed (`DecisionDeny`) всякий раз, когда `phase != implement` или активен любой защитник путей (SDD production gate, защита защищенных путей oversight или ограничение/заморозка области записи C3). Когда `ResolveC3WriteScope` возвращает любую ошибку, отличную от `os.ErrNotExist` (например, поврежденный `openspec/architecture.yaml`), `PolicyEngine.Evaluate` MUST отказывать в режиме fail-closed с `DecisionDeny` (`Status == StatusC3WriteScopeViolation`). В `internal/harness/file_overlap.go` метод `Engine.CheckFileOverlapConflict` MUST проверять каждый извлеченный путь записи на пересечение с активными соседними feature worktree в той же группе репозитория.
+
+#### Scenario: Многофайловый apply_patch, затрагивающий запрещенный путь, отклоняется (негативный сценарий)
+- **GIVEN** активная сессия в фазе `spec` (или в фазе `implement` с замороженным целевым путем в `openspec/specs/` или `credentials.json`)
+- **WHEN** агент вызывает `apply_patch`, полезная нагрузка которого редактирует разрешенный файл (`openspec/changes/demo/proposal.md`), но также содержит `*** Update File: internal/harness/policy.go` или `*** Move to: openspec/specs/auth/spec.md`
+- **THEN** `extractWritePaths` возвращает все целевые пути из патча
+- **AND** `PolicyEngine.Evaluate` возвращает `DecisionDeny`, поскольку как минимум один извлеченный целевой путь нарушает правила фазы, oversight, чувствительных файлов или CEL
+
+#### Scenario: Многофайловый unified diff и пути в срезах проверяются на границы worktree, область C3 и пересечение файлов (негативный сценарий)
+- **GIVEN** активная сессия в фазе `implement` с областью записи C3, ограниченной `internal/harness`, и соседний feature worktree, который уже затронул `internal/harness/engine.go`
+- **WHEN** агент вызывает `patch` с unified diff, содержащим `+++ b/../outside.txt` или `+++ b/cmd/ctx/main.go`, либо вызывает записывающий инструмент с `paths: ["internal/harness/policy.go", "internal/harness/engine.go"]`
+- **THEN** `PolicyEngine.Evaluate` возвращает `DecisionDeny` при выходе за границы worktree или за пределы области C3
+- **AND** `Engine.CheckFileOverlapConflict` возвращает конфликт для `internal/harness/engine.go` с логическими метаданными соседнего worktree без абсолютных путей хоста
+
+#### Scenario: Записывающий инструмент с нулем извлекаемых целевых путей отклоняется fail-closed при активных защитах (негативный сценарий)
+- **GIVEN** worktree в фазе `spec` или в фазе `implement` с активным `openspec/config.yaml` (SDD gate), защитой oversight или областью записи C3
+- **WHEN** агент вызывает `apply_patch` или `edit_file` с пустыми или неразбираемыми аргументами, из которых `extractWritePaths` извлекает ноль путей
+- **THEN** `PolicyEngine.Evaluate` возвращает `DecisionDeny` вместо пропуска fail-open
+
+#### Scenario: Поврежденный openspec/architecture.yaml приводит к fail-closed отказу при разрешении области записи C3 (негативный сценарий)
+- **GIVEN** worktree в фазе `implement` с закрепленной спецификацией и синтаксически поврежденным `openspec/architecture.yaml`
+- **WHEN** `PolicyEngine.Evaluate` проверяет вызов записывающего инструмента без предварительно заполненного `AllowedWritePaths`
+- **THEN** `ResolveC3WriteScope` возвращает ошибку, отличную от `os.ErrNotExist`
+- **AND** `PolicyEngine.Evaluate` возвращает `DecisionDeny` со статусом `Status == "c3_write_scope_violation"` вместо молчаливого игнорирования ошибки манифеста
+
+#### Scenario: Валидный многофайловый apply_patch внутри разрешенной области проходит проверки политик и пересечений
+- **GIVEN** активная сессия в фазе `implement` с валидным `SpecSHA256`, областью записи C3, покрывающей `internal/harness`, и отсутствием пересечений с соседями
+- **WHEN** агент вызывает `apply_patch`, обновляющий `internal/harness/policy.go` и `internal/harness/policy_paths.go`
+- **THEN** `PolicyEngine.Evaluate` проверяет оба пути и возвращает `DecisionAllow`
+- **AND** `Engine.CheckFileOverlapConflict` не возвращает конфликта
+
+### Requirement: Обнаружение shell-чтения чувствительных файлов с учетом флагов оберток
+
+В `internal/harness/policy_shell.go` общая вспомогательная функция `skipShellWrappers(tokens []string) int` MUST пропускать ведущие перенаправления ввода, присваивания переменных окружения (`VAR=val`) и команды-обертки (`env`, `sudo`, `command`, `builtin`) вместе с их флагами и аргументами флагов (включая `env -i`, `env -u VAR`, `command --`, `sudo -n`, `sudo -u USER`, `builtin --` и цепочки оберток). Функция `hasSensitiveFileShellRead` MUST вызывать `skipShellWrappers` до классификации целевой команды, чтобы флаги оберток не могли обойти блокировку чтения чувствительных файлов (`.env`, `.env.*` кроме `.env.example`, `credentials.json`, `*.key`, `*.pem`, `id_rsa`, `id_ed25519`).
+
+#### Scenario: Чтение чувствительного файла за shell-обертками с флагами отклоняется (негативный сценарий)
+- **GIVEN** активная сессия в любой фазе SDD (`spec`, `implement` или `review`)
+- **WHEN** агент вызывает shell-инструмент с командой `env -i cat .env`, `env -u HOME rg SECRET credentials.json`, `sudo -n base64 server.key`, `command -- cat id_ed25519` или `sudo -n env -i -u FOO command -- cat .env`
+- **THEN** `skipShellWrappers` разрешает базовую команду, а `hasSensitiveFileShellRead` возвращает `true`
+- **AND** `PolicyEngine.Evaluate` возвращает `DecisionDeny`, блокируя чтение чувствительного файла
+
+#### Scenario: Безопасные read-only команды за обертками без чувствительных целей не классифицируются ошибочно
+- **GIVEN** токенизированные этапы shell, вызывающие `env -i cat README.md`, `env -u FOO grep -n main cmd/ctx/main.go` или `command -- ls`
+- **WHEN** `hasSensitiveFileShellRead` оценивает эти команды
+- **THEN** функция возвращает `false` без ложноположительных блокировок чувствительных файлов
+
+### Requirement: Fail-closed сверка AuditSpool и гигиена отката незавершенных действий
+
+В `internal/harness/audit_spool.go` метод `AuditSpool.ReconcileAuditGap` MUST NOT сбрасывать `s.globalBlocked` при `sessionID != ""`, если на диске все еще присутствуют неразрешенные или поврежденные маркеры (`s.hasUnresolvedMarkersLocked("") == true`). Метод `ReconcileAuditGap` MUST пробрасывать ошибки от `markersRoot.Remove` (отличные от `os.ErrNotExist`) и от сохранения штампа сверки (`os.MkdirAll`, `json.Marshal`, `writeFileDurable`) до сброса любого состояния блокировки в памяти (`s.globalBlocked`, `s.blockedSessions`, `s.blockedSince`, `s.startupMarkerBlocked`). `AuditSpool` MUST согласованно очищать `s.startupMarkerBlocked` всякий раз, когда маркеры сверяются глобально или по сессии (включая восстановление по глобальному штампу в `CheckGateBlocked`). `AuditSpool` MUST предоставлять метод `RemovePendingMarker(actionID string) error`, защищенный `s.mu.Lock()`, с использованием `removeFileInDir(s.markersDir, actionID+".json")` и `syncDir(s.markersDir)` (рассматривая `os.ErrNotExist` как нефатальную ошибку). В `internal/harness/engine.go` движок `Engine` MUST откатывать сбои `EnqueueEvent` на `EventPreTool` через `spool.RemovePendingMarker(markerActionID)` и `Engine.removePendingActionByID(sessID, markerActionID)` (никогда не удаляя маркеры без блокировки и не извлекая несвязанную FIFO-запись), а `Engine.popPendingForSessionLocked` MUST удалять совпавший `actionID` из обеих карт `pendingByCall` и `pendingByTool`.
+
+#### Scenario: Сверка ReconcileAuditGap в рамках сессии не сбрасывает globalBlocked при наличии поврежденных или чужих маркеров (негативный сценарий)
+- **GIVEN** экземпляр `AuditSpool`, перешедший в состояние `globalBlocked == true` из-за поврежденного файла маркера в `markers/` (или неразрешенного маркера другой сессии)
+- **WHEN** вызывается `ReconcileAuditGap("sess-other", "operator-1", "partial reconcile")` для конкретной сессии
+- **THEN** `s.globalBlocked` остается `true`, поскольку `s.hasUnresolvedMarkersLocked("")` по-прежнему равно `true`
+- **AND** `CheckGateBlocked("sess-other")` продолжает возвращать fail-closed блокировку до успешного выполнения полной глобальной сверки
+
+#### Scenario: ReconcileAuditGap сохраняет fail-closed блокировку при сбое удаления маркера или записи штампа сверки (негативный сценарий)
+- **GIVEN** заблокированный `AuditSpool`, чья запись в `markers/` не может быть удалена или запись штампа в `reconciled/` завершается сбоем (например, права каталога только для чтения или коллизия пути)
+- **WHEN** вызывается `ReconcileAuditGap`
+- **THEN** `ReconcileAuditGap` возвращает ненулевую ошибку
+- **AND** `s.globalBlocked` и `s.blockedSessions` остаются без изменений, так что `CheckGateBlocked` продолжает отклонять защищенные действия
+
+#### Scenario: Глобальный ReconcileAuditGap при успехе очищает маркеры, globalBlocked и startupMarkerBlocked
+- **GIVEN** экземпляр `AuditSpool`, запущенный как с валидными, так и с поврежденными неразрешенными маркерами на диске (`globalBlocked == true` и заполненная `startupMarkerBlocked`)
+- **WHEN** вызов `ReconcileAuditGap("", "operator-1", "full operator unlock")` завершается успешно
+- **THEN** все файлы маркеров `.json` (включая поврежденные) удаляются из `markers/`, глобальный штамп сверки надежно записывается на диск, а `globalBlocked`, `blockedSessions`, `blockedSince` и `startupMarkerBlocked` полностью очищаются
+
+#### Scenario: Сбой EnqueueEvent на PreTool откатывает точный маркер ожидания и запись в памяти без извлечения несвязанных FIFO-записей
+- **GIVEN** активная сессия с более ранним ожидающим действием `action-1` в очереди для инструмента `edit_file` (пустой `toolCallID`) и второй вызов `EventPreTool` для `edit_file`, в котором `WritePendingMarker` создает `action-2`, но `EnqueueEvent` завершается сбоем
+- **WHEN** `Engine.Handle` откатывает неудавшийся вызов `EventPreTool`
+- **THEN** `spool.RemovePendingMarker("action-2")` удаляет под блокировкой только `action-2.json` и синхронизирует `markers/`
+- **AND** `Engine.removePendingActionByID` удаляет только `action-2` из `pendingByCall` и `pendingByTool`, сохраняя `action-1` нетронутым для последующего `PostToolUse`
+
+#### Scenario: popPendingForSessionLocked очищает обе карты pendingByCall и pendingByTool при извлечении по call-ID и FIFO
+- **GIVEN** экземпляр `Engine` с ожидающим действием, зарегистрированным одновременно в `pendingByCall` (`call-1 -> action-1`) и `pendingByTool` (`edit_file -> [action-1]`)
+- **WHEN** `popPendingForSessionLocked` извлекает запись по `toolCallID == "call-1"` (даже при `toolName == ""`) ИЛИ по `toolName == "edit_file"` при пустом `toolCallID`
+- **THEN** `action-1` удаляется из ОБЕИХ карт `pendingByCall` и `pendingByTool`, не оставляя устаревших записей ни в одной из карт

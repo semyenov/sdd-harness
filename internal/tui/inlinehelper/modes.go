@@ -279,7 +279,7 @@ func (m *Model) runDoneOption(idx int) (tea.Model, tea.Cmd) {
 		}
 		return actionDoneMsg{
 			notice:   fmt.Sprintf("Фича %s завершена: %s.", change, strings.Join(parts, ", ")),
-			refresh:  !res.CleanedUp,
+			refresh:  true,
 			goToMenu: true,
 		}
 	})

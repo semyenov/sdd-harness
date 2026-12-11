@@ -57,3 +57,34 @@
 - **GIVEN** временный git-репозиторий с закоммиченными файлами `docs/guide.md`, `docs/archive/old.md` и `.ctxignore` со строкой `docs/archive/`, а также незакоммиченным изменением в рабочем `.ctxignore`, добавляющим `docs/guide.md`
 - **WHEN** выполняется `gitsource.Sync` с `allowlist: ["docs/"]` на текущем `HEAD`
 - **THEN** `docs/guide.md` успешно синхронизируется (так как `.ctxignore` читается строго из `commitSHA`), а `docs/archive/old.md` пропускается и не публикуется в `OpenViking`
+
+### Requirement: Использование ResolveBaseBranch при проверке целевой ветки слияния finish и истории архивации
+Когда `preflightFinishMergeTarget` проверяет ветку основного worktree в `internal/ctxclient/agent_finish_paths.go`, он SHALL определять базовую ветку репозитория через `ResolveBaseBranch(ctx, mainRoot, "")` (удаляя префикс `origin/`) и SHALL принимать основной worktree, если его активная ветка совпадает с определенной базовой веткой (`develop`, `base_branch` из `openspec/config.yaml`, `main` или `master`). Если основной worktree находится на detached HEAD или небазовой ветке, `preflightFinishMergeTarget` MUST возвращать ошибку с указанием ожидаемой базовой ветки.
+Когда `wasArchivedInCurrentWorktreeOrBranch` проверяет историю коммитов архивации в `internal/ctxclient/agent_finish_paths.go`, он SHALL определять базовую ветку через `ResolveBaseBranch(ctx, absDir, "")` (с откатом на `main`/`master` только при ошибке определения) перед запуском `git merge-base`, `git diff`, `isGitAncestor` и проверок предков после слияния.
+
+#### Scenario: Предпроверка слияния finish принимает develop и настроенную base_branch
+- **GIVEN** git-репозиторий, основной worktree которого находится на `develop` (или на кастомной `base_branch: release/v2` в `openspec/config.yaml`), и чистый связанный worktree на `feat/demo`
+- **WHEN** вызывается `preflightFinishMergeTarget(ctx, wtDir, "")`
+- **THEN** проверка завершается успешно с `mainBranch`, равным `develop` (или `release/v2`)
+- **AND** если основной worktree переключен на постороннюю ветку `feat/other`, `preflightFinishMergeTarget` возвращает ненулевую ошибку
+
+#### Scenario: Проверка истории архивации распознает ветку, архивированную относительно базовой ветки develop
+- **GIVEN** git-репозиторий с базовой веткой `develop` (без `main` и `master`) и связанная ветка worktree `feat/demo`, содержащая закоммиченный архив в `openspec/changes/archive/`
+- **WHEN** вызывается `wasArchivedInCurrentWorktreeOrBranch(ctx, wtDir, "demo", nil, "feat/demo")`
+- **THEN** возвращается `true` с использованием `merge-base` относительно `develop`
+
+### Requirement: Использование ResolveBaseBranch в отчете diff, брифинге и определении базы волн
+Когда `resolveReviewBaseRef` в `internal/ctxclient/diff_report.go` вызывается с пустым `baseRef`, он SHALL определять базовую ветку через `ResolveBaseBranch(ctx, absDir, "")` и вычислять `git merge-base HEAD <resolved>` (аналогично `CleanReviewDiff`) до отката к `"HEAD"`, сохраняя `ValidateGitBaseRef` при явной передаче `baseRef`.
+Когда `detectBaseBranch` и `collectLinkedWorktreeBriefsWithOptions` в `internal/ctxclient/brief.go` анализируют diff относительно базовой ветки и конфликты merge-tree для `ctx brief` и `ctx wave status`, `detectBaseBranch` SHALL делегировать определение в `ResolveBaseBranch(ctx, dir, "")`, а сбор затронутых файлов связанных worktree SHALL пропускать определенную базовую ветку (с удалением ведущего `origin/`) вместо жесткой привязки к `main`/`master`.
+
+#### Scenario: Отчет diff для ревью использует merge-base от develop вместо отката к HEAD
+- **GIVEN** git-репозиторий с базовой веткой `develop` (без `main` и `master`) и связанная ветка worktree `feat/demo` с закоммиченным изменением в `feature.go`
+- **WHEN** вызывается `BuildReviewDiffReport(ctx, wtDir, "")`
+- **THEN** `report.BaseRef` равен SHA `merge-base` с `develop`, а не `"HEAD"`
+- **AND** `report.Files` включает `feature.go`
+
+#### Scenario: Определение базы в брифинге и волнах обнаруживает конфликты и затронутые файлы относительно develop и кастомной base_branch
+- **GIVEN** git-репозиторий с базовой веткой `develop` (или кастомной `base_branch` в `openspec/config.yaml`) и связанный worktree фичи, изменяющий файл, конфликтующий с базовой веткой
+- **WHEN** вызываются `detectBaseBranch(ctx, repoDir)` и `BuildBrief(ctx, nil, wtDir)`
+- **THEN** `detectBaseBranch` возвращает `develop` (или настроенную `base_branch`)
+- **AND** `BuildBrief` сообщает о конфликте с этой базовой веткой и заполняет `TouchedFiles` для связанных worktree фич, пропуская worktree базовой ветки

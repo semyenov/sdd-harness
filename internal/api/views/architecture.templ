@@ -8,6 +8,7 @@ import (
 type ArchRepoDep struct {
 	ProviderRepoID string
 	ContractSlug   string
+	ContractURL    string
 	PinnedShort    string
 	Drifted        bool
 }
@@ -20,8 +21,11 @@ type ArchRepoCard struct {
 	Kind          string
 	Stack         string
 	ArchSHAShort  string
+	ArchURL       string
+	SpecsURL      string
 	Dependencies  []ArchRepoDep
 	UsedBy        []ArchRepoDep
+	ADRs          []RelatedADRItem
 	DriftedCount  int
 }
 
@@ -32,13 +36,31 @@ type ArchStackTab struct {
 	URL   string
 }
 
+// ArchSpecLink describes a canonical link to an OpenSpec specification from C3/C2.
+type ArchSpecLink struct {
+	Slug string
+	URL  string
+}
+
+// ArchContainerFilter describes a C2 container filter chip for C3 components.
+type ArchContainerFilter struct {
+	ID     string
+	URL    string
+	Active bool
+}
+
 // ArchC3Component describes a C3 internal component on /architecture.
 type ArchC3Component struct {
-	ID             string
-	Description    string
-	Packages       []string
-	AllowedImports []string
-	StdlibOnly     bool
+	ID               string
+	ContainerID      string
+	ContainerURL     string
+	UsedByContainers []ArchContainerFilter
+	Description      string
+	Packages         []string
+	Specs            []ArchSpecLink
+	ADRs             []RelatedADRItem
+	AllowedImports   []string
+	StdlibOnly       bool
 }
 
 // ArchRepoOption describes a repository filter pill on /architecture.
@@ -50,31 +72,35 @@ type ArchRepoOption struct {
 
 // ArchitecturePageData holds all typed view data for GET /architecture.
 type ArchitecturePageData struct {
-	Shell            NavShell
-	ActorID          string
-	ActorName        string
-	RepoFilter       string
-	RepoOptions      []ArchRepoOption
-	SpecsURL         string
-	AllFilterURL     string
-	DriftedFilterURL string
-	StackFilter      string
-	DriftedOnly      bool
-	TotalRepos       int
-	TotalEdges       int
-	DriftedEdges     int
-	Stacks           []ArchStackTab
-	Repos            []ArchRepoCard
-	Mermaid          string
-	DiagramView      string
-	DiagramTitle     string
-	DiagramSVG       string
-	HasC2View        bool
-	HasC3View        bool
-	C3Components     []ArchC3Component
-	ViewC2URL        string
-	ViewC3URL        string
-	ViewLandscapeURL string
+	Shell             NavShell
+	ActorID           string
+	ActorName         string
+	RepoFilter        string
+	RepoOptions       []ArchRepoOption
+	SpecsURL          string
+	AllFilterURL      string
+	DriftedFilterURL  string
+	StackFilter       string
+	DriftedOnly       bool
+	ContainerFilter   string
+	ClearContainerURL string
+	ContainerFilters  []ArchContainerFilter
+	TotalRepos        int
+	TotalEdges        int
+	DriftedEdges      int
+	Stacks            []ArchStackTab
+	Repos             []ArchRepoCard
+	Mermaid           string
+	DiagramView       string
+	DiagramTitle      string
+	DiagramSVG        string
+	HasC2View         bool
+	HasC3View         bool
+	C3Components      []ArchC3Component
+	RelevantADRs      []RelatedADRItem
+	ViewC2URL         string
+	ViewC3URL         string
+	ViewLandscapeURL  string
 }
 
 func archFilterURL(u, fallback string) templ.SafeURL {
@@ -91,6 +117,13 @@ func archTabClass(active bool) string {
 	return "inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[13px] font-medium border border-border/50 text-muted hover:text-text-strong hover:bg-surface hover:border-border transition-colors no-underline"
 }
 
+func archContainerChipClass(active bool) string {
+	if active {
+		return "inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-semibold bg-accent-soft text-accent border border-accent-border no-underline"
+	}
+	return "inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium bg-surface text-muted hover:text-text-strong border border-border no-underline transition-colors"
+}
+
 func archRepoCardClass(driftedCount int) string {
 	if driftedCount > 0 {
 		return "group rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(28,25,23,0.04)] hover:border-border-strong transition-all overflow-hidden flex flex-col bg-danger-bg/20"
@@ -105,11 +138,11 @@ func archRepoDotClass(driftedCount int) string {
 	return "w-2 h-2 rounded-full shrink-0 bg-ok-dot"
 }
 
-func archDiagramSectionAttrs(diagramView string) templ.Attributes {
-	if diagramView == "c3" {
-		return templ.Attributes{"id": "c3-components"}
+func archDepContractURL(dep ArchRepoDep) templ.SafeURL {
+	if dep.ContractURL != "" {
+		return templ.SafeURL(dep.ContractURL)
 	}
-	return templ.Attributes{}
+	return templ.SafeURL("/specs/" + dep.ContractSlug + "?repo=" + dep.ProviderRepoID)
 }
 
 func archRepoMetaSeparator(kind, stack, defaultBranch string) string {
@@ -127,6 +160,77 @@ func archRepoMetaSeparator(kind, stack, defaultBranch string) string {
 		out += " · "
 	}
 	return out
+}
+
+templ archC3ComponentList(components []ArchC3Component, containerFilter string, clearContainerURL string) {
+	if len(components) == 0 {
+		<div class="rounded-lg border border-border bg-surface/40 px-4 py-3 text-[12.5px] text-muted flex flex-wrap items-center justify-between gap-2">
+			if containerFilter != "" {
+				<span>В контейнере <code>{ containerFilter }</code> нет привязанных C3-компонентов.</span>
+				<a class="font-medium text-link hover:underline no-underline" href={ archFilterURL(clearContainerURL, "/architecture?view=c3") }>Показать все компоненты</a>
+			} else {
+				<span>C3-компоненты не объявлены.</span>
+			}
+		</div>
+	} else {
+		<ul class="list-none m-0 p-0 grid grid-cols-1 md:grid-cols-2 gap-3 text-[12.5px]">
+			for _, c := range components {
+				<li class="rounded-lg border border-border bg-bg/50 p-3 flex flex-col gap-1.5" data-c3-component={ c.ID }>
+					<div class="flex flex-wrap items-center gap-1.5">
+						<strong class="text-text-strong">{ c.ID }</strong>
+						if c.ContainerID != "" {
+							<a class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-accent-soft text-accent border border-accent-border no-underline hover:underline" href={ archFilterURL(c.ContainerURL, "#c3-components") }>{ c.ContainerID }</a>
+						} else {
+							<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-warn-bg text-warn-text border border-warn-border">принадлежность не объявлена</span>
+						}
+						if c.StdlibOnly {
+							<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-surface text-muted border border-border">stdlib</span>
+						}
+					</div>
+					if c.ContainerID == "" && len(c.UsedByContainers) > 0 {
+						<div class="flex flex-wrap items-center gap-1 text-[11.5px] text-muted">
+							<span>Используется контейнерами:</span>
+							for _, uc := range c.UsedByContainers {
+								<a class="inline-flex items-center px-1.5 py-0.5 rounded bg-surface border border-border text-text-strong hover:text-link no-underline font-mono text-[11px]" href={ archFilterURL(uc.URL, "#c3-components") }>{ uc.ID }</a>
+							}
+						</div>
+					}
+					if c.Description != "" {
+						<div class="text-muted leading-snug">{ c.Description }</div>
+					}
+					if len(c.Packages) > 0 {
+						<div class="flex flex-wrap gap-1 mt-0.5">
+							for _, pkg := range c.Packages {
+								<button type="button" class="ctx-copyable" data-copy-text={ pkg } data-tooltip="Скопировать пакет">{ pkg }</button>
+							}
+						</div>
+					}
+					if len(c.Specs) > 0 {
+						<div class="flex flex-wrap items-center gap-1.5 mt-0.5 text-[11.5px]">
+							<span class="text-muted">Спецификации:</span>
+							for _, sp := range c.Specs {
+								<a class="inline-flex items-center px-2 py-0.5 rounded-md bg-card border border-border text-link hover:underline no-underline font-mono text-[11px]" href={ templ.SafeURL(sp.URL) }>{ sp.Slug }</a>
+							}
+						</div>
+					}
+					if len(c.ADRs) > 0 {
+						<div class="flex flex-wrap items-center gap-1.5 mt-0.5 text-[11.5px]" data-c3-adrs="true">
+							<span class="text-muted">ADR:</span>
+							for _, adr := range c.ADRs {
+								<a class="inline-flex items-center px-2 py-0.5 rounded-md bg-accent-soft text-accent border border-accent-border/40 hover:underline no-underline font-mono text-[11px]" href={ templ.SafeURL(adr.URLPath) }>
+									if adr.ADRNumber != "" {
+										ADR-{ adr.ADRNumber }
+									} else {
+										{ adr.Title }
+									}
+								</a>
+							}
+						</div>
+					}
+				</li>
+			}
+		</ul>
+	}
 }
 
 templ ArchitecturePage(data ArchitecturePageData, assets AssetPaths) {
@@ -174,7 +278,7 @@ templ ArchitecturePage(data ArchitecturePageData, assets AssetPaths) {
 				</div>
 			} else {
 				if data.DiagramSVG != "" {
-					<section class="rounded-xl border border-border bg-card overflow-hidden mb-5" aria-label="Диаграмма архитектуры" { archDiagramSectionAttrs(data.DiagramView)... }>
+					<section class="rounded-xl border border-border bg-card overflow-hidden mb-5" aria-label="Диаграмма архитектуры">
 						<div class="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 border-b border-border bg-surface/40">
 							<div class="text-[13.5px] font-semibold text-text-strong">{ data.DiagramTitle }</div>
 							<nav class="inline-flex flex-wrap items-center gap-1" aria-label="Уровень диаграммы" hx-boost="true" hx-target="#architecture-region" hx-select="#architecture-region" hx-swap="outerHTML">
@@ -197,40 +301,52 @@ templ ArchitecturePage(data ArchitecturePageData, assets AssetPaths) {
 						</div>
 					</section>
 				}
-				if data.HasC3View && data.DiagramView != "c3" {
-					<section id="c3-components" class="rounded-xl border border-border bg-card mb-5 overflow-hidden" aria-label="C3 компоненты" x-data="sidebarNav">
-						<button type="button" x-on:click="toggle" :aria-expanded="open" class="w-full px-4 py-2.5 bg-surface/40 hover:bg-surface/70 flex items-center justify-between gap-2 text-left border-0 cursor-pointer transition-colors">
-							<span class="inline-flex items-center gap-2 text-[13.5px] font-semibold text-text-strong">
-								<span>Компоненты (C3)</span>
-								<span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] leading-none bg-surface border border-border text-muted">{ strconv.Itoa(len(data.C3Components)) }</span>
-							</span>
-							<svg class="w-4 h-4 text-muted transition-transform duration-150 shrink-0" :class="chevronClass" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"></path></svg>
-						</button>
-						<div x-show="open" x-cloak class="p-4 border-t border-border">
-							<ul class="list-none m-0 p-0 grid grid-cols-1 md:grid-cols-2 gap-3 text-[12.5px]">
-								for _, c := range data.C3Components {
-									<li class="rounded-lg border border-border bg-bg/50 p-3 flex flex-col gap-1.5">
-										<div class="flex flex-wrap items-center gap-2">
-											<strong class="text-text-strong">{ c.ID }</strong>
-											if c.StdlibOnly {
-												<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-surface text-muted border border-border">stdlib</span>
-											}
-										</div>
-										if c.Description != "" {
-											<div class="text-muted leading-snug">{ c.Description }</div>
+				if data.HasC3View {
+					if data.DiagramView == "c3" || data.ContainerFilter != "" {
+						<section id="c3-components" class="rounded-xl border border-border bg-card mb-5 overflow-hidden" aria-label="C3 компоненты">
+							<div class="px-4 py-2.5 bg-surface/40 border-b border-border flex flex-wrap items-center justify-between gap-2">
+								<div class="inline-flex flex-wrap items-center gap-2 text-[13.5px] font-semibold text-text-strong">
+									<span>Компоненты (C3)</span>
+									<span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] leading-none bg-surface border border-border text-muted">{ strconv.Itoa(len(data.C3Components)) }</span>
+									if data.ContainerFilter != "" {
+										<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium bg-accent-soft text-accent border border-accent-border">Контейнер: { data.ContainerFilter }</span>
+									}
+								</div>
+								if len(data.ContainerFilters) > 0 || data.ContainerFilter != "" {
+									<nav class="inline-flex flex-wrap items-center gap-1.5" aria-label="Фильтр C3 по C2-контейнеру" hx-boost="true" hx-target="#architecture-region" hx-select="#architecture-region" hx-swap="outerHTML">
+										<a class={ archContainerChipClass(data.ContainerFilter == "") } href={ archFilterURL(data.ClearContainerURL, "/architecture?view=c3") }>Все контейнеры</a>
+										for _, cf := range data.ContainerFilters {
+											<a class={ archContainerChipClass(cf.Active) } href={ templ.SafeURL(cf.URL) }>{ cf.ID }</a>
 										}
-										if len(c.Packages) > 0 {
-											<div class="flex flex-wrap gap-1 mt-0.5">
-												for _, pkg := range c.Packages {
-													<button type="button" class="ctx-copyable" data-copy-text={ pkg } data-tooltip="Скопировать пакет">{ pkg }</button>
-												}
-											</div>
-										}
-									</li>
+									</nav>
 								}
-							</ul>
-						</div>
-					</section>
+							</div>
+							<div class="p-4">
+								@archC3ComponentList(data.C3Components, data.ContainerFilter, data.ClearContainerURL)
+							</div>
+						</section>
+					} else {
+						<section id="c3-components" class="rounded-xl border border-border bg-card mb-5 overflow-hidden" aria-label="C3 компоненты" x-data="sidebarNav">
+							<button type="button" x-on:click="toggle" :aria-expanded="open" class="w-full px-4 py-2.5 bg-surface/40 hover:bg-surface/70 flex items-center justify-between gap-2 text-left border-0 cursor-pointer transition-colors">
+								<span class="inline-flex items-center gap-2 text-[13.5px] font-semibold text-text-strong">
+									<span>Компоненты (C3)</span>
+									<span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] leading-none bg-surface border border-border text-muted">{ strconv.Itoa(len(data.C3Components)) }</span>
+								</span>
+								<svg class="w-4 h-4 text-muted transition-transform duration-150 shrink-0" :class="chevronClass" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"></path></svg>
+							</button>
+							<div x-show="open" x-cloak class="p-4 border-t border-border">
+								if len(data.ContainerFilters) > 0 {
+									<nav class="inline-flex flex-wrap items-center gap-1.5 mb-3" aria-label="Фильтр C3 по C2-контейнеру" hx-boost="true" hx-target="#architecture-region" hx-select="#architecture-region" hx-swap="outerHTML">
+										<a class={ archContainerChipClass(true) } href={ archFilterURL(data.ClearContainerURL, "/architecture?view=c3") }>Все контейнеры</a>
+										for _, cf := range data.ContainerFilters {
+											<a class={ archContainerChipClass(cf.Active) } href={ templ.SafeURL(cf.URL) }>{ cf.ID }</a>
+										}
+									</nav>
+								}
+								@archC3ComponentList(data.C3Components, data.ContainerFilter, data.ClearContainerURL)
+							</div>
+						</section>
+					}
 				}
 				<ul class="list-none m-0 p-0 flex flex-col gap-3">
 					for _, repo := range data.Repos {
@@ -258,7 +374,7 @@ templ ArchitecturePage(data ArchitecturePageData, assets AssetPaths) {
 									<ul class="list-none m-0 p-0 space-y-1 text-[12.5px]">
 										for _, dep := range repo.Dependencies {
 											<li class="flex flex-wrap items-center gap-1.5">
-												<span class="text-muted">Зависит от</span> <code>{ dep.ProviderRepoID }</code> <span class="text-muted">·</span> <a class="font-medium text-link hover:underline no-underline" href={ templ.SafeURL("/specs/" + dep.ContractSlug + "?repo=" + dep.ProviderRepoID) }>{ dep.ContractSlug }</a>
+												<span class="text-muted">Зависит от</span> <code>{ dep.ProviderRepoID }</code> <span class="text-muted">·</span> <a class="font-medium text-link hover:underline no-underline" href={ archDepContractURL(dep) }>{ dep.ContractSlug }</a>
 												if dep.Drifted {
 													<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-danger-bg text-danger border border-danger-border">Контракт устарел</span>
 												}
@@ -277,6 +393,20 @@ templ ArchitecturePage(data ArchitecturePageData, assets AssetPaths) {
 										}
 									</div>
 								}
+								if len(repo.ADRs) > 0 {
+									<div class="flex flex-wrap items-center gap-1.5 text-[12px] text-muted" data-repo-adrs="true">
+										<span>ADR:</span>
+										for _, adr := range repo.ADRs {
+											<a class="inline-flex items-center px-2 py-0.5 rounded-full bg-accent-soft text-accent border border-accent-border/40 hover:underline no-underline font-mono text-[11px]" href={ templ.SafeURL(adr.URLPath) }>
+												if adr.ADRNumber != "" {
+													ADR-{ adr.ADRNumber } · { adr.Title }
+												} else {
+													{ adr.Title }
+												}
+											</a>
+										}
+									</div>
+								}
 							</div>
 							<div class="px-4 py-2 bg-surface/20 border-t border-border flex items-center justify-between gap-3 text-[12px] text-muted">
 								<div class="flex flex-wrap items-center gap-2">
@@ -286,13 +416,34 @@ templ ArchitecturePage(data ArchitecturePageData, assets AssetPaths) {
 									}
 								</div>
 								<div class="shrink-0 flex items-center gap-3">
-									<a class="text-[12px] text-muted hover:text-link hover:underline no-underline whitespace-nowrap" href={ templ.SafeURL("/specs?repo=" + repo.RepoID) }>Спецификации</a>
-									<a class="inline-flex items-center gap-1 text-[12px] font-medium text-accent hover:text-accent-hover no-underline opacity-85 group-hover:opacity-100 whitespace-nowrap" href={ templ.SafeURL("/architecture?repo=" + repo.RepoID) }><span>Фокус C2/C3</span><span class="transition-transform group-hover:translate-x-0.5" aria-hidden="true">&rarr;</span></a>
+									<a class="text-[12px] text-muted hover:text-link hover:underline no-underline whitespace-nowrap" href={ archFilterURL(repo.SpecsURL, "/specs?repo="+repo.RepoID) }>Спецификации</a>
+									<a class="inline-flex items-center gap-1 text-[12px] font-medium text-accent hover:text-accent-hover no-underline opacity-85 group-hover:opacity-100 whitespace-nowrap" href={ archFilterURL(repo.ArchURL, "/architecture?repo="+repo.RepoID) }><span>Фокус C2/C3</span><span class="transition-transform group-hover:translate-x-0.5" aria-hidden="true">&rarr;</span></a>
 								</div>
 							</div>
 						</li>
 					}
 				</ul>
+				if len(data.RelevantADRs) > 0 {
+					<section class="rounded-xl border border-border bg-card mt-5 overflow-hidden" data-arch-adrs="true" aria-label="Связанные архитектурные решения (ADR)">
+						<div class="px-4 py-2.5 bg-surface/40 border-b border-border flex items-center justify-between gap-2">
+							<h2 class="text-[13px] font-semibold text-text-strong m-0">Архитектурные решения (ADR)</h2>
+							<span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] leading-none bg-surface border border-border text-muted">{ strconv.Itoa(len(data.RelevantADRs)) }</span>
+						</div>
+						<ul class="list-none m-0 p-0 divide-y divide-border text-[13px]">
+							for _, adr := range data.RelevantADRs {
+								<li class="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
+									<div class="min-w-0 flex flex-wrap items-center gap-2">
+										if adr.ADRNumber != "" {
+											<span class="font-mono text-[11.5px] font-semibold text-muted">ADR-{ adr.ADRNumber }</span>
+										}
+										<a class="font-medium text-link hover:underline no-underline" href={ templ.SafeURL(adr.URLPath) }>{ adr.Title }</a>
+									</div>
+									<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-surface text-muted border border-border">{ adr.StatusLabel }</span>
+								</li>
+							}
+						</ul>
+					</section>
+				}
 				<section class="rounded-xl border border-border bg-card mt-6 overflow-hidden" x-data="sidebarNav">
 					<button type="button" x-on:click="toggle" :aria-expanded="open" class="w-full px-4 py-3 flex items-center justify-between gap-3 text-left bg-transparent border-0 cursor-pointer hover:bg-surface/50 transition-colors">
 						<span class="text-[13px] font-semibold text-text-strong">Экспорт диаграммы (Mermaid)</span>

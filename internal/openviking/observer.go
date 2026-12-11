@@ -142,7 +142,7 @@ func (c *Client) CheckConsistency(ctx context.Context, vikingURI string) (*Consi
 	if c.baseURL == "" {
 		return &ConsistencyReport{URI: cleanURI, Consistent: true}, nil
 	}
-	raw, err := doSDKCall(c, ctx, "check_consistency", cleanURI, c.readTimeout, func(opCtx context.Context, sdk *ovsdk.Client) (map[string]any, error) {
+	raw, err := doSDKCall(c, ctx, "check_consistency", cleanURI, c.scanTimeout(), func(opCtx context.Context, sdk *ovsdk.Client) (map[string]any, error) {
 		return sdk.CheckConsistency(opCtx, cleanURI)
 	})
 	if err != nil {

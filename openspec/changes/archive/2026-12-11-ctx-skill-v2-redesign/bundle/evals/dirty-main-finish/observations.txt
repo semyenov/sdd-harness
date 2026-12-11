@@ -1,0 +1,2 @@
+$ ctx agent finish fix-pack --dir .worktrees/feat-fix-pack --snapshot 8a75788b1e1c --commit "fix(contextpack): ..." --merge --cleanup
+ошибка: основной worktree /repo содержит незакоммиченные изменения (12); очистите его перед слиянием

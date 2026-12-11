@@ -57,6 +57,8 @@ type StartFeatureOptions struct {
 	Repo       string
 	Name       string
 	Why        string
+	Capability string
+	Language   string
 	BaseRef    string
 	ParentDir  string
 	Actor      string
@@ -75,6 +77,7 @@ type StartFeatureResult struct {
 	WorktreeDir     string   `json:"worktree_dir"`
 	ChangeDir       string   `json:"change_dir"`
 	TaskID          string   `json:"task_id,omitempty"`
+	SyncError       string   `json:"sync_error,omitempty"`
 	OverlapWarnings []string `json:"overlap_warnings,omitempty"`
 }
 
@@ -187,9 +190,12 @@ func IsScaffoldPlaceholder(change *OpenSpecChangeInfo) bool {
 	if errP != nil || errD != nil {
 		return false
 	}
-	hasDesignPlaceholder := strings.Contains(string(designRaw), "Describe component boundaries, contracts, and persistence for ")
-	hasProposalPlaceholder := strings.Contains(string(proposalRaw), "- Add capability ") &&
-		strings.Contains(string(proposalRaw), "- Changes outside the ")
+	hasDesignPlaceholder := strings.Contains(string(designRaw), "Describe component boundaries, contracts, and persistence for ") ||
+		strings.Contains(string(designRaw), "Опишите границы компонентов, контракты и хранение данных для ")
+	hasProposalPlaceholder := (strings.Contains(string(proposalRaw), "- Add capability ") &&
+		strings.Contains(string(proposalRaw), "- Changes outside the ")) ||
+		(strings.Contains(string(proposalRaw), "- Добавить возможность ") &&
+			strings.Contains(string(proposalRaw), "- Изменения за пределами области "))
 	return hasDesignPlaceholder && hasProposalPlaceholder
 }
 
@@ -452,7 +458,7 @@ func StartFeature(ctx context.Context, client *Client, opts StartFeatureOptions)
 		_ = RemoveWorktree(ctx, repoAbs, prep.TargetDir, true)
 		_, _, _ = runGit(ctx, repoAbs, "branch", "-D", branch)
 	}
-	changeDir, err := ScaffoldOpenSpecChange(prep.TargetDir, slug, "", rawName, opts.Why)
+	changeDir, err := ScaffoldOpenSpecChangeWithLang(prep.TargetDir, slug, opts.Capability, rawName, opts.Why, opts.Language)
 	if err != nil {
 		rollbackStart()
 		return nil, fmt.Errorf("создание каркаса openspec %q: %w", slug, err)
@@ -464,77 +470,24 @@ func StartFeature(ctx context.Context, client *Client, opts StartFeatureOptions)
 		}
 	}
 
-	// Best-effort создание или привязка серверной задачи в control-plane.
-	var taskID string
-	if client != nil && strings.TrimSpace(client.BaseURL) != "" {
-		taskCtx, taskCancel := context.WithTimeout(ctx, 3*time.Second)
-		ticket := strings.TrimSpace(opts.Ticket)
-		assignee := ""
-		if resolvedActor {
-			assignee = actor
-		}
-		if ticket != "" {
-			project := strings.TrimSpace(opts.Project)
-			if project == "" {
-				project = filepath.Base(mainRoot)
-			}
-			if id, err := client.ResolveProjectTask(taskCtx, project, ticket, rawName); err == nil && id != "" {
-				taskID = id
-				if cur, gErr := client.GetTask(taskCtx, taskID); gErr == nil && cur != nil {
-					patch := PatchTaskRequest{ExpectedRevision: cur.Revision}
-					needPatch := false
-					if strings.TrimSpace(cur.ChangeSlug) == "" {
-						cs := slug
-						patch.ChangeSlug = &cs
-						needPatch = true
-					}
-					if strings.TrimSpace(cur.Description) == "" && strings.TrimSpace(opts.Why) != "" {
-						desc := strings.TrimSpace(opts.Why)
-						patch.Description = &desc
-						needPatch = true
-					}
-					if strings.TrimSpace(cur.AssigneeActorID) == "" && assignee != "" {
-						a := assignee
-						patch.AssigneeActorID = &a
-						needPatch = true
-					}
-					if cur.Status == "" || cur.Status == contracts.TaskStatusTodo {
-						st := contracts.TaskStatusInProgress
-						ph := contracts.PhaseSpec
-						patch.Status = &st
-						patch.Phase = &ph
-						needPatch = true
-					}
-					if needPatch {
-						_, _ = client.PatchTask(taskCtx, taskID, patch)
-					}
-				}
-			}
-		} else {
-			if existing, listErr := client.ListTasksByChangeSlug(taskCtx, slug); listErr == nil {
-				for _, t := range existing {
-					if strings.EqualFold(strings.TrimSpace(t.ChangeSlug), slug) &&
-						t.Status != contracts.TaskStatusDone && t.Status != contracts.TaskStatusArchived {
-						taskID = t.ID
-						break
-					}
-				}
-				if taskID == "" {
-					created, err := client.CreateTask(taskCtx, CreateTaskRequest{
-						ChangeSlug:      slug,
-						Title:           rawName,
-						Description:     strings.TrimSpace(opts.Why),
-						Status:          contracts.TaskStatusInProgress,
-						Phase:           contracts.PhaseSpec,
-						AssigneeActorID: assignee,
-					})
-					if err == nil && created != nil {
-						taskID = created.ID
-					}
-				}
-			}
-		}
-		taskCancel()
+	// Создание или привязка серверной задачи в CTX Hub: fail-fast с откатом при сбое CreateTask/PatchTask/--ticket,
+	// и явное предупреждение SyncError при недоступности Hub на ListTasksByChangeSlug без --ticket.
+	assignee := ""
+	if resolvedActor {
+		assignee = actor
+	}
+	taskID, syncErr, taskErr := syncStartFeatureTask(ctx, client, startTaskSyncOptions{
+		Slug:     slug,
+		RawName:  rawName,
+		Why:      opts.Why,
+		Ticket:   opts.Ticket,
+		Project:  opts.Project,
+		MainRoot: mainRoot,
+		Assignee: assignee,
+	})
+	if taskErr != nil {
+		rollbackStart()
+		return nil, taskErr
 	}
 
 	// Привязываем локальную сессию к новому slug фичи (и task_id) и пересоздаем .ctx/brief.md, сохраняя .ctx/materials/.
@@ -610,8 +563,111 @@ func StartFeature(ctx context.Context, client *Client, opts StartFeatureOptions)
 		WorktreeDir:     prep.TargetDir,
 		ChangeDir:       changeDir,
 		TaskID:          taskID,
+		SyncError:       syncErr,
 		OverlapWarnings: overlapWarnings,
 	}, nil
+}
+
+type startTaskSyncOptions struct {
+	Slug     string
+	RawName  string
+	Why      string
+	Ticket   string
+	Project  string
+	MainRoot string
+	Assignee string
+}
+
+func syncStartFeatureTask(ctx context.Context, client *Client, opts startTaskSyncOptions) (string, string, error) {
+	ticket := strings.TrimSpace(opts.Ticket)
+	hasHub := client != nil && strings.TrimSpace(client.BaseURL) != ""
+	if ticket != "" {
+		if !hasHub {
+			return "", "", fmt.Errorf("привязка --ticket %q требует настроенного CTX Hub", ticket)
+		}
+		taskCtx, taskCancel := context.WithTimeout(ctx, 3*time.Second)
+		defer taskCancel()
+		project := strings.TrimSpace(opts.Project)
+		if project == "" {
+			project = filepath.Base(opts.MainRoot)
+		}
+		id, err := client.ResolveProjectTask(taskCtx, project, ticket, opts.RawName)
+		if err != nil {
+			return "", "", fmt.Errorf("привязка задачи по тикету %s в CTX Hub (ResolveProjectTask): %w", ticket, err)
+		}
+		id = strings.TrimSpace(id)
+		if id == "" {
+			return "", "", fmt.Errorf("привязка задачи по тикету %s в CTX Hub (ResolveProjectTask): пустой идентификатор задачи", ticket)
+		}
+		cur, gErr := client.GetTask(taskCtx, id)
+		if gErr != nil {
+			return "", "", fmt.Errorf("чтение задачи %s в CTX Hub (GetTask): %w", id, gErr)
+		}
+		if cur == nil {
+			return "", "", fmt.Errorf("чтение задачи %s в CTX Hub (GetTask): пустой ответ сервера", id)
+		}
+		patch := PatchTaskRequest{ExpectedRevision: cur.Revision}
+		needPatch := false
+		if strings.TrimSpace(cur.ChangeSlug) == "" {
+			cs := opts.Slug
+			patch.ChangeSlug = &cs
+			needPatch = true
+		}
+		if strings.TrimSpace(cur.Description) == "" && strings.TrimSpace(opts.Why) != "" {
+			desc := strings.TrimSpace(opts.Why)
+			patch.Description = &desc
+			needPatch = true
+		}
+		if strings.TrimSpace(cur.AssigneeActorID) == "" && opts.Assignee != "" {
+			a := opts.Assignee
+			patch.AssigneeActorID = &a
+			needPatch = true
+		}
+		if cur.Status == "" || cur.Status == contracts.TaskStatusTodo {
+			st := contracts.TaskStatusInProgress
+			ph := contracts.PhaseSpec
+			patch.Status = &st
+			patch.Phase = &ph
+			needPatch = true
+		}
+		if needPatch {
+			if _, pErr := client.PatchTask(taskCtx, id, patch); pErr != nil {
+				return "", "", fmt.Errorf("обновление задачи %s в CTX Hub (PatchTask): %w", id, pErr)
+			}
+		}
+		return id, "", nil
+	}
+
+	if !hasHub {
+		return "", "", nil
+	}
+	taskCtx, taskCancel := context.WithTimeout(ctx, 3*time.Second)
+	defer taskCancel()
+	existing, listErr := client.ListTasksByChangeSlug(taskCtx, opts.Slug)
+	if listErr != nil {
+		return "", fmt.Sprintf("ListTasksByChangeSlug: %v", listErr), nil
+	}
+	for _, t := range existing {
+		if strings.EqualFold(strings.TrimSpace(t.ChangeSlug), opts.Slug) &&
+			t.Status != contracts.TaskStatusDone && t.Status != contracts.TaskStatusArchived {
+			return t.ID, "", nil
+		}
+	}
+	created, cErr := client.CreateTask(taskCtx, CreateTaskRequest{
+		ChangeSlug:      opts.Slug,
+		Title:           opts.RawName,
+		Description:     strings.TrimSpace(opts.Why),
+		Status:          contracts.TaskStatusInProgress,
+		Phase:           contracts.PhaseSpec,
+		AssigneeActorID: opts.Assignee,
+	})
+	if cErr != nil {
+		return "", "", fmt.Errorf("создание задачи для %q в CTX Hub (CreateTask): %w", opts.Slug, cErr)
+	}
+	if created == nil || strings.TrimSpace(created.ID) == "" {
+		return "", "", fmt.Errorf("создание задачи для %q в CTX Hub (CreateTask): пустой идентификатор задачи", opts.Slug)
+	}
+	return strings.TrimSpace(created.ID), "", nil
 }
 
 func prependProposalWaveFrontmatter(proposalPath string, wave int, ownedPaths, dependsOn []string) error {

@@ -586,3 +586,124 @@ func TestAssembleQueryGatedTeamDecisions(t *testing.T) {
 		t.Fatalf("expected fallback team_decision when query is empty, got %+v", packWithoutQuery.Materials)
 	}
 }
+
+func TestAssembleADRsByTicketKeyAndC4Ref(t *testing.T) {
+	repo := store.NewMemoryStore()
+	ctx := context.Background()
+
+	if err := repo.UpsertActor(ctx, store.Actor{
+		ID: "dev-1", Name: "Dev One", Role: contracts.RoleMember, Active: true,
+	}); err != nil {
+		t.Fatalf("UpsertActor: %v", err)
+	}
+	if _, err := repo.UpsertRepository(ctx, store.RepositoryRecord{
+		RepoID: "acme/payments", ProjectID: "acme", RepoSlug: "payments", DefaultBranch: "main", Kind: "service", Stack: "go",
+	}); err != nil {
+		t.Fatalf("UpsertRepository: %v", err)
+	}
+	mat, _, err := repo.UpsertMaterial(ctx, store.UpsertMaterialInput{
+		ExternalKey: "git:acme/payments:openspec/specs/payments-contract/spec.md",
+		Zone:        contracts.ZoneConfirmed,
+		VikingURI:   "viking://resources/git/acme/payments/openspec/specs/payments-contract/spec.md",
+		Title:       "Payments Contract",
+		BodyText:    "# Payments Contract\n",
+	})
+	if err != nil {
+		t.Fatalf("UpsertMaterial: %v", err)
+	}
+	spec, _, err := repo.UpsertSpecForRepo(ctx, "acme/payments", "payments-contract", "Payments Contract", mat.ID, mat.BlobSHA256, "contract")
+	if err != nil {
+		t.Fatalf("UpsertSpecForRepo: %v", err)
+	}
+	task, err := repo.CreateTask(ctx, store.CreateTaskInput{
+		ProjectKey:    "acme",
+		PrimaryRepoID: "acme/payments",
+		TicketKey:     "SDD-55",
+		Title:         "Payments ADR matching",
+		Status:        contracts.TaskStatusInProgress,
+		Phase:         contracts.PhaseImplement,
+		CreatedBy:     "dev-1",
+		SpecID:        spec.ID,
+	})
+	if err != nil {
+		t.Fatalf("CreateTask: %v", err)
+	}
+
+	adr1, _, err := repo.UpsertADR(ctx, contracts.ADRUpsertInput{
+		ProjectID:  "acme",
+		Scope:      contracts.ADRScopeService,
+		RepoName:   "acme/payments",
+		SourcePath: "docs/adr/0001.md",
+		TicketKey:  "SDD-55",
+		Title:      "ADR-1 Ticket Match",
+		Status:     contracts.ADRStatusAccepted,
+		BodyMD:     "# ADR-1\n",
+	})
+	if err != nil {
+		t.Fatalf("UpsertADR 1: %v", err)
+	}
+	adr2, _, err := repo.UpsertADR(ctx, contracts.ADRUpsertInput{
+		ProjectID:  "acme",
+		Scope:      contracts.ADRScopeService,
+		RepoName:   "acme/payments",
+		SourcePath: "docs/adr/0002.md",
+		Title:      "ADR-2 Structured C3 Match",
+		Status:     contracts.ADRStatusAccepted,
+		BodyMD:     "# ADR-2\n",
+		AffectsC4:  []string{"c3:acme/payments:api"},
+	})
+	if err != nil {
+		t.Fatalf("UpsertADR 2: %v", err)
+	}
+	adr3, _, err := repo.UpsertADR(ctx, contracts.ADRUpsertInput{
+		ProjectID:  "acme",
+		Scope:      contracts.ADRScopeService,
+		RepoName:   "acme/payments",
+		SourcePath: "docs/adr/0003.md",
+		Title:      "ADR-3 Bare Legacy Spec Match",
+		Status:     contracts.ADRStatusAccepted,
+		BodyMD:     "# ADR-3\n",
+		AffectsC4:  []string{"payments-contract"},
+	})
+	if err != nil {
+		t.Fatalf("UpsertADR 3: %v", err)
+	}
+	adrOther, _, err := repo.UpsertADR(ctx, contracts.ADRUpsertInput{
+		ProjectID:  "beta",
+		Scope:      contracts.ADRScopeService,
+		RepoName:   "beta/other",
+		SourcePath: "docs/adr/0099.md",
+		TicketKey:  "SDD-55",
+		Title:      "ADR-Other Project",
+		Status:     contracts.ADRStatusAccepted,
+		BodyMD:     "# ADR-Other\n",
+		AffectsC4:  []string{"c3:acme/payments:api"},
+	})
+	if err != nil {
+		t.Fatalf("UpsertADR other: %v", err)
+	}
+
+	resp, err := contextpack.Assemble(ctx, repo, nil, contextpack.Request{
+		TaskID:    task.ID,
+		ProjectID: "acme",
+		RepoName:  "acme/payments",
+		SpecSlug:  "payments-contract",
+		C4Ref:     "c3:acme/payments:api",
+	})
+	if err != nil {
+		t.Fatalf("Assemble: %v", err)
+	}
+
+	gotIDs := make(map[string]bool, len(resp.ADRs))
+	for _, a := range resp.ADRs {
+		gotIDs[a.ID] = true
+	}
+	for _, want := range []string{adr1.ID, adr2.ID, adr3.ID} {
+		if !gotIDs[want] {
+			t.Fatalf("expected ADR %s in pack response, got %+v", want, resp.ADRs)
+		}
+	}
+	if gotIDs[adrOther.ID] {
+		t.Fatalf("ADR from project beta leaked into project acme context pack: %+v", resp.ADRs)
+	}
+}

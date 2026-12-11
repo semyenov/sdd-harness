@@ -157,36 +157,39 @@ func (d *Dispatcher) Dispatch(ctx context.Context, ev contracts.NotificationEven
 		return nil
 	}
 
-	if d.Scanner == nil {
-		d.recordAuditDeny(ctx, ev.EntityID, "secret scanner unavailable")
-		return ErrSecretBlocked
-	}
-
-	compactSummary := truncateRunes(strings.TrimSpace(ev.Summary), maxSummaryRunes)
-	combined := fmt.Sprintf("%s\n%s\n%s", strings.TrimSpace(ev.Title), compactSummary, strings.TrimSpace(ev.WebURL))
-	sanitized, findings := d.Scanner.SanitizeForIngestion(combined)
-	if len(findings) > 0 {
+	const redactedEntityID = "[REDACTED:ENTITY_ID]"
+	block := func(auditEntityID, ruleID string) error {
 		d.mu.Lock()
 		d.blockedCount++
 		d.mu.Unlock()
-		d.recordAuditDeny(ctx, ev.EntityID, fmt.Sprintf("secret blocked (%s)", findings[0].RuleID))
-		return fmt.Errorf("%w: %s", ErrSecretBlocked, findings[0].RuleID)
+		d.recordAuditDeny(ctx, auditEntityID, fmt.Sprintf("secret blocked (%s)", ruleID))
+		return fmt.Errorf("%w: %s", ErrSecretBlocked, ruleID)
 	}
 
-	// Re-split sanitized lines safely to preserve PII masking.
-	parts := strings.SplitN(sanitized, "\n", 3)
-	safeTitle := strings.TrimSpace(ev.Title)
-	safeSummary := compactSummary
-	safeURL := strings.TrimSpace(ev.WebURL)
-	if len(parts) == 3 {
-		safeTitle = strings.TrimSpace(parts[0])
-		safeSummary = strings.TrimSpace(parts[1])
-		safeURL = strings.TrimSpace(parts[2])
+	safeEntityID, findings := d.Scanner.SanitizeForIngestion(strings.TrimSpace(ev.EntityID))
+	if len(findings) > 0 {
+		return block(redactedEntityID, findings[0].RuleID)
+	}
+
+	safeTitle, findings := d.Scanner.SanitizeForIngestion(strings.TrimSpace(ev.Title))
+	if len(findings) > 0 {
+		return block(safeEntityID, findings[0].RuleID)
+	}
+
+	safeSummary, findings := d.Scanner.SanitizeForIngestion(strings.TrimSpace(ev.Summary))
+	if len(findings) > 0 {
+		return block(safeEntityID, findings[0].RuleID)
+	}
+	safeSummary = truncateRunes(safeSummary, maxSummaryRunes)
+
+	safeURL, findings := d.Scanner.SanitizeForIngestion(strings.TrimSpace(ev.WebURL))
+	if len(findings) > 0 {
+		return block(safeEntityID, findings[0].RuleID)
 	}
 
 	payload := OutboundPayload{
 		GateLevel: gate,
-		EntityID:  strings.TrimSpace(ev.EntityID),
+		EntityID:  safeEntityID,
 		Title:     safeTitle,
 		Summary:   safeSummary,
 		WebURL:    safeURL,

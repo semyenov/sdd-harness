@@ -1,6 +1,6 @@
-# IFC Taint Capability Gate Specification
+# Спецификация: гейт возможностей IFC taint
 
-## Purpose
+## Назначение
 
 Обеспечить fail-closed защиту от indirect prompt injection через IFC taint-теги и capability-ворота в fast-path `ctx hook` (`<25 ms`) для сессий, получивших недоверенные данные из внешних коннекторов (`owa`, `achat`, `confluence`, `pr_comment` и др.).
 

@@ -25,17 +25,18 @@ type Scanner struct {
 var (
 	rePrivateKey     = regexp.MustCompile(`-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----`)
 	reBearerToken    = regexp.MustCompile(`(?i)\b(authorization\s*:\s*bearer|bearer)\s+[A-Za-z0-9._\-]{20,}`)
-	reExplicitSecret = regexp.MustCompile(`(?i)\b(api[_-]?key|secret[_-]?key|access[_-]?token|password|passwd|private[_-]?token)\s*[:=]\s*["']?[A-Za-z0-9._\-/+]{12,}["']?`)
+	reExplicitSecret = regexp.MustCompile(`(?i)\b(api[_-]?key|secret[_-]?key|access[_-]?token|password|passwd|private[_-]?token)\s*[:=]\s*["']?[A-Za-z0-9._\-/+=!@#$%^*~?]{12,}["']?`)
+	reURLCredentials = regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.\-]*://[^/\s:@?#"'<>{}\[\]|\\\x60,;]*:[^/\s@?#"'<>{}\[\]|\\\x60,;]+@`)
 
 	// Шаблоны российских и стандартных PII.
 	reEmail     = regexp.MustCompile(`\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b`)
-	rePhoneRU   = regexp.MustCompile(`(?:\+7|8)[\s\-]?\(?\d{3}\)?[\s\-]?\d{3}[\s\-]?\d{2}[\s\-]?\d{2}\b`)
+	rePhoneRU   = regexp.MustCompile(`(^|[^\p{L}\p{N}_])(?:\+7|8)[\s\-]?\(?\d{3}\)?[\s\-]?\d{3}[\s\-]?\d{2}[\s\-]?\d{2}\b`)
 	reAccount20 = regexp.MustCompile(`\b[43]\d{19}\b`)
 	reCard16    = regexp.MustCompile(`\b(?:\d{4}[\s\-]?){3}\d{4}\b`)
-	reSNILS     = regexp.MustCompile(`\d{3}-\d{3}-\d{3}\s\d{2}`)
+	reSNILS     = regexp.MustCompile(`\b\d{3}-\d{3}-\d{3}[\s\-]\d{2}\b`)
 	rePassport  = regexp.MustCompile(`(?i)(?:паспорт|passport)[^\d]{0,12}\d{2}\s?\d{2}[\s№#\-]*\d{6}`)
-	reOGRN      = regexp.MustCompile(`(?i)(?:огрн|ogrn)[^\d]{0,8}\d{13,15}`)
-	reINN       = regexp.MustCompile(`(?i)(?:инн|inn)[^\d]{0,8}\d{10,12}`)
+	reOGRN      = regexp.MustCompile(`(?i)(^|[^\p{L}\p{N}])(?:огрн(?:\s?ип)?|ogrn(?:\s?ip)?)[^\p{L}\d]{0,8}\d{13,15}\b`)
+	reINN       = regexp.MustCompile(`(?i)(^|[^\p{L}\p{N}])(?:инн(?:\s*(?:/\s*кпп|юл|фл|ип))?|inn(?:\s*/\s*kpp)?)[^\p{L}\d]{0,8}\d{10,12}\b`)
 )
 
 // NewScanner инициализирует Scanner на базе стандартных правил gitleaks.
@@ -49,6 +50,12 @@ func NewScanner() (*Scanner, error) {
 
 // DetectSecrets возвращает все срабатывания правил поиска секретов (без исходных значений секретов).
 func (s *Scanner) DetectSecrets(text string) []SecretFinding {
+	if s == nil || s.detector == nil {
+		return []SecretFinding{{
+			RuleID:      "scanner-uninitialized",
+			Description: "secret scanner detector is not initialized",
+		}}
+	}
 	if strings.TrimSpace(text) == "" {
 		return nil
 	}
@@ -63,20 +70,19 @@ func (s *Scanner) DetectSecrets(text string) []SecretFinding {
 		findings = append(findings, SecretFinding{RuleID: ruleID, Description: desc, Line: line})
 	}
 
-	if s != nil && s.detector != nil {
-		for _, f := range s.detector.DetectString(text) {
-			add(f.RuleID, f.Description, f.StartLine)
+	for _, f := range s.detector.DetectString(text) {
+		add(f.RuleID, f.Description, f.StartLine)
+	}
+	addRegexFindings := func(re *regexp.Regexp, ruleID, desc string) {
+		for _, loc := range re.FindAllStringIndex(text, -1) {
+			line := 1 + strings.Count(text[:loc[0]], "\n")
+			add(ruleID, desc, line)
 		}
 	}
-	if rePrivateKey.MatchString(text) {
-		add("pem-private-key", "PEM private key header detected", 0)
-	}
-	if reBearerToken.MatchString(text) {
-		add("bearer-token", "Bearer authorization token detected", 0)
-	}
-	if reExplicitSecret.MatchString(text) {
-		add("generic-secret-assignment", "Explicit secret/password assignment detected", 0)
-	}
+	addRegexFindings(rePrivateKey, "pem-private-key", "PEM private key header detected")
+	addRegexFindings(reBearerToken, "bearer-token", "Bearer authorization token detected")
+	addRegexFindings(reExplicitSecret, "generic-secret-assignment", "Explicit secret/password assignment detected")
+	addRegexFindings(reURLCredentials, "url-embedded-credentials", "URL-embedded credentials detected")
 	return findings
 }
 
@@ -92,17 +98,17 @@ func RedactPIIWithStats(text string) (string, map[string]int) {
 	type piiRule struct {
 		category    string
 		re          *regexp.Regexp
-		placeholder string
+		replacement string
 	}
 	rules := []piiRule{
-		{category: "ACCOUNT", re: reAccount20, placeholder: "[REDACTED:ACCOUNT]"},
-		{category: "CARD", re: reCard16, placeholder: "[REDACTED:CARD]"},
-		{category: "SNILS", re: reSNILS, placeholder: "[REDACTED:SNILS]"},
-		{category: "PASSPORT", re: rePassport, placeholder: "[REDACTED:PASSPORT]"},
-		{category: "OGRN", re: reOGRN, placeholder: "[REDACTED:OGRN]"},
-		{category: "INN", re: reINN, placeholder: "[REDACTED:INN]"},
-		{category: "EMAIL", re: reEmail, placeholder: "[REDACTED:EMAIL]"},
-		{category: "PHONE", re: rePhoneRU, placeholder: "[REDACTED:PHONE]"},
+		{category: "ACCOUNT", re: reAccount20, replacement: "[REDACTED:ACCOUNT]"},
+		{category: "CARD", re: reCard16, replacement: "[REDACTED:CARD]"},
+		{category: "SNILS", re: reSNILS, replacement: "[REDACTED:SNILS]"},
+		{category: "PASSPORT", re: rePassport, replacement: "[REDACTED:PASSPORT]"},
+		{category: "OGRN", re: reOGRN, replacement: "${1}[REDACTED:OGRN]"},
+		{category: "INN", re: reINN, replacement: "${1}[REDACTED:INN]"},
+		{category: "EMAIL", re: reEmail, replacement: "[REDACTED:EMAIL]"},
+		{category: "PHONE", re: rePhoneRU, replacement: "${1}[REDACTED:PHONE]"},
 	}
 	out := text
 	stats := make(map[string]int)
@@ -112,7 +118,7 @@ func RedactPIIWithStats(text string) (string, map[string]int) {
 			continue
 		}
 		stats[r.category] = len(matches)
-		out = r.re.ReplaceAllString(out, r.placeholder)
+		out = r.re.ReplaceAllString(out, r.replacement)
 	}
 	if len(stats) == 0 {
 		return out, nil

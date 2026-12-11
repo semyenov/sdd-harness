@@ -84,6 +84,8 @@ func matchesADRTitle(heading, title string, number *int) bool {
 }
 
 func registerADRUIRoutes(r chi.Router, deps Dependencies) {
+	registerTaskContinuityUIRoutes(r, deps)
+
 	r.Get("/adrs", func(w http.ResponseWriter, req *http.Request) {
 		handleGetADRsHTML(w, req, deps)
 	})
@@ -235,27 +237,44 @@ func renderADRDetailHTML(w http.ResponseWriter, req *http.Request, deps Dependen
 	case contracts.ADRStatusDraft, contracts.ADRStatusProposed:
 		shell.BreadcrumbTone = "warn"
 	}
+	allRepos, _ := deps.Repo.ListRepositories(req.Context())
+	allSpecs, _ := deps.Repo.ListAllSpecs(req.Context())
+	c4Links := make([]views.ADRC4RefView, 0, len(rec.AffectsC4))
+	for _, rawRef := range rec.AffectsC4 {
+		resolved := ResolveADRC4Ref(rawRef, rec.RepoName, rec.ProjectID, allRepos, allSpecs)
+		c4Links = append(c4Links, views.ADRC4RefView{
+			Raw:      resolved.Raw,
+			Kind:     resolved.Kind,
+			Label:    resolved.Label,
+			URLPath:  resolved.URLPath,
+			Resolved: resolved.Resolved,
+		})
+	}
+	ticketURL := ResolveADRTicketURL(req.Context(), deps.Repo, rec.ProjectID, rec.TicketKey)
+
 	detail := views.ADRDetailPageData{
-		Shell:         toViewNavShell(shell),
-		ID:            rec.ID,
-		ADRNumber:     number,
-		Title:         rec.Title,
-		ProjectID:     rec.ProjectID,
-		Scope:         string(rec.Scope),
-		RepoName:      rec.RepoName,
-		TicketKey:     rec.TicketKey,
-		Status:        string(rec.Status),
-		StatusLabel:   shell.BreadcrumbStatus,
-		SourcePath:    rec.SourcePath,
-		Unapproved:    rec.CurrentSHA256 != "" && rec.ApprovedSHA256 != rec.CurrentSHA256,
-		AffectsC4:     rec.AffectsC4,
-		DiagramRefs:   rec.DiagramRefs,
-		EvidenceRefs:  ev,
-		ParseWarnings: warns,
-		OutgoingLinks: outLinks,
-		IncomingLinks: inLinks,
-		BodyHTML:      string(bodyHTML),
-		TOC:           toc,
+		Shell:          toViewNavShell(shell),
+		ID:             rec.ID,
+		ADRNumber:      number,
+		Title:          rec.Title,
+		ProjectID:      rec.ProjectID,
+		Scope:          string(rec.Scope),
+		RepoName:       rec.RepoName,
+		TicketKey:      rec.TicketKey,
+		TicketURLPath:  ticketURL,
+		Status:         string(rec.Status),
+		StatusLabel:    shell.BreadcrumbStatus,
+		SourcePath:     rec.SourcePath,
+		Unapproved:     rec.CurrentSHA256 != "" && rec.ApprovedSHA256 != rec.CurrentSHA256,
+		AffectsC4:      rec.AffectsC4,
+		AffectsC4Links: c4Links,
+		DiagramRefs:    rec.DiagramRefs,
+		EvidenceRefs:   ev,
+		ParseWarnings:  warns,
+		OutgoingLinks:  outLinks,
+		IncomingLinks:  inLinks,
+		BodyHTML:       string(bodyHTML),
+		TOC:            toc,
 	}
 	renderTempl(w, req.Context(), http.StatusOK, views.ADRDetailPage(detail, uiAssets.viewPaths()))
 }

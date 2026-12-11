@@ -8,9 +8,26 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 )
+
+func parseADRUUID(raw string) (string, error) {
+	parsed, err := uuid.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return "", ErrNotFound
+	}
+	return parsed.String(), nil
+}
+
+func parseADRUUIDOptional(raw string) (string, bool) {
+	parsed, err := uuid.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return "", false
+	}
+	return parsed.String(), true
+}
 
 func marshalJSONOrDefault(v any, def string) ([]byte, error) {
 	if v == nil {
@@ -268,8 +285,12 @@ RETURNING ` + adrSelectCols + `, (xmax = 0) AS inserted`
 }
 
 func (p *PGStore) GetADR(ctx context.Context, id string) (*contracts.ADR, error) {
+	uid, err := parseADRUUID(id)
+	if err != nil {
+		return nil, err
+	}
 	const q = `SELECT ` + adrSelectCols + ` FROM adrs WHERE id = $1::uuid`
-	rec, err := scanADRRow(p.pool.QueryRow(ctx, q, id))
+	rec, err := scanADRRow(p.pool.QueryRow(ctx, q, uid))
 	if err != nil {
 		return nil, err
 	}
@@ -326,8 +347,11 @@ func (p *PGStore) ListADRs(ctx context.Context, filter contracts.ADRFilter) ([]c
 		clauses = append(clauses, "affects_c4 @> "+addArg(string(b))+"::jsonb")
 	}
 	if q := strings.TrimSpace(filter.Query); q != "" {
-		pArg := addArg("%" + q + "%")
-		clauses = append(clauses, fmt.Sprintf("(title ILIKE %s OR body_md ILIKE %s OR source_path ILIKE %s)", pArg, pArg, pArg))
+		pArg := addArg("%" + escapeLikePattern(q) + "%")
+		clauses = append(clauses, fmt.Sprintf(
+			"(title ILIKE %s ESCAPE '\\' OR body_md ILIKE %s ESCAPE '\\' OR source_path ILIKE %s ESCAPE '\\' OR COALESCE(ticket_key, '') ILIKE %s ESCAPE '\\')",
+			pArg, pArg, pArg, pArg,
+		))
 	}
 
 	query := "SELECT " + adrSelectCols + " FROM adrs"
@@ -357,13 +381,30 @@ func (p *PGStore) ListADRs(ctx context.Context, filter contracts.ADRFilter) ([]c
 }
 
 func (p *PGStore) ApproveADR(ctx context.Context, id string) (*contracts.ADR, error) {
+	uid, err := parseADRUUID(id)
+	if err != nil {
+		return nil, err
+	}
 	const q = `UPDATE adrs SET approved_sha256 = current_sha256, updated_at = NOW() WHERE id = $1::uuid RETURNING ` + adrSelectCols
-	return scanADRRow(p.pool.QueryRow(ctx, q, id))
+	return scanADRRow(p.pool.QueryRow(ctx, q, uid))
 }
 
 // SupersedeADR marks oldID as superseded by newID at supersededAt (valid_until).
 func (p *PGStore) SupersedeADR(ctx context.Context, oldID, newID string, supersededAt time.Time) (*contracts.ADR, error) {
-	if oldID == newID {
+	oldTrim := strings.TrimSpace(oldID)
+	newTrim := strings.TrimSpace(newID)
+	if oldTrim == newTrim {
+		return nil, errors.New("cannot supersede an ADR with itself")
+	}
+	oldUUID, err := parseADRUUID(oldTrim)
+	if err != nil {
+		return nil, err
+	}
+	newUUID, err := parseADRUUID(newTrim)
+	if err != nil {
+		return nil, err
+	}
+	if oldUUID == newUUID {
 		return nil, errors.New("cannot supersede an ADR with itself")
 	}
 	ts := supersededAt.UTC()
@@ -379,15 +420,54 @@ SET status = 'superseded',
 WHERE id = $1::uuid
   AND EXISTS (SELECT 1 FROM adrs n WHERE n.id = $3::uuid AND n.project_id = adrs.project_id)
 RETURNING ` + adrSelectCols
-	return scanADRRow(p.pool.QueryRow(ctx, q, oldID, ts, newID))
+	return scanADRRow(p.pool.QueryRow(ctx, q, oldUUID, ts, newUUID))
 }
 
 func (p *PGStore) CreateADRLink(ctx context.Context, fromID, toID string, kind contracts.ADRLinkKind) (*contracts.ADRLink, error) {
 	if !contracts.ValidADRLinkKind(kind) {
 		return nil, fmt.Errorf("invalid adr link kind %q", kind)
 	}
-	if fromID == toID {
+	fromTrim := strings.TrimSpace(fromID)
+	toTrim := strings.TrimSpace(toID)
+	if fromTrim == toTrim {
 		return nil, errors.New("self-link is not allowed")
+	}
+	fromUUID, err := parseADRUUID(fromTrim)
+	if err != nil {
+		return nil, err
+	}
+	toUUID, err := parseADRUUID(toTrim)
+	if err != nil {
+		return nil, err
+	}
+	if fromUUID == toUUID {
+		return nil, errors.New("self-link is not allowed")
+	}
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	firstID, secondID := fromUUID, toUUID
+	if firstID > secondID {
+		firstID, secondID = secondID, firstID
+	}
+	var firstProject, secondProject string
+	if err := tx.QueryRow(ctx, `SELECT project_id FROM adrs WHERE id = $1::uuid FOR SHARE`, firstID).Scan(&firstProject); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	if err := tx.QueryRow(ctx, `SELECT project_id FROM adrs WHERE id = $1::uuid FOR SHARE`, secondID).Scan(&secondProject); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	if firstProject != secondProject {
+		return nil, errors.New("cannot link ADRs across different projects")
 	}
 	const q = `
 INSERT INTO adr_links (from_adr_id, to_adr_id, kind)
@@ -398,9 +478,15 @@ RETURNING from_adr_id::text, to_adr_id::text, kind, created_at`
 		link    contracts.ADRLink
 		kindStr string
 	)
-	if err := p.pool.QueryRow(ctx, q, fromID, toID, string(kind)).Scan(
+	if err := tx.QueryRow(ctx, q, fromUUID, toUUID, string(kind)).Scan(
 		&link.FromADRID, &link.ToADRID, &kindStr, &link.CreatedAt,
 	); err != nil {
+		if isForeignKeyViolation(err) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
 	link.Kind = contracts.ADRLinkKind(kindStr)
@@ -408,9 +494,17 @@ RETURNING from_adr_id::text, to_adr_id::text, kind, created_at`
 }
 
 func (p *PGStore) DeleteADRLink(ctx context.Context, fromID, toID string, kind contracts.ADRLinkKind) (bool, error) {
+	fromUUID, ok := parseADRUUIDOptional(fromID)
+	if !ok {
+		return false, nil
+	}
+	toUUID, ok := parseADRUUIDOptional(toID)
+	if !ok {
+		return false, nil
+	}
 	tag, err := p.pool.Exec(ctx,
 		`DELETE FROM adr_links WHERE from_adr_id = $1::uuid AND to_adr_id = $2::uuid AND kind = $3`,
-		fromID, toID, string(kind),
+		fromUUID, toUUID, string(kind),
 	)
 	if err != nil {
 		return false, err
@@ -419,12 +513,16 @@ func (p *PGStore) DeleteADRLink(ctx context.Context, fromID, toID string, kind c
 }
 
 func (p *PGStore) ListADRLinks(ctx context.Context, adrID string) ([]contracts.ADRLink, []contracts.ADRLink, error) {
+	uid, err := parseADRUUID(adrID)
+	if err != nil {
+		return []contracts.ADRLink{}, []contracts.ADRLink{}, nil
+	}
 	rows, err := p.pool.Query(ctx,
 		`SELECT from_adr_id::text, to_adr_id::text, kind, created_at
 		 FROM adr_links
 		 WHERE from_adr_id = $1::uuid OR to_adr_id = $1::uuid
 		 ORDER BY created_at ASC`,
-		adrID,
+		uid,
 	)
 	if err != nil {
 		return nil, nil, err
@@ -442,10 +540,10 @@ func (p *PGStore) ListADRLinks(ctx context.Context, adrID string) ([]contracts.A
 			return nil, nil, err
 		}
 		l.Kind = contracts.ADRLinkKind(kindStr)
-		if l.FromADRID == adrID {
+		if l.FromADRID == uid {
 			out = append(out, l)
 		}
-		if l.ToADRID == adrID {
+		if l.ToADRID == uid {
 			in = append(in, l)
 		}
 	}

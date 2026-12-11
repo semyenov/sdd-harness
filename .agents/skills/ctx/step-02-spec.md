@@ -2,64 +2,54 @@
 
 ## Правила
 
-- В фазе `spec` разрешены правки только в `openspec/`, `specs/` и `docs/` внутри целевого worktree `<wt>`. Production-код изменять запрещено.
+- В `phase=spec` разрешены правки только в `<wt>/openspec/`, `specs/` и `docs/`. Production-код изменять запрещено.
 - Никаких лишних промежуточных согласований до `CHECKPOINT 1`, кроме закрытия реальных пробелов в требованиях.
-- Для работы с вложенным worktree из корневого репозитория используйте файловые инструменты по путям внутри `<wt>/openspec/...` и команды `ctx agent ... --dir <wt>`.
+- Для работы с worktree используйте файловые инструменты по путям внутри `<wt>/openspec/...` и команды `ctx agent ... --dir <wt>`.
 
 ## Инструкции
 
 1. **Глубокое исследование кодовой базы и командной памяти (Pull):**
-   - Подтяните релевантные командные решения и спецификации через `ctx agent pack "<тема задачи>"`, `ctx agent search "<термин>"` и `ctx agent proposal list --status approved`. При параллельной работе проверьте пересечения `owned_paths` через `ctx agent wave plan --dir <wt>`, а владельцев затрагиваемых возможностей -- через `ctx agent maintainers resolve --capability <cap>`.
-   - Изучите затрагиваемые модули, контракты, существующие тесты и базовые спецификации в `<wt>/openspec/specs/`.
-   - Если в клиенте доступны субагенты, вынесите масштабное исследование в read-only субагент, попросив вернуть сжатую выжимку (чтобы не раздувать основной контекст).
-2. **Подготовка артефактов OpenSpec в `<wt>/openspec/changes/<slug>/`:**
-   - `proposal.md` (контракт человека) -- `## Why`, `## What Changes`, **`## Boundaries & Constraints`** (`**Always:**` инварианты, `**Ask First:**` триггеры остановки и вопроса человеку, `**Never:**` запрещенные подходы) и `## Non-Goals`.
-   - `design.md` (инженерный слой) -- `## Architecture` (границы компонентов, контракты), **`## Code Map`** (аннотированный список файлов), пустые append-only разделы **`## Spec Change Log`** и **`## Review Triage Log`**, и `## Verification Strategy`.
+   - Подтяните релевантные спеки и решения через `ctx agent pack "<тема>" --limit 6` (без `--full`, затем `--full` или `spec get` только для 1-2 нужных) и `ctx agent search "<термин>"`.
+   - При параллельной работе проверьте пересечения `owned_paths` через `ctx agent wave plan --dir <wt>`, а владельцев затрагиваемых возможностей -- через `ctx agent maintainers resolve --capability <cap>`.
+   - Изучите затрагиваемые модули, контракты, существующие тесты и базовые спеки в `<wt>/openspec/specs/`, фиксируя точные `path:line` первопричин и ограничений.
+2. **Подготовка 4 артефактов OpenSpec в `<wt>/openspec/changes/<slug>/`:**
+   - `proposal.md` (контракт человека) -- YAML frontmatter (`owned_paths`, при новой capability -- `new_capability: true`), `## Why`, `## What Changes`, `## Boundaries & Constraints` (`**Always:**`, `**Ask First:**`, `**Never:**`), `## Non-Goals`.
+   - `design.md` (инженерный слой) -- `## Architecture`, `## Code Map`, пустые append-only `## Spec Change Log` и `## Review Triage Log`, `## Verification Strategy`.
    - `tasks.md` -- упорядоченный по зависимостям чек-лист (`- [ ]`), где каждый пункт ссылается на конкретные файлы/пакеты и действие.
-   - `specs/<capability>/spec.md` (контракт человека) -- дельта-спецификации (`## ADDED/MODIFIED/REMOVED Requirements`, `### Requirement:` с RFC 2119 в четком стиле EARS и `#### Scenario:` в формате `GIVEN/WHEN/THEN`). При изменении существующей возможности используйте точное имя из `<wt>/openspec/specs/`. Удалите пустой сгенерированный шаблон `specs/<slug>/spec.md` строго на этом шаге (`phase=spec`), до `ctx agent phase implement` (удаление после `phase implement` меняет `SpecSHA256` и вызывает `LOCAL SPEC CHANGED`).
-   - Держите ядро спека компактным (~900-1600 токенов); крупные матрицы/схемы выносите в отдельные companion-файлы внутри каталога изменения.
-3. **Самопроверка (Ready for Development + кросс-анализ покрытия):**
-   - Проверьте все критерии из `SKILL.md` (Actionable, Logical, Testable, Complete, Coherent).
-   - **Кросс-анализ (`analyze`):** убедитесь, что каждое требование/сценарий из `specs/*/spec.md` имеет соответствующую задачу в `tasks.md` и способ проверки в `design.md`, а `Boundaries & Constraints` не противоречат ни одной задаче.
-   - Если остались неясности -- не фантазируйте, задайте короткий нумерованный список вопросов и дождитесь ответа.
-4. **Автоматическая валидация OpenSpec:**
-   - Запустите:
-     ```bash
-     ctx agent spec validate --dir <wt> --change <slug>
-     ```
-   - Добейтесь `openspec validation OK`.
+   - `specs/<capability>/spec.md` (контракт человека) -- дельта-спецификации (`## ADDED/MODIFIED/REMOVED Requirements`, `### Requirement:` с RFC 2119 и `#### Scenario:` в формате `GIVEN/WHEN/THEN`). Если `ctx agent start` запускался без `--capability` и создал лишний шаблон, удалите его строго на этом шаге (`phase=spec`), до `ctx agent phase implement`.
+3. **Самопроверка готовности и кросс-анализ:**
+   - Проверьте, что спецификация **Actionable** (конкретные пути и шаги), **Testable** (каждый `Scenario:` проверяем автотестом), **Complete** (покрыты edge/negative cases) и **Coherent** (нет противоречий с `Boundaries & Constraints`).
+   - Убедитесь, что каждое требование из `specs/*/spec.md` имеет задачу в `tasks.md` и способ проверки в `design.md`.
+4. **Автоматическая валидация OpenSpec и L0-веха 1/4:**
+   ```bash
+   ctx agent spec validate --dir <wt> --change <slug>
+   ctx agent log --dir <wt> "Веха 1/4 (исследование и спецификация): <первопричина (path:line), затронутые файлы/модули и выбранный план>; openspec validation OK."
+   ```
+   Добейтесь `openspec validation OK` и запишите веху 1/4 в `/tasks/{id}`, чтобы пользователь видел итог исследования в ленте задачи.
 
 ## CHECKPOINT 1 (обязательное утверждение человеком)
 
-Покажите пользователю:
-- краткую выжимку из `proposal.md`, `design.md`, `tasks.md` и дельт `specs/*/spec.md`;
-- относительные кликабельные пути всех созданных/измененных файлов в `<wt>/openspec/changes/<slug>/`;
-- результат `ctx agent spec validate --dir <wt> --change <slug>`.
-- **ОБЯЗАТЕЛЬНО** (при доступном `CTX Hub`) опубликуйте страницу подтверждения через `ctx agent checkpoint create --stage plan --dir <wt> --change <slug>` (или `ctx agent page create --input ...` с полным структурированным Markdown-планом), дайте пользователю прямую ссылку `page_url` и запустите фоновый `ctx agent page wait --id <uuid> --timeout 2h` (держите не более 1-2 параллельных фоновых `page wait`).
-- Оформите сообщение в чате компактно и структурированно на обычной клавиатурной пунктуации (без декоративных символов): суть плана, кликабельные `file://` ссылки на все файлы OpenSpec, предложение при желании просмотреть/поправить их в редакторе (`code <wt>`) и результат `openspec validation OK`. **В самом низу сообщения** сделайте двойной отступ (две пустые строки, без `---`) и разместите два раздельных плотных `>`-блока по стандарту из `SKILL.md` (сначала релевантные ссылки `CTX Hub`, затем через пустую строку построчные варианты выбора):
-  ```markdown
-  Основной текст ответа.
+Опубликуйте `CHECKPOINT 1` по единому стандарту из `SKILL.md`:
+1. Выполните `ctx agent checkpoint create --stage plan --dir <wt> --change <slug>` и сразу запустите фоновый `ctx agent page wait --id <uuid> --timeout 2h` (`WaitMsBeforeAsync: 500`, `IsDaemon: false`).
+2. В чате выведите **подробный структурированный отчет** (`[Шаг 2/5 · Спецификация · CHECKPOINT 1]`):
+   - проблема и первопричина с конкретными `path:line` из исследования;
+   - план изменений по задачам/файлам и обоснование ключевых решений;
+   - **риски и обратимость** (`Low`/`Medium`/`High`) + границы скоупа (`Non-Goals`);
+   - кликабельные `file://` ссылки на все 4 файла OpenSpec (`code <wt>`);
+   - фактический результат `ctx agent spec validate` (`PASS`) и статус фонового `ctx agent page wait`;
+   - нижний `>`-блок со ссылками `CTX Hub` и вариантами `[A] Утвердить спецификацию и перейти к реализации` | `[E] Внести правки в спецификацию`.
 
+**ОСТАНОВИТЕСЬ (HALT)** и дождитесь решения пользователя (`[A]` или `[E]`).
 
-  > `<slug>` - http://127.0.0.1:8799/tasks/{id}
-  > `checkpoint 1` - http://127.0.0.1:8799/pages/{id}
-
-  > `[A]` Утвердить спецификацию и перейти к реализации
-  > `[E]` Внести правки в спецификацию
-  ```
-- Если пользователь подтвердил переход текстом в чате без клика на странице, либо запросил правки `[E]` и публикуется новая страница подтверждения, немедленно закройте предыдущую открытую страницу через `ctx agent page close --id <uuid> --reason "Подтверждено в чате"` (или `"Заменено новой редакцией"`), чтобы она не зависала во Входящих.
-
-**ОСТАНОВИТЕСЬ (HALT)** и дождитесь выбора пользователя (`[A]` или `[E]`).
-
-- При **`[E]`**: внесите запрошенные правки, повторно выполните `ctx agent spec validate --dir <wt> --change <slug>` и вернитесь к `CHECKPOINT 1`.
+- При **`[E]`**: внесите правки, повторно выполните `ctx agent spec validate`, закройте старую страницу (`ctx agent page close`) и вернитесь к `CHECKPOINT 1`.
 - При **`[A]`**:
-  1. **Перечитайте файлы `<wt>/openspec/changes/<slug>/` с диска** (пользователь мог отредактировать их в редакторе). Если обнаружены ручные правки -- кратко перечислите их и примите обновленную версию как источник истины.
-  2. Повторно выполните `ctx agent spec validate --dir <wt> --change <slug>`. Если появились ошибки -- вернитесь к исправлению и `CHECKPOINT 1`.
-  3. Переключите фазу worktree и закрепите SHA-256 спецификации:
+  1. Если человек ответил в чате без клика на странице -- закройте страницу через `ctx agent page close`.
+  2. Перечитайте файлы `<wt>/openspec/changes/<slug>/` с диска (на случай ручных правок) и повторно выполните `ctx agent spec validate --dir <wt> --change <slug>`.
+  3. Переключите фазу worktree и закрепите SHA-256:
      ```bash
      ctx agent phase implement --dir <wt> --spec <slug>
      ```
-  4. Проверьте, что в выводе команды указано `phase=implement, spec=<slug>, approved=true`.
+     Проверьте `phase=implement, spec=<slug>, approved=true` в выводе.
 
 ## ДАЛЕЕ
 

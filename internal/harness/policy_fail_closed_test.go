@@ -175,3 +175,76 @@ func TestPolicyBlocksSensitiveCredentialsAndKeyFiles(t *testing.T) {
 		t.Errorf("read_file(.env.example) = %s (%s), want allow", allowResp.Decision, allowResp.Reason)
 	}
 }
+
+func TestWriteToolZeroExtractablePathsFailClosed(t *testing.T) {
+	t.Parallel()
+	eng, err := NewPolicyEngine()
+	if err != nil {
+		t.Fatalf("NewPolicyEngine: %v", err)
+	}
+	sddRoot := setupSDDWorktree(t, true)
+	plainRoot := setupSDDWorktree(t, false)
+
+	cases := []struct {
+		name string
+		in   ToolCheckInput
+	}{
+		{
+			name: "spec_phase_empty_apply_patch",
+			in: ToolCheckInput{
+				Phase:        contracts.PhaseSpec,
+				WorktreeRoot: plainRoot,
+				ToolName:     "apply_patch",
+				ToolArgs:     map[string]any{"input": "not a valid patch"},
+			},
+		},
+		{
+			name: "review_phase_empty_edit_file",
+			in: ToolCheckInput{
+				Phase:        contracts.PhaseReview,
+				WorktreeRoot: plainRoot,
+				ToolName:     "edit_file",
+				ToolArgs:     map[string]any{},
+			},
+		},
+		{
+			name: "implement_phase_sdd_gate_active_empty_apply_patch",
+			in: ToolCheckInput{
+				Phase:        contracts.PhaseImplement,
+				WorktreeRoot: sddRoot,
+				ToolName:     "apply_patch",
+				ToolArgs:     map[string]any{"input": ""},
+			},
+		},
+		{
+			name: "implement_phase_c3_scope_active_empty_edit",
+			in: ToolCheckInput{
+				Phase:             contracts.PhaseImplement,
+				SpecSHA256:        "deadbeef",
+				WorktreeRoot:      plainRoot,
+				AllowedWritePaths: []string{"internal/harness"},
+				ToolName:          "edit_file",
+				ToolArgs:          map[string]any{},
+			},
+		},
+		{
+			name: "implement_phase_oversight_guard_active_empty_apply_patch",
+			in: ToolCheckInput{
+				Phase:        contracts.PhaseImplement,
+				SpecSHA256:   "deadbeef",
+				WorktreeRoot: plainRoot,
+				ToolName:     "apply_patch",
+				ToolArgs:     map[string]any{"patch": "garbage payload without headers"},
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			resp := eng.Evaluate(tc.in)
+			if resp.Decision != hookwire.DecisionDeny {
+				t.Fatalf("expected fail-closed DecisionDeny for zero-path write, got %+v", resp)
+			}
+		})
+	}
+}

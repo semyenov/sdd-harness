@@ -1,11 +1,13 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -72,14 +74,6 @@ func buildSpecsURL(status, query, repo string) string {
 		return "/specs?" + encoded
 	}
 	return "/specs"
-}
-
-func buildSpecDetailURL(slug, repo string) string {
-	base := "/specs/" + url.PathEscape(slug)
-	if r := strings.TrimSpace(repo); r != "" {
-		return base + "?repo=" + url.QueryEscape(r)
-	}
-	return base
 }
 
 func buildSpecsEmptyState(totalCount int, status, query, repo, clearSearchURL string) (title, body, actionLabel, actionURL string) {
@@ -470,6 +464,182 @@ func parseSpecRevisionParam(req *http.Request) (int64, bool) {
 	return rev, true
 }
 
+func loadAccessibleSpecContent(ctx context.Context, repo store.Repository, spec *store.SpecRecord) (bodyText, abstractL0, overviewL1 string, ok bool, serverErr error) {
+	if spec == nil {
+		return "", "", "", false, nil
+	}
+	bodyText = spec.BodyText
+	if strings.TrimSpace(spec.SourceMaterialID) != "" {
+		mat, mErr := repo.GetMaterial(ctx, spec.SourceMaterialID)
+		if mErr != nil {
+			if errors.Is(mErr, store.ErrNotFound) {
+				return "", "", "", false, nil
+			}
+			return "", "", "", false, mErr
+		}
+		if mat == nil || mat.Exposure != contracts.ExposureActive || (mat.Zone != contracts.ZoneConfirmed && mat.Zone != contracts.ZoneTeam) {
+			return "", "", "", false, nil
+		}
+		if strings.TrimSpace(bodyText) == "" {
+			bodyText = mat.BodyText
+		}
+		abstractL0 = strings.TrimSpace(mat.AbstractL0)
+		overviewL1 = strings.TrimSpace(mat.OverviewL1)
+	}
+	return bodyText, abstractL0, overviewL1, true, nil
+}
+
+func buildSpecArchLinks(spec *store.SpecRecord, registeredRepos []store.RepositoryRecord) ([]views.SpecArchLink, []views.SpecArchComponentLink) {
+	if spec == nil || strings.TrimSpace(spec.RepoName) == "" {
+		return nil, nil
+	}
+	var ownerRepo *store.RepositoryRecord
+	for i := range registeredRepos {
+		if strings.EqualFold(strings.TrimSpace(registeredRepos[i].RepoID), strings.TrimSpace(spec.RepoName)) {
+			ownerRepo = &registeredRepos[i]
+			break
+		}
+	}
+	if ownerRepo == nil {
+		return nil, nil
+	}
+	manifest := parseArchManifestDTO(ownerRepo.ArchitectureJSON)
+	if manifest == nil {
+		return nil, nil
+	}
+	repoArchURL := CanonicalRepoArchitectureURLForRepo(ownerRepo.RepoID, registeredRepos)
+	wantSlug := strings.TrimSpace(spec.Slug)
+
+	containerSet := make(map[string]archContainerDTO)
+	containerByID := make(map[string]archContainerDTO, len(manifest.Containers))
+	for _, c := range manifest.Containers {
+		cid := strings.TrimSpace(c.ID)
+		if cid == "" {
+			continue
+		}
+		containerByID[cid] = c
+		for _, ex := range c.Exposes {
+			if strings.EqualFold(strings.TrimSpace(ex.Slug), wantSlug) {
+				containerSet[cid] = c
+				break
+			}
+		}
+	}
+
+	var linkedComponents []views.SpecArchComponentLink
+	for _, comp := range manifest.Components {
+		matched := slices.ContainsFunc(comp.Specs, func(s string) bool {
+			return strings.EqualFold(strings.TrimSpace(s), wantSlug)
+		})
+		if !matched {
+			continue
+		}
+		cid := strings.TrimSpace(comp.ContainerID)
+		if cid != "" {
+			if c, exists := containerByID[cid]; exists {
+				containerSet[cid] = c
+			}
+		}
+		compURL := buildArchQueryURL(repoArchURL, "", "c3", "", false, cid) + "#c3-components"
+		linkedComponents = append(linkedComponents, views.SpecArchComponentLink{
+			ID:          comp.ID,
+			ContainerID: cid,
+			URL:         compURL,
+			Packages:    comp.Packages,
+		})
+	}
+	sort.Slice(linkedComponents, func(i, j int) bool {
+		return linkedComponents[i].ID < linkedComponents[j].ID
+	})
+
+	linkedContainers := make([]views.SpecArchLink, 0, len(containerSet))
+	for cid, c := range containerSet {
+		linkedContainers = append(linkedContainers, views.SpecArchLink{
+			ID:   cid,
+			Kind: c.Kind,
+			URL:  buildArchQueryURL(repoArchURL, "", "c3", "", false, cid) + "#c3-components",
+		})
+	}
+	sort.Slice(linkedContainers, func(i, j int) bool {
+		return linkedContainers[i].ID < linkedContainers[j].ID
+	})
+	return linkedContainers, linkedComponents
+}
+
+func loadSpecConsumerRepos(ctx context.Context, repo store.Repository, spec *store.SpecRecord, registeredRepos []store.RepositoryRecord) []views.SpecConsumerRepo {
+	if spec == nil || strings.TrimSpace(spec.RepoName) == "" {
+		return nil
+	}
+	dependents, err := repo.ListRepoDependents(ctx, spec.RepoName)
+	if err != nil || len(dependents) == 0 {
+		return nil
+	}
+	wantSlug := strings.TrimSpace(spec.Slug)
+	var out []views.SpecConsumerRepo
+	for _, d := range dependents {
+		if !strings.EqualFold(strings.TrimSpace(d.ContractSlug), wantSlug) {
+			continue
+		}
+		pinnedShort := d.PinnedSHA256
+		if len(pinnedShort) > 12 {
+			pinnedShort = pinnedShort[:12]
+		}
+		out = append(out, views.SpecConsumerRepo{
+			ConsumerRepoID: d.ConsumerRepoID,
+			PinnedShort:    pinnedShort,
+			Drifted:        d.Drifted,
+			ArchURL:        CanonicalRepoArchitectureURLForRepo(d.ConsumerRepoID, registeredRepos),
+		})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		return out[i].ConsumerRepoID < out[j].ConsumerRepoID
+	})
+	return out
+}
+
+func handleGetCanonicalSpecHTML(w http.ResponseWriter, req *http.Request, deps Dependencies, res *authResult, project, repoSlug, repoID, slug string, requestedRev int64) {
+	ctx := req.Context()
+	spec, err := deps.Repo.GetSpecByRepoSlug(ctx, repoID, slug)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			renderErrorPage(w, req, deps, http.StatusNotFound, "Спецификация не найдена или недоступна.")
+			return
+		}
+		renderErrorPage(w, req, deps, http.StatusInternalServerError, "")
+		return
+	}
+	_, accessible, aErr := isSpecAccessible(ctx, deps.Repo, spec)
+	if aErr != nil {
+		renderErrorPage(w, req, deps, http.StatusInternalServerError, "")
+		return
+	}
+	if !accessible {
+		renderErrorPage(w, req, deps, http.StatusNotFound, "Спецификация не найдена или недоступна.")
+		return
+	}
+	var revRec *store.SpecRevisionRecord
+	if requestedRev > 0 {
+		rr, rErr := deps.Repo.GetSpecRevision(ctx, spec.ID, requestedRev)
+		if rErr != nil {
+			if errors.Is(rErr, store.ErrNotFound) {
+				renderErrorPage(w, req, deps, http.StatusNotFound, "Ревизия спецификации не найдена или недоступна.")
+				return
+			}
+			renderErrorPage(w, req, deps, http.StatusInternalServerError, "")
+			return
+		}
+		revRec = rr
+	}
+	scopedReq := req.WithContext(withResolvedRouteScope(ctx, resolvedRouteScope{
+		Mode:      routeScopeExplicit,
+		ProjectID: project,
+		RepoSlug:  repoSlug,
+		RepoID:    repoID,
+		ActiveVal: repoID,
+	}))
+	renderSpecDetailHTML(w, scopedReq, deps, res, spec, revRec, project, repoSlug)
+}
+
 func handleGetSpecHTML(w http.ResponseWriter, req *http.Request, deps Dependencies) {
 	req = req.WithContext(withResolvedRouteScope(req.Context(), resolvedRouteScope{Mode: routeScopeDirectEntity}))
 	// Аутентификация строго ДО чтения данных из БД.
@@ -795,7 +965,7 @@ func renderSpecDetailHTML(
 		specAbstractL0 = strings.TrimSpace(mat.AbstractL0)
 		specOverviewL1 = strings.TrimSpace(mat.OverviewL1)
 	}
-
+	registeredRepos, _ := deps.Repo.ListRepositories(ctx)
 	title := strings.TrimSpace(spec.Title)
 	if title == "" {
 		title = spec.Slug
@@ -892,24 +1062,40 @@ func renderSpecDetailHTML(
 	} else {
 		shell.BreadcrumbTone = "warn"
 	}
+	repoArchURL := ""
+	if strings.TrimSpace(spec.RepoName) != "" {
+		repoArchURL = CanonicalRepoArchitectureURLForRepo(spec.RepoName, registeredRepos)
+	}
+	linkedContainers, linkedComponents := buildSpecArchLinks(spec, registeredRepos)
+	consumerRepos := loadSpecConsumerRepos(ctx, deps.Repo, spec, registeredRepos)
+	relevantADRs := loadSpecRelevantADRs(ctx, deps.Repo, spec, registeredRepos, linkedContainers, linkedComponents)
+	var requestedRev int64
+	if isPinned {
+		requestedRev = displayRevision
+	}
+
 	renderTempl(w, ctx, http.StatusOK, views.SpecDetailPage(views.SpecDetailPageData{
 		Shell:                toViewNavShell(shell),
 		TOC:                  toc,
 		SpecID:               spec.ID,
+		SpecKind:             spec.SpecKind,
 		Slug:                 spec.Slug,
 		ProjectID:            project,
 		RepoSlug:             repoSlug,
 		RepoName:             spec.RepoName,
 		RepoSpecsURL:         repoSpecsURL,
+		RepoArchURL:          repoArchURL,
 		BackToSpecsURL:       backToSpecsURL,
 		Title:                title,
 		Status:               string(displayStatus),
 		StatusLabel:          specStatusLabel(displayStatus),
 		Revision:             displayRevision,
 		LatestRevision:       spec.Revision,
+		RequestedRevision:    requestedRev,
 		IsPinnedRevision:     isPinned,
 		IsHistoricalRevision: isHistorical,
 		LatestSpecURL:        latestSpecURL,
+		LatestCanonicalPath:  latestSpecURL,
 		PinnedRevisionURL:    pinnedRevisionURL,
 		Revisions:            revisionLinks,
 		CurrentSHA256:        displaySHA,
@@ -920,6 +1106,10 @@ func renderSpecDetailHTML(
 		BodyHTML:             string(bodyHTML),
 		AbstractL0:           specAbstractL0,
 		OverviewHTML:         string(overviewHTML),
+		LinkedContainers:     linkedContainers,
+		LinkedComponents:     linkedComponents,
+		ConsumerRepos:        consumerRepos,
+		RelevantADRs:         relevantADRs,
 		RelatedDecisions:     relatedDecisions,
 		CanOpenDecision:      canOpenDecision,
 		CanonicalPath:        canonicalPath,
@@ -1021,6 +1211,52 @@ func nonEmptyPrefix(prefix, val string) string {
 		return ""
 	}
 	return prefix + val
+}
+
+func loadSpecRelevantADRs(ctx context.Context, repo store.Repository, spec *store.SpecRecord, registeredRepos []store.RepositoryRecord, containers []views.SpecArchLink, components []views.SpecArchComponentLink) []views.RelatedADRItem {
+	if repo == nil || spec == nil {
+		return nil
+	}
+	projectID := strings.TrimSpace(spec.ProjectID)
+	if projectID == "" && strings.TrimSpace(spec.RepoName) != "" {
+		if p, _, ok := resolveRepoCanonicalSegments(spec.RepoName, registeredRepos); ok {
+			projectID = p
+		}
+	}
+	allADRs, err := repo.ListADRs(ctx, contracts.ADRFilter{
+		ProjectID: projectID,
+		Limit:     100,
+	})
+	if err != nil || len(allADRs) == 0 {
+		return nil
+	}
+	c2Set := make(map[string]bool, len(containers))
+	for _, c := range containers {
+		c2Set[strings.ToLower(strings.TrimSpace(c.ID))] = true
+	}
+	c3Set := make(map[string]bool, len(components))
+	for _, c := range components {
+		c3Set[strings.ToLower(strings.TrimSpace(c.ID))] = true
+	}
+	var matched []contracts.ADR
+	for _, a := range allADRs {
+		if adrMatchesSpec(a, spec.RepoName, spec.Slug, c2Set, c3Set) {
+			matched = append(matched, a)
+		}
+	}
+	sortADRsDeterministic(matched)
+	out := make([]views.RelatedADRItem, 0, len(matched))
+	for _, a := range matched {
+		out = append(out, views.RelatedADRItem{
+			ID:          a.ID,
+			ADRNumber:   formatADRNumber(a.ADRNumber),
+			Title:       a.Title,
+			Status:      string(a.Status),
+			StatusLabel: adrStatusLabel(a.Status),
+			URLPath:     "/adrs/" + url.PathEscape(a.ID),
+		})
+	}
+	return out
 }
 
 func filterSpecsByProjectScope(allSpecs []store.SpecRecord, repos []store.RepositoryRecord, projectID string) []store.SpecRecord {

@@ -22,25 +22,72 @@ type SpecRevisionLink struct {
 	IsCurrent   bool
 }
 
-// SpecDetailPageData holds all typed view data for spec detail and immutable revision pages.
+// SpecArchLink describes a C2 container linked to a specification.
+type SpecArchLink struct {
+	ID   string
+	Kind string
+	URL  string
+}
+
+// SpecArchComponentLink describes a C3 component linked to a specification.
+type SpecArchComponentLink struct {
+	ID          string
+	ContainerID string
+	URL         string
+	Packages    []string
+}
+
+// SpecConsumerRepo describes a consumer repository depending on this contract spec.
+type SpecConsumerRepo struct {
+	ConsumerRepoID string
+	PinnedShort    string
+	Drifted        bool
+	ArchURL        string
+}
+
+// SpecDisambiguationOption describes one accessible repository candidate for an ambiguous legacy /specs/{slug} URL.
+type SpecDisambiguationOption struct {
+	SpecID       string
+	Slug         string
+	RepoName     string
+	Title        string
+	Status       string
+	StatusLabel  string
+	Revision     int64
+	CanonicalURL string
+	UpdatedAt    string
+}
+
+// SpecDisambiguationPageData holds typed view data for ambiguous legacy /specs/{slug} disambiguation.
+type SpecDisambiguationPageData struct {
+	Shell   NavShell
+	Slug    string
+	Options []SpecDisambiguationOption
+}
+
+// SpecDetailPageData holds all typed view data for GET /<project>/<repo>/specs/<slug>, revisions, and GET /specs/{slug}.
 type SpecDetailPageData struct {
 	Shell                NavShell
 	TOC                  []web.TOCHeading
 	SpecID               string
+	SpecKind             string
 	Slug                 string
 	ProjectID            string
 	RepoSlug             string
 	RepoName             string
 	RepoSpecsURL         string
+	RepoArchURL          string
 	BackToSpecsURL       string
 	Title                string
 	Status               string
 	StatusLabel          string
 	Revision             int64
 	LatestRevision       int64
+	RequestedRevision    int64
 	IsPinnedRevision     bool
 	IsHistoricalRevision bool
 	LatestSpecURL        string
+	LatestCanonicalPath  string
 	PinnedRevisionURL    string
 	Revisions            []SpecRevisionLink
 	CurrentSHA256        string
@@ -51,6 +98,10 @@ type SpecDetailPageData struct {
 	BodyHTML             string
 	AbstractL0           string
 	OverviewHTML         string
+	LinkedContainers     []SpecArchLink
+	LinkedComponents     []SpecArchComponentLink
+	ConsumerRepos        []SpecConsumerRepo
+	RelevantADRs         []RelatedADRItem
 	RelatedDecisions     []RelatedDecisionItem
 	CanOpenDecision      bool
 	CanonicalPath        string
@@ -93,7 +144,7 @@ templ SpecDetailPage(data SpecDetailPageData, assets AssetPaths) {
 		Shell:     &data.Shell,
 		Assets:    assets,
 	}) {
-		<div class="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_280px] gap-6 items-start w-full" data-spec-layout="true">
+		<div class="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_280px] gap-6 items-start w-full" data-spec-layout="true" data-spec-id={ data.SpecID }>
 			<article class="min-w-0">
 				<header class="sr-only">
 					<div class="flex flex-wrap items-center gap-2 text-[12.5px] text-muted mb-2">
@@ -133,19 +184,21 @@ templ SpecDetailPage(data SpecDetailPageData, assets AssetPaths) {
 						<span class="inline-flex items-center px-2 py-0.5 rounded-md font-mono text-[11px] bg-surface/60 text-muted border border-border" data-spec-id-badge="true">{ data.SpecID }</span>
 					}
 				</div>
-				if data.IsPinnedRevision {
+				if data.IsPinnedRevision || data.RequestedRevision > 0 {
 					<div class="rounded-lg border border-warn-border bg-warn-bg px-4 py-3 mb-4 flex flex-wrap items-center justify-between gap-3 text-[13px]" role="status" data-spec-revision-banner="true">
 						<div class="text-warn-text min-w-0">
 							if data.IsHistoricalRevision {
-								<strong>Закрепленная историческая ревизия { strconv.FormatInt(data.Revision, 10) }.</strong>
+								<strong>Закрепленная историческая ревизия rev { strconv.FormatInt(data.Revision, 10) }.</strong>
 								<span> Доступна более новая актуальная версия (ревизия { strconv.FormatInt(data.LatestRevision, 10) }).</span>
 							} else {
-								<strong>Закрепленная неизменяемая ревизия { strconv.FormatInt(data.Revision, 10) }.</strong>
+								<strong>Закрепленная неизменяемая ревизия rev { strconv.FormatInt(data.Revision, 10) }.</strong>
 								<span> Ссылка зафиксирована на конкретном снимке спецификации.</span>
 							}
 						</div>
 						if data.LatestSpecURL != "" {
 							<a href={ templ.SafeURL(data.LatestSpecURL) } class="shrink-0 inline-flex items-center px-3 py-1 rounded-md border border-warn-border bg-card hover:bg-surface text-[12.5px] font-semibold text-text-strong no-underline" data-spec-latest-link="true">Актуальная версия &rarr;</a>
+						} else if data.LatestCanonicalPath != "" {
+							<a href={ templ.SafeURL(data.LatestCanonicalPath) } class="shrink-0 inline-flex items-center px-3 py-1 rounded-md border border-warn-border bg-card hover:bg-surface text-[12.5px] font-semibold text-text-strong no-underline" data-spec-latest-link="true">Актуальная версия &rarr;</a>
 						}
 					</div>
 				}
@@ -175,6 +228,83 @@ templ SpecDetailPage(data SpecDetailPageData, assets AssetPaths) {
 						</div>
 					} else {
 						<div class="rounded-lg border border-border bg-surface text-muted px-4 py-3 text-[13.5px] leading-relaxed">Текст спецификации пока пуст.</div>
+					}
+					if len(data.LinkedContainers) > 0 || len(data.LinkedComponents) > 0 || len(data.ConsumerRepos) > 0 {
+						<section class="mt-6 space-y-3" aria-label="Связанная архитектура и потребители">
+							<h2 class="text-[11px] font-semibold uppercase tracking-[0.07em] text-muted mt-0 mb-2">Архитектура C2/C3 и потребители</h2>
+							<div class="rounded-lg border border-border bg-card divide-y divide-border overflow-hidden text-[13px]">
+								if len(data.LinkedContainers) > 0 {
+									<div class="px-3.5 py-2.5 flex flex-wrap items-center gap-2">
+										<span class="text-[12px] text-muted shrink-0">C2-контейнеры:</span>
+										for _, c2 := range data.LinkedContainers {
+											<a href={ templ.SafeURL(c2.URL) } class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium bg-accent-soft text-accent border border-accent-border no-underline hover:underline">{ c2.ID }</a>
+										}
+									</div>
+								}
+								if len(data.LinkedComponents) > 0 {
+									<div class="px-3.5 py-2.5 space-y-1.5">
+										<div class="text-[12px] text-muted">C3-компоненты:</div>
+										<ul class="list-none m-0 p-0 space-y-1.5">
+											for _, c3 := range data.LinkedComponents {
+												<li class="flex flex-wrap items-center gap-2">
+													<a href={ templ.SafeURL(c3.URL) } class="font-medium text-link hover:underline no-underline font-mono text-[12px]">{ c3.ID }</a>
+													if c3.ContainerID != "" {
+														<span class="inline-flex items-center px-1.5 py-0.5 rounded bg-surface border border-border text-[11px] text-muted">{ c3.ContainerID }</span>
+													}
+													for _, pkg := range c3.Packages {
+														<code class="text-[11.5px]">{ pkg }</code>
+													}
+												</li>
+											}
+										</ul>
+									</div>
+								}
+								if len(data.ConsumerRepos) > 0 {
+									<div class="px-3.5 py-2.5 space-y-1.5">
+										<div class="text-[12px] text-muted">Потребляющие репозитории:</div>
+										<ul class="list-none m-0 p-0 space-y-1.5">
+											for _, cr := range data.ConsumerRepos {
+												<li class="flex flex-wrap items-center justify-between gap-2">
+													<div class="flex flex-wrap items-center gap-2">
+														if cr.ArchURL != "" {
+															<a href={ templ.SafeURL(cr.ArchURL) } class="font-medium text-link hover:underline no-underline font-mono text-[12px]">{ cr.ConsumerRepoID }</a>
+														} else {
+															<code>{ cr.ConsumerRepoID }</code>
+														}
+														if cr.PinnedShort != "" {
+															<span class="text-[11.5px] text-muted font-mono">pin { cr.PinnedShort }</span>
+														}
+													</div>
+													if cr.Drifted {
+														<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-danger-bg text-danger border border-danger-border">Контракт устарел</span>
+													} else {
+														<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-ok-bg text-ok-text border border-ok-border">Актуален</span>
+													}
+												</li>
+											}
+										</ul>
+									</div>
+								}
+							</div>
+						</section>
+					}
+					if len(data.RelevantADRs) > 0 {
+						<section class="mt-6" data-spec-adrs="true" aria-label="Связанные ADR">
+							<h2 class="text-[11px] font-semibold uppercase tracking-[0.07em] text-muted mt-0 mb-3">Связанные ADR</h2>
+							<ul class="list-none m-0 p-0 divide-y divide-border rounded-lg border border-border bg-card overflow-hidden">
+								for _, adr := range data.RelevantADRs {
+									<li class="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-[13px]">
+										<div class="min-w-0 flex flex-wrap items-center gap-2">
+											if adr.ADRNumber != "" {
+												<span class="font-mono text-[11.5px] font-semibold text-muted">ADR-{ adr.ADRNumber }</span>
+											}
+											<a href={ templ.SafeURL(adr.URLPath) } class="font-medium text-link hover:underline no-underline">{ adr.Title }</a>
+										</div>
+										<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-surface text-muted border border-border">{ adr.StatusLabel }</span>
+									</li>
+								}
+							</ul>
+						</section>
 					}
 					if len(data.RelatedDecisions) > 0 {
 						<section class="mt-6">
@@ -222,18 +352,24 @@ templ SpecDetailPage(data SpecDetailPageData, assets AssetPaths) {
 									</span>
 								</dd>
 							</div>
-							if data.SpecID != "" {
-								<div class="flex items-baseline justify-between gap-3">
-									<dt class="text-muted shrink-0">ID</dt>
-									<dd class="m-0 text-text-strong text-right min-w-0 break-words">
-										<button type="button" class="ctx-copyable font-mono text-[11.5px]" data-copy-text={ data.SpecID } data-tooltip="Скопировать ID">{ data.SpecID }</button>
-									</dd>
-								</div>
-							}
 							if data.RepoName != "" {
 								<div class="flex items-baseline justify-between gap-3">
 									<dt class="text-muted shrink-0">Репозиторий</dt>
-									<dd class="m-0 text-text-strong text-right min-w-0 break-words font-mono text-[11.5px]">{ data.RepoName }</dd>
+									<dd class="m-0 text-text-strong text-right min-w-0 break-words">
+										if data.RepoArchURL != "" {
+											<a href={ templ.SafeURL(data.RepoArchURL) } class="font-mono text-[11.5px] font-medium text-link hover:underline no-underline">{ data.RepoName }</a>
+										} else {
+											<span class="font-mono text-[11.5px]">{ data.RepoName }</span>
+										}
+									</dd>
+								</div>
+							}
+							if data.SpecKind == "contract" {
+								<div class="flex items-baseline justify-between gap-3">
+									<dt class="text-muted shrink-0">Тип</dt>
+									<dd class="m-0 text-text-strong text-right min-w-0 break-words">
+										<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-accent-soft text-accent border border-accent-border">Контракт</span>
+									</dd>
 								</div>
 							}
 							<div class="flex items-baseline justify-between gap-3">
@@ -242,6 +378,14 @@ templ SpecDetailPage(data SpecDetailPageData, assets AssetPaths) {
 									<button type="button" class="ctx-copyable" data-copy-text={ data.Slug } data-tooltip="Скопировать">{ data.Slug }</button>
 								</dd>
 							</div>
+							if data.SpecID != "" {
+								<div class="flex items-baseline justify-between gap-3">
+									<dt class="text-muted shrink-0">ID</dt>
+									<dd class="m-0 text-text-strong text-right min-w-0 break-words">
+										<button type="button" class="ctx-copyable font-mono text-[11px]" data-copy-text={ data.SpecID } data-tooltip="Скопировать ID спецификации">{ data.SpecID }</button>
+									</dd>
+								</div>
+							}
 							<div class="flex items-baseline justify-between gap-3">
 								<dt class="text-muted shrink-0">Ревизия</dt>
 								<dd class="m-0 text-text-strong text-right min-w-0 break-words">rev { strconv.FormatInt(data.Revision, 10) }</dd>
@@ -302,5 +446,50 @@ templ SpecDetailPage(data SpecDetailPageData, assets AssetPaths) {
 				@TOCDesktop(data.TOC)
 			</aside>
 		</div>
+	}
+}
+
+templ SpecDisambiguationPage(data SpecDisambiguationPageData, assets AssetPaths) {
+	@BaseLayout(LayoutConfig{
+		Title:     "Выбор спецификации — " + data.Slug + " — CTX",
+		ActiveNav: "specs",
+		Shell:     &data.Shell,
+		Assets:    assets,
+	}) {
+		<section class="max-w-3xl space-y-4" data-spec-disambiguation="true">
+			<header class="space-y-1">
+				<h1 class="text-[20px] font-semibold tracking-tight text-text-strong m-0">Выберите спецификацию «{ data.Slug }»</h1>
+				<p class="text-[13px] text-muted m-0">Спецификация с этим идентификатором найдена в нескольких доступных репозиториях. Перейдите по нужному каноническому адресу:</p>
+			</header>
+			<ul class="list-none m-0 p-0 divide-y divide-border rounded-xl border border-border bg-card overflow-hidden">
+				for _, opt := range data.Options {
+					<li class="px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+						<div class="min-w-0 space-y-1">
+							<div class="flex flex-wrap items-center gap-2">
+								<a href={ templ.SafeURL(opt.CanonicalURL) } class="text-[14px] font-semibold text-link hover:underline no-underline">{ opt.Title }</a>
+								if opt.RepoName != "" {
+									<span class="inline-flex items-center px-2 py-0.5 rounded-md font-mono text-[11px] font-medium bg-surface text-text-strong border border-border">{ opt.RepoName }</span>
+								} else {
+									<span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium bg-surface text-muted border border-border">Глобальный каталог</span>
+								}
+							</div>
+							<div class="text-[12px] text-muted flex flex-wrap items-center gap-2">
+								<span class={ specDetailStatusTextClass(opt.Status) }>
+									<span class={ specDetailStatusDotClass(opt.Status) } aria-hidden="true"></span>
+									{ specDetailStatusDisplay(opt.StatusLabel, opt.Status) }
+								</span>
+								<span>·</span>
+								<span>rev { strconv.FormatInt(opt.Revision, 10) }</span>
+								if opt.UpdatedAt != "" {
+									<span>·</span>
+									<span>{ opt.UpdatedAt }</span>
+								}
+							</div>
+						</div>
+						<a href={ templ.SafeURL(opt.CanonicalURL) } class="inline-flex items-center gap-1 h-8 px-3 rounded-md border border-border bg-bg hover:bg-surface text-[12.5px] font-medium text-text-strong no-underline shrink-0">Открыть &rarr;</a>
+					</li>
+				}
+			</ul>
+		</section>
 	}
 }

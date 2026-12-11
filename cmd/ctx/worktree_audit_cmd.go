@@ -55,7 +55,10 @@ type WorktreePhaseCmd struct {
 
 func (c *WorktreePhaseCmd) Run(cli *CLI) error {
 	prev, _ := ctxclient.LoadSessionBinding(c.Dir)
-	b, err := ctxclient.UpdateWorktreePhaseWithSpec(c.Dir, contracts.SDDPhase(c.Phase), c.Spec)
+	b, err := ctxclient.UpdateWorktreePhaseWithOptions(c.Dir, contracts.SDDPhase(c.Phase), ctxclient.PhaseUpdateOptions{
+		Spec:                c.Spec,
+		RequireApprovedSpec: true,
+	})
 	if err != nil {
 		return err
 	}
@@ -70,9 +73,6 @@ func (c *WorktreePhaseCmd) Run(cli *CLI) error {
 		emitPhaseStatusNoteBestEffort(cli, c.Dir, b)
 	}
 	fmt.Fprintf(cli.stdout(), "Обновлена фаза SDD worktree: %s (phase=%s, spec=%s, approved=%v)\n", b.WorktreeRoot, b.Phase, b.SpecSlug, b.SpecApproved)
-	if b.Phase == contracts.PhaseImplement && (!b.SpecApproved || b.SpecSlug == "" || b.SpecSHA256 == "") {
-		fmt.Fprintln(cli.stderr(), "ПРЕДУПРЕЖДЕНИЕ: фаза implement не имеет утвержденной привязки спецификации; CTX Daemon отклонит ходы модели до закрепления спецификации (используйте --spec <change> или ctx worktree prepare).")
-	}
 	return nil
 }
 

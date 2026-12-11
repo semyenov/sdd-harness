@@ -28,6 +28,7 @@ type fakeWatchdogOV struct {
 	healthErr        error
 	treeEntries      []TreeEntry
 	treeErr          error
+	globURIs         []string
 	statPresent      map[string]bool
 	consistencyOK    bool
 	consistencyCalls int
@@ -85,7 +86,11 @@ func (f *fakeWatchdogOV) Tree(_ context.Context, _ string) ([]TreeEntry, error) 
 	return f.treeEntries, nil
 }
 func (f *fakeWatchdogOV) Grep(_ context.Context, _, _ string) ([]GrepMatch, error) { return nil, nil }
-func (f *fakeWatchdogOV) Glob(_ context.Context, _, _ string) ([]string, error)    { return nil, nil }
+func (f *fakeWatchdogOV) Glob(_ context.Context, _, _ string) ([]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.globURIs, nil
+}
 
 func (f *fakeWatchdogOV) CheckConsistency(_ context.Context, uri string) (*ConsistencyReport, error) {
 	f.mu.Lock()
@@ -335,5 +340,88 @@ func TestWatchdog_StaleThresholdTransitionsToStale(t *testing.T) {
 	cur = cur.Add(11 * time.Minute)
 	if st := w.Status(); st.State != WatchdogStateStale {
 		t.Fatalf("expected stale after threshold, got %+v", st)
+	}
+}
+
+func TestWatchdog_TruncatedTreeGuardBlocksMassRepublish(t *testing.T) {
+	t.Setenv("CTX_HOME", t.TempDir())
+	lister := &fakeWatchdogLister{
+		materials: []WatchdogMaterial{
+			{ID: "m1", VikingURI: "viking://resources/repos/acme/app/specs/a/spec.md", Title: "A", BodyText: "body a"},
+			{ID: "m2", VikingURI: "viking://resources/repos/acme/app/specs/b/spec.md", Title: "B", BodyText: "body b"},
+		},
+	}
+	// Tree вернул только каталоги (урезан по глубине), Glob пустой, но Stat подтверждает наличие ресурса.
+	ov := &fakeWatchdogOV{
+		treeEntries: []TreeEntry{
+			{URI: "viking://resources/repos", IsDir: true},
+			{URI: "viking://resources/repos/acme", IsDir: true},
+		},
+		statPresent: map[string]bool{
+			"viking://resources/repos/acme/app/specs/a/spec.md": true,
+		},
+		consistencyOK: true,
+	}
+
+	w := NewWatchdog(WatchdogConfig{Interval: 5 * time.Minute}, lister, ov, passThroughSanitizer)
+	w.RunOnce(context.Background())
+
+	st := w.Status()
+	if st.State != WatchdogStateDegraded {
+		t.Fatalf("expected degraded state on truncated tree, got %+v", st)
+	}
+	if ov.batchCalls != 0 || ov.putCalls != 0 || len(ov.publishedURIs) != 0 {
+		t.Fatalf("expected zero republish calls on truncated tree, got batch=%d put=%d uris=%v", ov.batchCalls, ov.putCalls, ov.publishedURIs)
+	}
+}
+
+func TestWatchdog_TruncatedTreeFallsBackToGlob(t *testing.T) {
+	t.Setenv("CTX_HOME", t.TempDir())
+	lister := &fakeWatchdogLister{
+		materials: []WatchdogMaterial{
+			{ID: "m1", VikingURI: "viking://resources/repos/acme/app/specs/a/spec.md", Title: "A", BodyText: "body a"},
+		},
+	}
+	ov := &fakeWatchdogOV{
+		treeEntries: []TreeEntry{
+			{URI: "viking://resources/repos", IsDir: true},
+		},
+		globURIs:      []string{"viking://resources/repos/acme/app/specs/a/spec.md/"},
+		consistencyOK: true,
+	}
+
+	w := NewWatchdog(WatchdogConfig{Interval: 5 * time.Minute}, lister, ov, passThroughSanitizer)
+	w.RunOnce(context.Background())
+
+	st := w.Status()
+	if st.State != WatchdogStateOK || st.IndexedMaterials != 1 || st.MissingMaterials != 0 {
+		t.Fatalf("expected OK via Glob fallback with normalized URI, got %+v", st)
+	}
+	if ov.batchCalls != 0 || ov.putCalls != 0 {
+		t.Fatalf("expected no writes when Glob confirms material exists")
+	}
+}
+
+func TestWatchdog_EmptyDirsWithMissingStatStillHeals(t *testing.T) {
+	t.Setenv("CTX_HOME", t.TempDir())
+	lister := &fakeWatchdogLister{
+		materials: []WatchdogMaterial{
+			{ID: "m1", VikingURI: "viking://resources/repos/acme/app/specs/a/spec.md", Title: "A", BodyText: "body a"},
+		},
+	}
+	ov := &fakeWatchdogOV{
+		treeEntries: []TreeEntry{
+			{URI: "viking://resources/repos", IsDir: true},
+		},
+		statPresent:   map[string]bool{},
+		consistencyOK: true,
+	}
+
+	w := NewWatchdog(WatchdogConfig{Interval: 5 * time.Minute}, lister, ov, passThroughSanitizer)
+	w.RunOnce(context.Background())
+
+	st := w.Status()
+	if st.State != WatchdogStateOK || ov.batchCalls != 1 || len(ov.publishedURIs) == 0 || ov.publishedURIs[0] != "viking://resources/repos/acme/app/specs/a/spec.md" {
+		t.Fatalf("expected normal heal when Stat returns ErrNotFound, state=%+v batch=%d published=%v", st, ov.batchCalls, ov.publishedURIs)
 	}
 }
