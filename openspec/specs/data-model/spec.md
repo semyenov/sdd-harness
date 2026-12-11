@@ -66,49 +66,49 @@
 - **WHEN** применяется миграция `20261210040000_data_model_wave3_fk_and_dedup.sql`
 - **THEN** `task_material_pins` содержит все перенесенные URI, поле `tasks.pinned_uris_json` больше не существует, а `GetTask` / `UpdateTask` читают и записывают закрепленные URI через `task_material_pins`.
 
-### Requirement: Atomic Multi-Write Transactions for Task Creation
-`PGStore.CreateTask` SHALL execute active assignee validation, automatic `ticket_key` allocation, task insertion, optional proposal-task linking, `task_material_pins` insertion, and participant `task_subscriptions` upserts (`created_by` and `assignee_actor_id`) within a single `pgx.Tx` using `s.q.WithTx(tx)`. `PGStore.CreateTask` MUST NOT rely on a post-insert compensating `DELETE` for proposal linking; if any write in the sequence fails, the transaction MUST roll back so no partial task, pin, or subscription rows persist.
+### Requirement: Атомарные мульти-записи в транзакции при создании задачи
+`PGStore.CreateTask` SHALL выполнять проверку активного исполнителя, автоматическое выделение `ticket_key`, вставку задачи, опциональную привязку предложения к задаче, вставку записей `task_material_pins` и обновление подписок участников `task_subscriptions` (`created_by` и `assignee_actor_id`) в рамках единой транзакции `pgx.Tx` через `s.q.WithTx(tx)`. `PGStore.CreateTask` MUST NOT опираться на компенсирующий `DELETE` после вставки при привязке предложения; при сбое любой записи в последовательности транзакция MUST откатываться так, чтобы частичные строки задачи, пинов или подписок не сохранялись.
 
-#### Scenario: CreateTask rolls back task, pins, and subscriptions on proposal link failure
-- **GIVEN** a PostgreSQL 17 database with an active actor `dev-1`, a confirmed material with `viking_uri = "viking://resources/docs/tx.md"`, and a proposal `P1` already linked to an existing task `T0` (or a nonexistent proposal ID)
-- **WHEN** `PGStore.CreateTask` is called with `CreatedBy = "dev-1"`, `PinnedURIs = ["viking://resources/docs/tx.md"]`, and `SourceProposalID = P1` (or the nonexistent proposal ID)
-- **THEN** `PGStore.CreateTask` returns `ErrConflict` for the already-linked proposal and `ErrNotFound` for the missing proposal, and zero new rows exist in `tasks`, `task_material_pins`, or `task_subscriptions` for the aborted task
+#### Scenario: CreateTask откатывает задачу, пины и подписки при ошибке привязки предложения
+- **GIVEN** база данных PostgreSQL 17 с активным актором `dev-1`, подтвержденным материалом `viking_uri = "viking://resources/docs/tx.md"` и предложением `P1`, уже привязанным к существующей задаче `T0` (или несуществующим идентификатором предложения)
+- **WHEN** вызывается `PGStore.CreateTask` с `CreatedBy = "dev-1"`, `PinnedURIs = ["viking://resources/docs/tx.md"]` и `SourceProposalID = P1` (или несуществующим идентификатором предложения)
+- **THEN** `PGStore.CreateTask` возвращает `ErrConflict` для уже привязанного предложения и `ErrNotFound` для отсутствующего предложения, а в таблицах `tasks`, `task_material_pins` и `task_subscriptions` не появляется новых строк для отмененной задачи.
 
-### Requirement: Fail-Closed Cursor and Serialization Error Propagation in Recovery Snapshots
-When capturing `materials` and `specs` inside `PGStore.CreateRecoverySnapshot`, the store SHALL check `mRows.Err()` and `sRows.Err()` before closing each cursor and MUST return any cursor iteration error without committing the snapshot transaction. When serializing present recovery item payloads for `recovery_snapshot_items`, `PGStore.CreateRecoverySnapshot` MUST propagate `json.Marshal` errors and roll back the transaction rather than ignoring marshaling failures.
+### Requirement: Fail-closed проброс ошибок курсора и сериализации в снимках восстановления
+При чтении `materials` и `specs` внутри `PGStore.CreateRecoverySnapshot` хранилище SHALL проверять `mRows.Err()` и `sRows.Err()` до закрытия каждого курсора и MUST возвращать любую ошибку итерации курсора без коммита транзакции снимка. При сериализации полезной нагрузки элементов `recovery_snapshot_items` метод `PGStore.CreateRecoverySnapshot` MUST пробрасывать ошибки `json.Marshal` и откатывать транзакцию, а не игнорировать ошибки сериализации.
 
-#### Scenario: CreateRecoverySnapshot propagates cursor and marshal errors
-- **GIVEN** a `PGStore` recovery snapshot operation where either cursor iteration terminates with an error or a recovery item value cannot be serialized with `json.Marshal`
-- **WHEN** `PGStore.CreateRecoverySnapshot` (or its item serialization helper) runs
-- **THEN** the error is returned fail-closed and no committed `recovery_snapshots`, `recovery_leases`, or `recovery_snapshot_items` rows are left behind
+#### Scenario: CreateRecoverySnapshot пробрасывает ошибки курсора и сериализации
+- **GIVEN** операция создания снимка восстановления `PGStore`, в которой либо итерация курсора завершается ошибкой, либо значение элемента восстановления не может быть сериализовано через `json.Marshal`
+- **WHEN** выполняется `PGStore.CreateRecoverySnapshot` (или его хелпер сериализации элемента)
+- **THEN** ошибка возвращается в режиме fail-closed, а в таблицах `recovery_snapshots`, `recovery_leases` и `recovery_snapshot_items` не остается закоммиченных строк.
 
-### Requirement: Fail-Closed Error Propagation on Deduplicated Source Version Commits
-When `PGStore.CommitSourceVersion` detects an existing `publication_intents` row matching `in.TransitionKey`, it SHALL propagate errors returned by `getURIOwnershipTx`, event row lookup/JSON unmarshaling (excluding `pgx.ErrNoRows`), `tx.Commit`, `GetMaterial`, and (when `in.SpecSlug != ""`) `GetSpecByRepoSlug` instead of discarding those errors and returning `Deduplicated: true` with nil entities.
+### Requirement: Fail-closed проброс ошибок в ветке дедупликации CommitSourceVersion
+Когда `PGStore.CommitSourceVersion` находит существующую строку `publication_intents`, совпадающую по `in.TransitionKey`, он SHALL пробрасывать ошибки, возвращаемые `getURIOwnershipTx`, чтением/разбором JSON события (кроме `pgx.ErrNoRows`), `tx.Commit`, `GetMaterial` и (при непустом `strings.TrimSpace(in.SpecSlug)`) `GetSpecByRepoSlug`, вместо того чтобы отбрасывать их и возвращать `Deduplicated: true` с пустыми сущностями.
 
-#### Scenario: CommitSourceVersion deduplication path propagates store errors
-- **GIVEN** a PostgreSQL 17 database containing a `publication_intents` row for `transition_key = "k-dedup"` whose referenced `uri_ownership` row, material, or requested spec lookup fails (or whose transaction context is canceled before commit/read)
-- **WHEN** `PGStore.CommitSourceVersion` is called with `TransitionKey = "k-dedup"`
-- **THEN** `PGStore.CommitSourceVersion` returns a non-nil error and a nil `*AtomicIngestResult` rather than silently returning `Deduplicated: true` with a nil `Material` or `Spec`
+#### Scenario: Ветка дедупликации CommitSourceVersion пробрасывает ошибки хранилища
+- **GIVEN** база данных PostgreSQL 17 со строкой `publication_intents` для `transition_key = "k-dedup"`, у которой обращение к `uri_ownership`, материалу или запрошенной спецификации завершается ошибкой (или контекст транзакции отменен до коммита/чтения)
+- **WHEN** вызывается `PGStore.CommitSourceVersion` с `TransitionKey = "k-dedup"`
+- **THEN** `PGStore.CommitSourceVersion` возвращает ненулевую ошибку и `nil` вместо `*AtomicIngestResult`, а не молча возвращает `Deduplicated: true` с пустым `Material` или `Spec`.
 
-### Requirement: Wave 1-3 MemoryStore and PGStore Parity for Subscriptions, Foreign Keys, Pins, and Project Assignments
-`MemoryStore` and `PGStore` SHALL maintain parity across Wave 1-3 data-model behaviors:
-- `MemoryStore` SHALL auto-subscribe human participants via `ensureHumanTaskSubscriptionLocked` in `CreateTask` (`created_by`, `assignee_actor_id`), `UpdateTask` (`assignee_actor_id`), and `WriteWorkflow` (assignment assignees and pending reviewer), and `MemoryStore.canActorViewTaskLocked` SHALL grant restricted visibility when the actor has a subscription in `m.taskSubscriptions[taskID]`.
-- `PGStore.ResolveProjectTask` SHALL auto-subscribe the creating actor via `ensureHumanTaskSubscription` inside its transaction.
-- `MemoryStore.CreateTask` with `SourceProposalID` SHALL set `m.proposals[id].TaskUUID` to the new task ID, and `PGStore.LinkProposalTask` SHALL return `ErrNotFound` when the proposal or task does not exist and `ErrConflict` when already linked to a different task or proposal.
-- `MemoryStore` SHALL synchronize `m.pins[taskID]` with matching seeded materials whenever `PinnedURIs` is provided on `CreateTask` or updated via `UpdateTask`.
-- `MemoryStore.MyProjectAssignments` SHALL scan `m.tasks` by `t.ProjectKey` (not solely `m.projectTasks`), include assignments matching `a.Assignee == actor && a.Status != "withdrawn" && (a.Status != "accepted" || len(a.Coverage) == 0)`, and mark empty-coverage items via `markUnknownCoverage()`, matching `PGStore.MyProjectAssignments`.
+### Requirement: Паритет Wave 1-3 между MemoryStore и PGStore по подпискам, внешним ключам, пинам и проектным назначениям
+`MemoryStore` и `PGStore` SHALL сохранять паритет по поведению модели данных Wave 1-3:
+- `MemoryStore` SHALL автоматически подписывать участников-людей через `ensureHumanTaskSubscriptionLocked` в `CreateTask` (`created_by`, `assignee_actor_id`), `UpdateTask` (`assignee_actor_id`) и `WriteWorkflow` (исполнители назначений и ожидающий ревьюер), а `MemoryStore.canActorViewTaskLocked` SHALL предоставлять ограниченный доступ при наличии подписки в `m.taskSubscriptions[taskID]`.
+- `PGStore.ResolveProjectTask` SHALL автоматически подписывать актора-создателя через `ensureHumanTaskSubscription` внутри своей транзакции.
+- `MemoryStore.CreateTask` с `SourceProposalID` SHALL устанавливать `m.proposals[id].TaskUUID` в идентификатор новой задачи, а `PGStore.LinkProposalTask` SHALL возвращать `ErrNotFound` при отсутствии предложения или задачи и `ErrConflict`, если связь уже установлена с другой задачей или предложением.
+- `MemoryStore` SHALL синхронизировать `m.pins[taskID]` с подходящими материалами при передаче `PinnedURIs` в `CreateTask` или обновлении через `UpdateTask`.
+- `MemoryStore.MyProjectAssignments` SHALL просматривать `m.tasks` по `t.ProjectKey` (а не только `m.projectTasks`), включать назначения с условием `a.Assignee == actor && a.Status != "withdrawn" && (a.Status != "accepted" || len(a.Coverage) == 0)` и помечать элементы с пустым покрытием через `markUnknownCoverage()`, повторяя поведение `PGStore.MyProjectAssignments`.
 
-#### Scenario: Participant auto-subscriptions and ACL parity across MemoryStore and PGStore
-- **GIVEN** active actors `dev-1`, `dev-2`, `dev-3`, and `outsider`
-- **WHEN** a task is created by `dev-1`, updated to assign `dev-2`, updated via `WriteWorkflow` with reviewer `dev-3`, and queried for restricted messages and action pages with `EnforceACL = true`, and a project task is created via `PGStore.ResolveProjectTask` by `dev-1`
-- **THEN** `dev-1`, `dev-2`, and `dev-3` appear in `ListTaskSubscriptions` and can view restricted task messages/action pages in `MemoryStore`, an explicitly subscribed actor via `UpsertTaskSubscription` can also view restricted items while `outsider` cannot, and `PGStore.ResolveProjectTask` records `dev-1@human` in `task_subscriptions`
+#### Scenario: Паритет автоподписок участников и ACL между MemoryStore и PGStore
+- **GIVEN** активные акторы `dev-1`, `dev-2`, `dev-3` и посторонний `outsider`
+- **WHEN** задача создается от имени `dev-1`, обновляется с назначением `dev-2`, обновляется через `WriteWorkflow` с ревьюером `dev-3` и запрашивается для ограниченных сообщений и страниц действий с `EnforceACL = true`, а проектная задача создается через `PGStore.ResolveProjectTask` от имени `dev-1`
+- **THEN** `dev-1`, `dev-2` и `dev-3` присутствуют в `ListTaskSubscriptions` и видят ограниченные сообщения и страницы действий в `MemoryStore`, явно подписанный через `UpsertTaskSubscription` актор также видит ограниченные элементы, тогда как `outsider` их не видит, а `PGStore.ResolveProjectTask` записывает `dev-1@human` в `task_subscriptions`.
 
-#### Scenario: Proposal link ErrNotFound vs ErrConflict, proposal TaskUUID, and pin sync parity
-- **GIVEN** a seeded proposal `P1`, a seeded confirmed material `M1` with `viking_uri = "viking://resources/docs/pin.md"`, and a task `T1`
-- **WHEN** `MemoryStore.CreateTask` links `SourceProposalID = P1` and `PinnedURIs = [M1.VikingURI]`, `MemoryStore.UpdateTask` updates `PinnedURIs` to `[]`, and `PGStore.LinkProposalTask` is called first with a nonexistent proposal ID and then with a proposal already linked to another task
-- **THEN** `MemoryStore.GetProposal(P1).TaskUUID` equals `T1.ID`, `MemoryStore.TaskPins(T1.ID)` contains `M1` after create and is empty after update, and `PGStore.LinkProposalTask` returns `ErrNotFound` for the missing proposal and `ErrConflict` for the already-linked proposal
+#### Scenario: Паритет ErrNotFound против ErrConflict для связи предложения, TaskUUID и синхронизации пинов
+- **GIVEN** предзаполненные предложение `P1`, подтвержденный материал `M1` с `viking_uri = "viking://resources/docs/pin.md"` и задача `T1`
+- **WHEN** `MemoryStore.CreateTask` привязывает `SourceProposalID = P1` и `PinnedURIs = [M1.VikingURI]`, `MemoryStore.UpdateTask` обновляет `PinnedURIs` на `[]`, а `PGStore.LinkProposalTask` вызывается сначала с несуществующим идентификатором предложения, а затем с предложением, уже привязанным к другой задаче
+- **THEN** `MemoryStore.GetProposal(P1).TaskUUID` равен `T1.ID`, `MemoryStore.TaskPins(T1.ID)` содержит `M1` после создания и пуст после обновления, а `PGStore.LinkProposalTask` возвращает `ErrNotFound` для отсутствующего предложения и `ErrConflict` для уже привязанного предложения.
 
-#### Scenario: MyProjectAssignments scans tasks by ProjectKey and keeps empty-coverage accepted items
-- **GIVEN** a task created directly with `ProjectKey = "alpha"` (without calling `ResolveProjectTask`) and a workflow containing an `accepted` assignment with empty coverage, an `accepted` assignment with non-empty coverage, a `pending` assignment, and a `withdrawn` assignment for `dev-1`
-- **WHEN** `MyProjectAssignments(ctx, "alpha", "dev-1")` is called on both `MemoryStore` and `PGStore`
-- **THEN** both backends return the `pending` assignment and the empty-coverage `accepted` assignment (with unknown coverage marked) and exclude the covered `accepted` and `withdrawn` assignments
+#### Scenario: MyProjectAssignments сканирует задачи по ProjectKey и сохраняет принятые элементы с пустым покрытием
+- **GIVEN** задача, созданная напрямую с `ProjectKey = "alpha"` (без вызова `ResolveProjectTask`), и рабочий процесс с принятым (`accepted`) назначением с пустым покрытием, принятым назначением с непустым покрытием, ожидающим (`pending`) назначением и отозванным (`withdrawn`) назначением для `dev-1`
+- **WHEN** вызывается `MyProjectAssignments(ctx, "alpha", "dev-1")` для `MemoryStore` и для `PGStore`
+- **THEN** оба хранилища возвращают ожидающее (`pending`) назначение и принятое назначение с пустым покрытием (с пометкой неизвестного покрытия) и исключают покрытое принятое и отозванное назначения.
