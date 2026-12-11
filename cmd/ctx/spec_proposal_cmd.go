@@ -82,7 +82,6 @@ func (c *SpecValidateCmd) Run(cli *CLI) error {
 	} else {
 		issues = openspec.ValidateAllActive(c.Dir)
 	}
-	issues = append(issues, openspec.ValidateRepoLanguages(c.Dir, c.Change)...)
 	if len(issues) > 0 {
 		for _, is := range issues {
 			fmt.Fprintln(cli.stderr(), "ОШИБКА:", is.String())

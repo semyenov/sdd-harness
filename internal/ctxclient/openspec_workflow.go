@@ -207,9 +207,7 @@ func ScaffoldOpenSpecChangeWithLang(repoRoot, rawSlug, rawCapability, title, why
 		}
 	}
 	issues := openspec.ValidateChange(repoRoot, slug)
-	if strings.TrimSpace(langOverride) == "" {
-		issues = append(issues, openspec.ValidateRepoLanguages(repoRoot, slug)...)
-	} else {
+	if strings.TrimSpace(langOverride) != "" {
 		issues = append(issues, openspec.ValidateSpecLanguage(filepath.ToSlash(filepath.Join("openspec", "changes", slug, "specs", capName, "spec.md")), spec, lang)...)
 	}
 	if len(issues) > 0 {

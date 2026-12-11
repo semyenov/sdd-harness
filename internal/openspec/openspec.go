@@ -109,10 +109,18 @@ func ValidateChange(repoRoot, changeName string) []Issue {
 	}
 
 	var canonicalSet map[string]bool
-	if cfg, err := LoadConfig(repoRoot); err == nil && len(cfg.CanonicalCapabilities) > 0 {
-		canonicalSet = make(map[string]bool, len(cfg.CanonicalCapabilities))
-		for _, c := range cfg.CanonicalCapabilities {
-			canonicalSet[c] = true
+	var specLang string
+	cfg, cfgIssues := ValidateConfig(repoRoot)
+	issues = append(issues, cfgIssues...)
+	if cfg != nil {
+		if len(cfg.CanonicalCapabilities) > 0 {
+			canonicalSet = make(map[string]bool, len(cfg.CanonicalCapabilities))
+			for _, c := range cfg.CanonicalCapabilities {
+				canonicalSet[c] = true
+			}
+		}
+		if normLang, err := NormalizeLanguage(cfg.Language); err == nil {
+			specLang = normLang
 		}
 	}
 
@@ -146,6 +154,9 @@ func ValidateChange(repoRoot, changeName string) []Issue {
 			}
 		}
 		issues = append(issues, ValidateSpecMarkdown(relOr(repoRoot, specPath), string(raw), true)...)
+		if specLang != "" {
+			issues = append(issues, ValidateSpecLanguage(relOr(repoRoot, specPath), string(raw), specLang)...)
+		}
 	}
 	if specFiles == 0 {
 		issues = append(issues, Issue{Path: relOr(repoRoot, specsRoot), Message: "at least one capability specs/<name>/spec.md is required"})
@@ -192,8 +203,33 @@ func proposalAllowsNewCapability(markdown string) bool {
 func ValidateAllActive(repoRoot string) []Issue {
 	var issues []Issue
 	cfgPath := filepath.Join(repoRoot, "openspec", "config.yaml")
+	var specLang string
 	if _, err := os.Stat(cfgPath); err != nil {
 		issues = append(issues, Issue{Path: "openspec/config.yaml", Message: "missing openspec/config.yaml"})
+	} else {
+		cfg, cfgIssues := ValidateConfig(repoRoot)
+		issues = append(issues, cfgIssues...)
+		if cfg != nil {
+			if normLang, langErr := NormalizeLanguage(cfg.Language); langErr == nil {
+				specLang = normLang
+			}
+		}
+	}
+	if specLang != "" {
+		specsDir := filepath.Join(repoRoot, "openspec", "specs")
+		if specEntries, readErr := os.ReadDir(specsDir); readErr == nil {
+			for _, e := range specEntries {
+				if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
+					continue
+				}
+				specPath := filepath.Join(specsDir, e.Name(), "spec.md")
+				raw, fileErr := os.ReadFile(specPath)
+				if fileErr != nil {
+					continue
+				}
+				issues = append(issues, ValidateSpecLanguage(relOr(repoRoot, specPath), string(raw), specLang)...)
+			}
+		}
 	}
 
 	changesDir := filepath.Join(repoRoot, "openspec", "changes")
@@ -348,11 +384,12 @@ func IsScaffoldSpecPlaceholder(content string) bool {
 	if reqCount != 1 {
 		return false
 	}
-	return strings.Contains(content, "The system SHALL implement ") &&
+	isEnglish := strings.Contains(content, "The system SHALL implement ") &&
 		strings.Contains(content, " as specified in this change.") &&
 		strings.Contains(content, "#### Scenario: Primary workflow succeeds") &&
 		strings.Contains(content, "- **GIVEN** the required inputs are configured") &&
 		strings.Contains(content, "- **THEN** the system produces the expected verified result")
+	return isEnglish || IsLocalizedScaffoldSpecPlaceholder(content)
 }
 
 // ArchiveChange строго валидирует изменение, сливает его delta-спецификации в openspec/specs/
