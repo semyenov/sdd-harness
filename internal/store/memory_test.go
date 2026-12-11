@@ -118,3 +118,98 @@ func TestMemoryStoreListAdmissionsAndAuditEvents(t *testing.T) {
 		t.Fatalf("unexpected s1 denied audit events: %+v", s1Denied)
 	}
 }
+
+func TestMemoryStoreSupersedesPendingDeleteAndMultirepoRecoveryURI(t *testing.T) {
+	ctx := context.Background()
+	st := NewMemoryStore()
+	if err := st.UpsertActor(ctx, Actor{ID: "dev-1", Name: "Dev 1", Role: contracts.RoleMember, TokenHash: HashToken("tok"), Active: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.UpsertSource(ctx, Source{ID: "src-1", Name: "repo-a", Kind: "git", Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+
+	const uri = "viking://resources/git/repo-a/docs/guide.md"
+	res1, err := st.CommitSourceVersion(ctx, AtomicIngestInput{
+		Material: UpsertMaterialInput{
+			SourceID:    "src-1",
+			ExternalKey: "git:repo-a:docs/guide.md",
+			Zone:        contracts.ZoneConfirmed,
+			VikingURI:   uri,
+			Title:       "Guide",
+			BodyText:    "# Guide\n\nBody.\n",
+		},
+	})
+	if err != nil {
+		t.Fatalf("CommitSourceVersion v1: %v", err)
+	}
+	if err := st.RevokeMaterial(ctx, res1.Material.ID); err != nil {
+		t.Fatalf("RevokeMaterial: %v", err)
+	}
+	pendingAfterRevoke, err := st.ListPendingPublicationIntents(ctx, 50)
+	if err != nil {
+		t.Fatalf("ListPendingPublicationIntents after revoke: %v", err)
+	}
+	hasDelete := false
+	for _, it := range pendingAfterRevoke {
+		if it.Status == PublicationPendingDelete {
+			hasDelete = true
+		}
+	}
+	if !hasDelete {
+		t.Fatalf("expected pending_delete intent after revoke, got %+v", pendingAfterRevoke)
+	}
+
+	// Restore exact same content -> pending_delete MUST be superseded.
+	res2, err := st.CommitSourceVersion(ctx, AtomicIngestInput{
+		Material: UpsertMaterialInput{
+			SourceID:    "src-1",
+			ExternalKey: "git:repo-a:docs/guide.md",
+			Zone:        contracts.ZoneConfirmed,
+			VikingURI:   uri,
+			Title:       "Guide",
+			BodyText:    "# Guide\n\nBody.\n",
+		},
+	})
+	if err != nil {
+		t.Fatalf("CommitSourceVersion restore: %v", err)
+	}
+	pendingAfterRestore, err := st.ListPendingPublicationIntents(ctx, 50)
+	if err != nil {
+		t.Fatalf("ListPendingPublicationIntents after restore: %v", err)
+	}
+	if len(pendingAfterRestore) != 1 || pendingAfterRestore[0].ID != res2.Intent.ID || pendingAfterRestore[0].Status != PublicationPending {
+		t.Fatalf("expected only restored pending intent (pending_delete superseded), got %+v", pendingAfterRestore)
+	}
+
+	// Multirepo specs with identical slug MUST produce distinct spec://<repo>/<slug> URIs.
+	if _, _, err := st.UpsertSpecForRepo(ctx, "repo-a", "auth", "Auth A", res2.Material.ID, HashBytes([]byte("a")), "internal"); err != nil {
+		t.Fatalf("UpsertSpecForRepo repo-a: %v", err)
+	}
+	if _, _, err := st.UpsertSpecForRepo(ctx, "repo-b", "auth", "Auth B", res2.Material.ID, HashBytes([]byte("b")), "internal"); err != nil {
+		t.Fatalf("UpsertSpecForRepo repo-b: %v", err)
+	}
+	if _, _, err := st.UpsertSpecForRepo(ctx, "", "legacy", "Legacy", res2.Material.ID, HashBytes([]byte("c")), "internal"); err != nil {
+		t.Fatalf("UpsertSpecForRepo legacy: %v", err)
+	}
+
+	snap, err := st.CreateRecoverySnapshot(ctx, "dev-1", "all", 50, time.Minute, 5*time.Minute)
+	if err != nil {
+		t.Fatalf("CreateRecoverySnapshot: %v", err)
+	}
+	page, err := st.GetRecoveryPage(ctx, "dev-1", snap.SnapshotID, snap.LeaseToken, snap.PageToken, 50)
+	if err != nil {
+		t.Fatalf("GetRecoveryPage: %v", err)
+	}
+	uris := make(map[string]bool)
+	for _, it := range page.Items {
+		if it.Kind == "spec" {
+			uris[it.URI] = true
+		}
+	}
+	for _, want := range []string{"spec://repo-a/auth", "spec://repo-b/auth", "spec://legacy"} {
+		if !uris[want] {
+			t.Fatalf("expected spec URI %q in recovery snapshot, got %+v", want, uris)
+		}
+	}
+}

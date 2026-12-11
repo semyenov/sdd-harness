@@ -52,4 +52,26 @@ func TestSyncRespectsCommittedCtxIgnore(t *testing.T) {
 	if _, ok := pub.writes["viking://resources/git/demo/docs/archive/old.md"]; ok {
 		t.Fatalf("docs/archive/old.md must be excluded by .ctxignore")
 	}
+
+	// Committing .ctxignore to exclude docs/guide.md must revoke the previously indexed material.
+	fixtureFile(t, dir, ".ctxignore", "docs/archive/\ndocs/guide.md\n")
+	fixtureGit(t, dir, "add", ".ctxignore")
+	fixtureGit(t, dir, "commit", "-m", "ignore guide.md")
+
+	summary2, err := Sync(ctx, repo, pub, scanner, "src-ctxignore", Config{
+		RepoName:  "demo",
+		LocalPath: dir,
+		Branch:    "HEAD",
+		Allowlist: []string{"docs/"},
+	})
+	if err != nil {
+		t.Fatalf("Sync after .ctxignore update: %v", err)
+	}
+	if summary2.RevokedMaterials != 1 {
+		t.Fatalf("expected RevokedMaterials=1 after adding docs/guide.md to .ctxignore, got %d", summary2.RevokedMaterials)
+	}
+	active, err := repo.ListActiveMaterials(ctx, nil)
+	if err != nil || len(active) != 0 {
+		t.Fatalf("expected 0 active materials after .ctxignore exclusion, got %d (err=%v)", len(active), err)
+	}
 }

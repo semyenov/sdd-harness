@@ -250,7 +250,7 @@ func (m *MemoryStore) CommitSourceVersion(_ context.Context, in AtomicIngestInpu
 
 	// Пометить более ранние ожидающие намерения для этого URI как замещенные (superseded).
 	for id, it := range m.intents {
-		if it.VikingURI == uri && (it.Status == PublicationPending || it.Status == PublicationDegraded) {
+		if it.VikingURI == uri && (it.Status == PublicationPending || it.Status == PublicationDegraded || it.Status == PublicationPendingDelete) {
 			it.Status = PublicationSuperseded
 			it.UpdatedAt = now
 			m.intents[id] = it
@@ -347,7 +347,7 @@ func (m *MemoryStore) TransferURIOwnership(_ context.Context, in OwnershipTransf
 	m.ownership[uri] = own
 
 	for id, it := range m.intents {
-		if it.VikingURI == uri && (it.Status == PublicationPending || it.Status == PublicationDegraded) {
+		if it.VikingURI == uri && (it.Status == PublicationPending || it.Status == PublicationDegraded || it.Status == PublicationPendingDelete) {
 			it.Status = PublicationSuperseded
 			it.UpdatedAt = now
 			m.intents[id] = it
@@ -722,10 +722,11 @@ func (m *MemoryStore) CreateRecoverySnapshot(_ context.Context, actorID, scope s
 		sp := m.specs[slug]
 		items = append(items, RecoveryItem{
 			Kind:  "spec",
-			URI:   "spec://" + sp.Slug,
+			URI:   recoverySpecURI(sp.RepoName, sp.Slug),
 			State: "present",
 			Value: map[string]any{
 				"id":              sp.ID,
+				"repo_name":       sp.RepoName,
 				"slug":            sp.Slug,
 				"title":           sp.Title,
 				"status":          string(sp.Status),

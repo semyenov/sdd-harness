@@ -400,7 +400,7 @@ func TestSyncReconcilesDeletedSpecScopedByRepo(t *testing.T) {
 	}
 }
 
-func TestSyncDoesNotRevokeFilteredOrSecretBlockedFiles(t *testing.T) {
+func TestSyncRevokesCtxIgnoreAndAllowlistExcludedButKeepsSecretBlockedFiles(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
 	fixtureGit(t, dir, "init")
@@ -426,9 +426,9 @@ func TestSyncDoesNotRevokeFilteredOrSecretBlockedFiles(t *testing.T) {
 	}
 
 	// Next commit: all 3 files stay in git tree, but:
-	// - docs/guide.md is excluded by allowlist
-	// - openspec/specs/ignored-cap/spec.md is excluded by .ctxignore
-	// - openspec/specs/secret-cap/spec.md contains a secret (fail-closed)
+	// - docs/guide.md is excluded by allowlist -> MUST be revoked
+	// - openspec/specs/ignored-cap/spec.md is excluded by .ctxignore -> MUST be revoked
+	// - openspec/specs/secret-cap/spec.md contains a secret (fail-closed) -> MUST NOT be revoked
 	fixtureFile(t, dir, ".ctxignore", "openspec/specs/ignored-cap/\n")
 	fixtureFile(t, dir, "openspec/specs/secret-cap/spec.md", "# Secret Cap\n-----BEGIN RSA PRIVATE KEY-----\nMIIEpAIBAAKCAQEA...\n-----END RSA PRIVATE KEY-----\n")
 	fixtureGit(t, dir, "add", ".")
@@ -443,8 +443,8 @@ func TestSyncDoesNotRevokeFilteredOrSecretBlockedFiles(t *testing.T) {
 	if err != nil {
 		t.Fatalf("filtered sync: %v", err)
 	}
-	if summary.RevokedMaterials != 0 {
-		t.Fatalf("expected RevokedMaterials=0 for files still in git tree, got %d", summary.RevokedMaterials)
+	if summary.RevokedMaterials != 2 {
+		t.Fatalf("expected RevokedMaterials=2 for allowlist and .ctxignore excluded files, got %d", summary.RevokedMaterials)
 	}
 	if summary.BlockedSecret != 1 {
 		t.Fatalf("expected BlockedSecret=1, got %d", summary.BlockedSecret)
@@ -454,8 +454,8 @@ func TestSyncDoesNotRevokeFilteredOrSecretBlockedFiles(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListActiveMaterials: %v", err)
 	}
-	if len(active) != 3 {
-		t.Fatalf("expected all 3 materials to remain active, got %d", len(active))
+	if len(active) != 1 || active[0].ExternalKey != "git:repo-filter:openspec/specs/secret-cap/spec.md" {
+		t.Fatalf("expected only secret-cap to remain active (not falsely revoked), got %+v", active)
 	}
 }
 

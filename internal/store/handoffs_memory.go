@@ -219,6 +219,26 @@ func (m *MemoryStore) AcceptTaskHandoff(_ context.Context, input AcceptTaskHando
 	t.UpdatedAt = now
 	m.tasks[t.ID] = t
 
+	if toActor := strings.TrimSpace(h.ToActorID); toActor != "" {
+		if m.taskSubscriptions == nil {
+			m.taskSubscriptions = make(map[string]map[string]TaskSubscription)
+		}
+		if m.taskSubscriptions[t.ID] == nil {
+			m.taskSubscriptions[t.ID] = make(map[string]TaskSubscription)
+		}
+		addr := toActor + "@human"
+		if _, exists := m.taskSubscriptions[t.ID][addr]; !exists {
+			m.taskSubscriptions[t.ID][addr] = TaskSubscription{
+				TaskID:            t.ID,
+				SubscriberAddress: addr,
+				SubscriberKind:    contracts.MailRecipientHuman,
+				ActorID:           toActor,
+				Source:            TaskSubscriptionSourceAuto,
+				CreatedAt:         now,
+			}
+		}
+	}
+
 	var res AcceptTaskHandoffResult
 	if h.TransferLease && h.WorktreeKey != "" {
 		if lease, exists := m.agentLeases[h.WorktreeKey]; exists {

@@ -155,3 +155,83 @@ func TestSendConnectorNotificationArgs_RiverDedupOpts(t *testing.T) {
 		t.Fatalf("expected River UniqueOpts ByArgs with positive period, got %+v", opts.UniqueOpts)
 	}
 }
+
+func TestRunConnectorTriggerIngest_SanitizesTitlePIIAndBlocksTitleSecret(t *testing.T) {
+	secretVal := "ghp_" + "abcdef1234567890abcdef1234567890abcd"
+	owaSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/messages/owa-pii":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"id":          "owa-pii",
+				"subject":     "Call bob@corp.example at +7 999 555-44-33",
+				"from":        "sender@corp.local",
+				"received_at": "2026-12-10T11:00:00Z",
+				"body_html":   "<p>Clean body</p>",
+			})
+		case "/api/v1/messages/owa-secret":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"id":          "owa-secret",
+				"subject":     "Leaked token " + secretVal,
+				"from":        "sender@corp.local",
+				"received_at": "2026-12-10T11:05:00Z",
+				"body_html":   "<p>Clean body without secrets</p>",
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer owaSrv.Close()
+
+	repo := store.NewMemoryStore()
+	scanner, err := security.NewScanner()
+	if err != nil {
+		t.Fatalf("NewScanner: %v", err)
+	}
+	rt := &ConnectorRuntime{
+		OWA: owa.ServerConfig{BaseURL: owaSrv.URL, Token: "tok"},
+	}
+
+	summary, err := RunConnectorTriggerIngest(context.Background(), repo, scanner, rt, contracts.ConnectorIngestTrigger{
+		Kind:      contracts.ConnectorKindOWA,
+		TargetIDs: []string{"owa-pii", "owa-secret"},
+		MaxItems:  10,
+		ActorID:   "maintainer-1",
+	})
+	if err != nil {
+		t.Fatalf("RunConnectorTriggerIngest: %v", err)
+	}
+	if summary.ProposalsCreated != 1 || summary.BlockedSecrets != 1 {
+		t.Fatalf("expected 1 proposal and 1 blocked secret, got %+v", summary)
+	}
+
+	proposals, err := repo.ListProposals(context.Background(), "")
+	if err != nil {
+		t.Fatalf("ListProposals: %v", err)
+	}
+	if len(proposals) != 1 {
+		t.Fatalf("expected 1 proposal, got %d", len(proposals))
+	}
+	if strings.Contains(proposals[0].Title, "bob@corp.example") || strings.Contains(proposals[0].Title, "555-44-33") {
+		t.Fatalf("raw PII leaked into proposal title: %q", proposals[0].Title)
+	}
+	if !strings.Contains(proposals[0].Title, "[REDACTED:EMAIL]") || !strings.Contains(proposals[0].Title, "[REDACTED:PHONE]") {
+		t.Fatalf("expected PII placeholders in proposal title, got %q", proposals[0].Title)
+	}
+
+	audits, err := repo.ListAuditEvents(context.Background(), store.AuditFilter{Limit: 10})
+	if err != nil {
+		t.Fatalf("ListAuditEvents: %v", err)
+	}
+	foundDeny := false
+	for _, a := range audits {
+		if a.HookEvent == "connector.ingest" && a.Decision == "deny" {
+			foundDeny = true
+			if strings.Contains(a.Reason, secretVal) {
+				t.Fatalf("raw secret leaked into audit reason")
+			}
+		}
+	}
+	if !foundDeny {
+		t.Fatalf("expected connector.ingest deny audit event for secret title")
+	}
+}

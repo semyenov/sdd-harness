@@ -275,16 +275,22 @@ func (s *PGStore) AcceptTaskHandoff(ctx context.Context, input AcceptTaskHandoff
 	updatedTask.Status = contracts.TaskStatus(taskStatus)
 	updatedTask.Phase = contracts.SDDPhase(taskPhase)
 
+	if taskUUID, parseErr := uuid.Parse(h.TaskID); parseErr == nil {
+		if err := s.ensureHumanTaskSubscription(ctx, s.q.WithTx(tx), taskUUID, h.ToActorID); err != nil {
+			return AcceptTaskHandoffResult{}, err
+		}
+	}
+
 	var res AcceptTaskHandoffResult
 	if h.TransferLease && h.WorktreeKey != "" {
-		var leaseActor, leaseState string
+		var leaseActor, leaseState, leaseRepo string
 		var leaseExpires time.Time
 		leaseErr := tx.QueryRow(ctx, `
-			SELECT actor_id, state, expires_at
+			SELECT actor_id, state, expires_at, repo_name
 			FROM agent_leases
 			WHERE worktree_key = $1
 			FOR UPDATE`, h.WorktreeKey,
-		).Scan(&leaseActor, &leaseState, &leaseExpires)
+		).Scan(&leaseActor, &leaseState, &leaseExpires, &leaseRepo)
 		if leaseErr != nil && !errors.Is(leaseErr, pgx.ErrNoRows) {
 			return AcceptTaskHandoffResult{}, leaseErr
 		}
@@ -300,6 +306,29 @@ func (s *PGStore) AcceptTaskHandoff(ctx context.Context, input AcceptTaskHandoff
 			case activeThirdParty:
 				res.LeaseTransferSkipped = true
 			case cleanSession != "" && actingActorID == h.ToActorID:
+				var sessionOwnerOK string
+				if sErr := tx.QueryRow(ctx, `
+					INSERT INTO agent_sessions (id, actor_id, agent_kind, repo_name, worktree_key, status, started_at, last_seen_at, ended_at)
+					VALUES ($1, $2, $3, $4, $5, $6, $7, $7, NULL)
+					ON CONFLICT (id) DO UPDATE SET
+						agent_kind   = CASE WHEN EXCLUDED.agent_kind <> '' THEN EXCLUDED.agent_kind ELSE agent_sessions.agent_kind END,
+						repo_name    = CASE WHEN EXCLUDED.repo_name <> '' THEN EXCLUDED.repo_name ELSE agent_sessions.repo_name END,
+						worktree_key = CASE WHEN EXCLUDED.worktree_key <> '' THEN EXCLUDED.worktree_key ELSE agent_sessions.worktree_key END,
+						status       = EXCLUDED.status,
+						last_seen_at = EXCLUDED.last_seen_at,
+						ended_at     = NULL
+					WHERE agent_sessions.actor_id = EXCLUDED.actor_id
+					RETURNING id
+				`, cleanSession, h.ToActorID, cleanAgent, leaseRepo, h.WorktreeKey, AgentSessionStatusActive, now).Scan(&sessionOwnerOK); sErr != nil {
+					if errors.Is(sErr, pgx.ErrNoRows) {
+						return AcceptTaskHandoffResult{}, ErrConflict
+					}
+					var pgErr *pgconn.PgError
+					if errors.As(sErr, &pgErr) && pgErr.Code == "23503" {
+						return AcceptTaskHandoffResult{}, ErrNotFound
+					}
+					return AcceptTaskHandoffResult{}, sErr
+				}
 				ttl := ClampAgentLeaseTTL(input.LeaseTTL)
 				if _, err := tx.Exec(ctx, `
 					UPDATE agent_leases

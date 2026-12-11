@@ -101,3 +101,14 @@ func TestReconcilePublicationsWorkerWrapsError(t *testing.T) {
 		t.Fatalf("expected wrapped cause via errors.Is, got %v", err)
 	}
 }
+
+func TestSyncAllArgs_RiverUniqueOpts(t *testing.T) {
+	var args river.JobArgsWithInsertOpts = SyncAllArgs{}
+	opts := args.InsertOpts()
+	if opts.UniqueOpts.ByPeriod <= 0 {
+		t.Fatalf("expected positive UniqueOpts.ByPeriod for SyncAllArgs, got %+v", opts.UniqueOpts)
+	}
+	if opts.MaxAttempts <= 0 {
+		t.Fatalf("expected positive MaxAttempts for SyncAllArgs, got %d", opts.MaxAttempts)
+	}
+}

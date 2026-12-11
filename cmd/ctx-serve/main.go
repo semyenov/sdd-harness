@@ -124,6 +124,7 @@ func main() {
 	}
 
 	pgStore := store.NewPGStore(pool)
+	defer pgStore.Close()
 	seedBootstrap(ctx, logger, pgStore, cfg)
 
 	scanner, err := security.NewScanner()

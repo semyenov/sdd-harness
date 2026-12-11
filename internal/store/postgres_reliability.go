@@ -103,11 +103,6 @@ func (s *PGStore) CommitSourceVersion(ctx context.Context, in AtomicIngestInput)
 		)
 		if err == nil {
 			own, _ := s.getURIOwnershipTx(ctx, tx, intent.VikingURI)
-			mat, _ := s.GetMaterial(ctx, intent.MaterialID)
-			var sp *SpecRecord
-			if in.SpecSlug != "" {
-				sp, _ = s.GetSpecByRepoSlug(ctx, strings.TrimSpace(in.SpecRepoName), in.SpecSlug)
-			}
 			var ev *contracts.Event
 			var evRec contracts.Event
 			var specID *string
@@ -123,6 +118,11 @@ func (s *PGStore) CommitSourceVersion(ctx context.Context, in AtomicIngestInput)
 				ev = &evRec
 			}
 			_ = tx.Commit(ctx)
+			mat, _ := s.GetMaterial(ctx, intent.MaterialID)
+			var sp *SpecRecord
+			if in.SpecSlug != "" {
+				sp, _ = s.GetSpecByRepoSlug(ctx, strings.TrimSpace(in.SpecRepoName), in.SpecSlug)
+			}
 			return &AtomicIngestResult{
 				Material:     mat,
 				Spec:         sp,
@@ -199,6 +199,7 @@ func (s *PGStore) CommitSourceVersion(ctx context.Context, in AtomicIngestInput)
 		WHERE m.source_id IS NOT DISTINCT FROM $1 AND m.external_key = $2
 		FOR UPDATE OF m
 	`, srcPtr, in.Material.ExternalKey).Scan(&matID, &curVerID, &curSHA, &matRev)
+	l0, l1 := resolveMaterialTiers(in.Material)
 	if errors.Is(matErr, pgx.ErrNoRows) {
 		matID = uuid.NewString()
 		curVerID = uuid.NewString()
@@ -210,9 +211,9 @@ func (s *PGStore) CommitSourceVersion(ctx context.Context, in AtomicIngestInput)
 			return nil, err
 		}
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO material_versions (id, material_id, blob_sha256, title, search_body, provenance_json, source_version, toc_json)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-		`, curVerID, matID, sha, in.Material.Title, in.Material.BodyText, provBytes, in.Material.SourceVersion, tocBytes); err != nil {
+			INSERT INTO material_versions (id, material_id, blob_sha256, title, search_body, provenance_json, source_version, toc_json, abstract_l0, overview_l1)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+		`, curVerID, matID, sha, in.Material.Title, in.Material.BodyText, provBytes, in.Material.SourceVersion, tocBytes, l0, l1); err != nil {
 			return nil, err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE materials SET current_version_id = $1, updated_at = NOW() WHERE id = $2`, curVerID, matID); err != nil {
@@ -224,15 +225,22 @@ func (s *PGStore) CommitSourceVersion(ctx context.Context, in AtomicIngestInput)
 		curVerID = uuid.NewString()
 		matRev++
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO material_versions (id, material_id, blob_sha256, title, search_body, provenance_json, source_version, toc_json)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-		`, curVerID, matID, sha, in.Material.Title, in.Material.BodyText, provBytes, in.Material.SourceVersion, tocBytes); err != nil {
+			INSERT INTO material_versions (id, material_id, blob_sha256, title, search_body, provenance_json, source_version, toc_json, abstract_l0, overview_l1)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+		`, curVerID, matID, sha, in.Material.Title, in.Material.BodyText, provBytes, in.Material.SourceVersion, tocBytes, l0, l1); err != nil {
 			return nil, err
 		}
 		if _, err := tx.Exec(ctx, `
 			UPDATE materials SET viking_uri = $1, exposure = 'active', current_version_id = $2, revision = $3, updated_at = NOW()
 			WHERE id = $4
 		`, uri, curVerID, matRev, matID); err != nil {
+			return nil, err
+		}
+	} else {
+		if _, err := tx.Exec(ctx, `
+			UPDATE materials SET exposure = 'active', viking_uri = $1, updated_at = NOW()
+			WHERE id = $2
+		`, uri, matID); err != nil {
 			return nil, err
 		}
 	}
@@ -327,7 +335,7 @@ func (s *PGStore) CommitSourceVersion(ctx context.Context, in AtomicIngestInput)
 	if _, err := tx.Exec(ctx, `
 		UPDATE publication_intents
 		SET status = 'superseded', updated_at = NOW()
-		WHERE viking_uri = $1 AND status IN ('pending', 'degraded')
+		WHERE viking_uri = $1 AND status IN ('pending', 'degraded', 'pending_delete')
 	`, uri); err != nil {
 		return nil, err
 	}
@@ -407,6 +415,8 @@ func (s *PGStore) CommitSourceVersion(ctx context.Context, in AtomicIngestInput)
 		BlobSHA256:       sha,
 		Title:            in.Material.Title,
 		BodyText:         in.Material.BodyText,
+		AbstractL0:       l0,
+		OverviewL1:       l1,
 		Provenance:       in.Material.Provenance,
 		SourceVersion:    in.Material.SourceVersion,
 		TOC:              in.Material.TOC,

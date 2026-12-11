@@ -100,6 +100,12 @@ func Sync(
 		if r == "" {
 			continue
 		}
+		if !matchesAllowlist(r, allowlist) {
+			continue
+		}
+		if ignorer != nil && ignorer.Match(r, false) {
+			continue
+		}
 		presentPaths[r] = true
 		if slug := detectBaselineSpecSlug(r); slug != "" {
 			baselineSlugs[slug] = true
