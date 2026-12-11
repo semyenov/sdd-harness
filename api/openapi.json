@@ -1607,6 +1607,9 @@
             "nullable": true,
             "type": "array"
           },
+          "project_key": {
+            "type": "string"
+          },
           "repo_id": {
             "type": "string"
           },
@@ -3778,6 +3781,10 @@
             "maxLength": 32,
             "type": "string"
           },
+          "project_id": {
+            "maxLength": 64,
+            "type": "string"
+          },
           "remote_urls": {
             "items": {
               "type": "string"
@@ -3788,6 +3795,10 @@
           "repo_id": {
             "maxLength": 180,
             "minLength": 1,
+            "type": "string"
+          },
+          "repo_slug": {
+            "maxLength": 64,
             "type": "string"
           },
           "specs": {
@@ -4019,6 +4030,9 @@
             "type": "array"
           },
           "repo_id": {
+            "type": "string"
+          },
+          "repo_slug": {
             "type": "string"
           },
           "stack": {
@@ -4468,6 +4482,12 @@
           "overview_l1": {
             "type": "string"
           },
+          "project_id": {
+            "type": "string"
+          },
+          "repo_id": {
+            "type": "string"
+          },
           "repo_name": {
             "type": "string"
           },
@@ -4698,6 +4718,9 @@
           "pins_count": {
             "format": "int64",
             "type": "integer"
+          },
+          "project_key": {
+            "type": "string"
           },
           "proposals_count": {
             "format": "int64",

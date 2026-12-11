@@ -249,6 +249,17 @@ func (s *PGStore) CommitSourceVersion(ctx context.Context, in AtomicIngestInput)
 	var specPtr *SpecRecord
 	specRepoName := strings.TrimSpace(in.SpecRepoName)
 	if strings.TrimSpace(in.SpecSlug) != "" {
+		registeredProjectID := ""
+		if specRepoName != "" {
+			var p string
+			if rErr := tx.QueryRow(ctx, `SELECT project_id FROM repositories WHERE repo_id = $1`, strings.ToLower(specRepoName)).Scan(&p); rErr == nil {
+				registeredProjectID = p
+			} else if !errors.Is(rErr, pgx.ErrNoRows) {
+				return nil, rErr
+			}
+		}
+		specProjectID := deriveSpecProjectID(specRepoName, registeredProjectID)
+
 		var sp SpecRecord
 		var approvedSHA, approvedBy *string
 		var approvedAt *time.Time
@@ -256,9 +267,12 @@ func (s *PGStore) CommitSourceVersion(ctx context.Context, in AtomicIngestInput)
 			SELECT id, slug, title, current_sha256, status, approved_sha256, approved_by, approved_at, revision, updated_at
 			FROM specs WHERE repo_name = $1 AND slug = $2 FOR UPDATE
 		`, specRepoName, in.SpecSlug).Scan(&sp.ID, &sp.Slug, &sp.Title, &sp.CurrentSHA256, &sp.Status, &approvedSHA, &approvedBy, &approvedAt, &sp.Revision, &sp.UpdatedAt)
+		recordRevision := false
 		if errors.Is(spErr, pgx.ErrNoRows) {
 			sp = SpecRecord{
 				ID:               uuid.NewString(),
+				ProjectID:        specProjectID,
+				RepoID:           specRepoName,
 				RepoName:         specRepoName,
 				Slug:             in.SpecSlug,
 				Title:            in.SpecTitle,
@@ -270,14 +284,17 @@ func (s *PGStore) CommitSourceVersion(ctx context.Context, in AtomicIngestInput)
 				BodyText:         in.Material.BodyText,
 			}
 			if _, err := tx.Exec(ctx, `
-				INSERT INTO specs (id, repo_name, slug, title, source_material_id, current_sha256, status, revision)
-				VALUES ($1, $2, $3, $4, $5, $6, 'draft', 1)
-			`, sp.ID, sp.RepoName, sp.Slug, sp.Title, matID, sha); err != nil {
+				INSERT INTO specs (id, project_id, repo_id, repo_name, slug, title, source_material_id, current_sha256, status, revision)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'draft', 1)
+			`, sp.ID, sp.ProjectID, sp.RepoID, sp.RepoName, sp.Slug, sp.Title, matID, sha); err != nil {
 				return nil, err
 			}
+			recordRevision = true
 		} else if spErr != nil {
 			return nil, spErr
 		} else {
+			sp.ProjectID = specProjectID
+			sp.RepoID = specRepoName
 			sp.RepoName = specRepoName
 			sp.Title = in.SpecTitle
 			sp.SourceMaterialID = matID
@@ -288,11 +305,21 @@ func (s *PGStore) CommitSourceVersion(ctx context.Context, in AtomicIngestInput)
 				if sp.Status == contracts.SpecApproved && (approvedSHA == nil || *approvedSHA != sha) {
 					sp.Status = contracts.SpecDraft
 				}
+				recordRevision = true
 			}
 			if _, err := tx.Exec(ctx, `
-				UPDATE specs SET title = $1, source_material_id = $2, current_sha256 = $3, status = $4, revision = $5, updated_at = NOW()
-				WHERE id = $6
-			`, sp.Title, matID, sp.CurrentSHA256, string(sp.Status), sp.Revision, sp.ID); err != nil {
+				UPDATE specs SET project_id = $1, repo_id = $2, title = $3, source_material_id = $4, current_sha256 = $5, status = $6, revision = $7, updated_at = NOW()
+				WHERE id = $8
+			`, sp.ProjectID, sp.RepoID, sp.Title, matID, sp.CurrentSHA256, string(sp.Status), sp.Revision, sp.ID); err != nil {
+				return nil, err
+			}
+		}
+		if recordRevision {
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO spec_revisions (id, spec_id, revision, status, content_sha256, material_version_id, body_markdown, created_at)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())
+				ON CONFLICT (spec_id, revision) DO NOTHING
+			`, uuid.NewString(), sp.ID, sp.Revision, string(sp.Status), sp.CurrentSHA256, nullableText(curVerID), in.Material.BodyText); err != nil {
 				return nil, err
 			}
 		}

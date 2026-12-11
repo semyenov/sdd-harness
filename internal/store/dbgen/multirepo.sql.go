@@ -12,6 +12,22 @@ import (
 	"github.com/google/uuid"
 )
 
+const backfillTaskProjectKeyIfEmpty = `-- name: BackfillTaskProjectKeyIfEmpty :exec
+UPDATE tasks
+SET project_key = $2
+WHERE id = $1 AND project_key = ''
+`
+
+type BackfillTaskProjectKeyIfEmptyParams struct {
+	ID         uuid.UUID `json:"id"`
+	ProjectKey string    `json:"project_key"`
+}
+
+func (q *Queries) BackfillTaskProjectKeyIfEmpty(ctx context.Context, arg BackfillTaskProjectKeyIfEmptyParams) error {
+	_, err := q.db.Exec(ctx, backfillTaskProjectKeyIfEmpty, arg.ID, arg.ProjectKey)
+	return err
+}
+
 const deleteRepoDependenciesByConsumer = `-- name: DeleteRepoDependenciesByConsumer :exec
 DELETE FROM repo_dependencies
 WHERE consumer_repo_id = $1
@@ -33,7 +49,7 @@ func (q *Queries) DeleteTaskRepositories(ctx context.Context, taskID uuid.UUID) 
 }
 
 const getRepository = `-- name: GetRepository :one
-SELECT repo_id, display_name, default_branch, kind, stack, remote_urls, architecture_json, architecture_sha256, updated_at
+SELECT repo_id, project_id, repo_slug, display_name, default_branch, kind, stack, remote_urls, architecture_json, architecture_sha256, updated_at
 FROM repositories
 WHERE repo_id = $1
 `
@@ -43,6 +59,38 @@ func (q *Queries) GetRepository(ctx context.Context, repoID string) (Repository,
 	var i Repository
 	err := row.Scan(
 		&i.RepoID,
+		&i.ProjectID,
+		&i.RepoSlug,
+		&i.DisplayName,
+		&i.DefaultBranch,
+		&i.Kind,
+		&i.Stack,
+		&i.RemoteUrls,
+		&i.ArchitectureJson,
+		&i.ArchitectureSha256,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getRepositoryByProjectSlug = `-- name: GetRepositoryByProjectSlug :one
+SELECT repo_id, project_id, repo_slug, display_name, default_branch, kind, stack, remote_urls, architecture_json, architecture_sha256, updated_at
+FROM repositories
+WHERE project_id = $1 AND repo_slug = $2
+`
+
+type GetRepositoryByProjectSlugParams struct {
+	ProjectID string `json:"project_id"`
+	RepoSlug  string `json:"repo_slug"`
+}
+
+func (q *Queries) GetRepositoryByProjectSlug(ctx context.Context, arg GetRepositoryByProjectSlugParams) (Repository, error) {
+	row := q.db.QueryRow(ctx, getRepositoryByProjectSlug, arg.ProjectID, arg.RepoSlug)
+	var i Repository
+	err := row.Scan(
+		&i.RepoID,
+		&i.ProjectID,
+		&i.RepoSlug,
 		&i.DisplayName,
 		&i.DefaultBranch,
 		&i.Kind,
@@ -198,7 +246,7 @@ func (q *Queries) ListRepoDependents(ctx context.Context, providerRepoID string)
 }
 
 const listRepositories = `-- name: ListRepositories :many
-SELECT repo_id, display_name, default_branch, kind, stack, remote_urls, architecture_json, architecture_sha256, updated_at
+SELECT repo_id, project_id, repo_slug, display_name, default_branch, kind, stack, remote_urls, architecture_json, architecture_sha256, updated_at
 FROM repositories
 ORDER BY repo_id ASC
 `
@@ -214,6 +262,47 @@ func (q *Queries) ListRepositories(ctx context.Context) ([]Repository, error) {
 		var i Repository
 		if err := rows.Scan(
 			&i.RepoID,
+			&i.ProjectID,
+			&i.RepoSlug,
+			&i.DisplayName,
+			&i.DefaultBranch,
+			&i.Kind,
+			&i.Stack,
+			&i.RemoteUrls,
+			&i.ArchitectureJson,
+			&i.ArchitectureSha256,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRepositoriesByProject = `-- name: ListRepositoriesByProject :many
+SELECT repo_id, project_id, repo_slug, display_name, default_branch, kind, stack, remote_urls, architecture_json, architecture_sha256, updated_at
+FROM repositories
+WHERE project_id = $1
+ORDER BY repo_slug ASC, repo_id ASC
+`
+
+func (q *Queries) ListRepositoriesByProject(ctx context.Context, projectID string) ([]Repository, error) {
+	rows, err := q.db.Query(ctx, listRepositoriesByProject, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Repository{}
+	for rows.Next() {
+		var i Repository
+		if err := rows.Scan(
+			&i.RepoID,
+			&i.ProjectID,
+			&i.RepoSlug,
 			&i.DisplayName,
 			&i.DefaultBranch,
 			&i.Kind,
@@ -318,7 +407,7 @@ func (q *Queries) RepositoryExists(ctx context.Context, repoID string) (bool, er
 }
 
 const resolveRepositoryByRemote = `-- name: ResolveRepositoryByRemote :one
-SELECT repo_id, display_name, default_branch, kind, stack, remote_urls, architecture_json, architecture_sha256, updated_at
+SELECT repo_id, project_id, repo_slug, display_name, default_branch, kind, stack, remote_urls, architecture_json, architecture_sha256, updated_at
 FROM repositories
 WHERE remote_urls @> $1::jsonb
 ORDER BY repo_id ASC
@@ -330,6 +419,8 @@ func (q *Queries) ResolveRepositoryByRemote(ctx context.Context, dollar_1 json.R
 	var i Repository
 	err := row.Scan(
 		&i.RepoID,
+		&i.ProjectID,
+		&i.RepoSlug,
 		&i.DisplayName,
 		&i.DefaultBranch,
 		&i.Kind,
@@ -355,11 +446,13 @@ func (q *Queries) TaskExists(ctx context.Context, id uuid.UUID) (bool, error) {
 
 const upsertRepository = `-- name: UpsertRepository :one
 INSERT INTO repositories (
-    repo_id, display_name, default_branch, kind, stack,
+    repo_id, project_id, repo_slug, display_name, default_branch, kind, stack,
     remote_urls, architecture_json, architecture_sha256, updated_at
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW())
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW())
 ON CONFLICT (repo_id) DO UPDATE
-SET display_name = EXCLUDED.display_name,
+SET project_id = EXCLUDED.project_id,
+    repo_slug = EXCLUDED.repo_slug,
+    display_name = EXCLUDED.display_name,
     default_branch = EXCLUDED.default_branch,
     kind = EXCLUDED.kind,
     stack = EXCLUDED.stack,
@@ -367,11 +460,13 @@ SET display_name = EXCLUDED.display_name,
     architecture_json = EXCLUDED.architecture_json,
     architecture_sha256 = EXCLUDED.architecture_sha256,
     updated_at = NOW()
-RETURNING repo_id, display_name, default_branch, kind, stack, remote_urls, architecture_json, architecture_sha256, updated_at
+RETURNING repo_id, project_id, repo_slug, display_name, default_branch, kind, stack, remote_urls, architecture_json, architecture_sha256, updated_at
 `
 
 type UpsertRepositoryParams struct {
 	RepoID             string          `json:"repo_id"`
+	ProjectID          string          `json:"project_id"`
+	RepoSlug           string          `json:"repo_slug"`
 	DisplayName        string          `json:"display_name"`
 	DefaultBranch      string          `json:"default_branch"`
 	Kind               string          `json:"kind"`
@@ -384,6 +479,8 @@ type UpsertRepositoryParams struct {
 func (q *Queries) UpsertRepository(ctx context.Context, arg UpsertRepositoryParams) (Repository, error) {
 	row := q.db.QueryRow(ctx, upsertRepository,
 		arg.RepoID,
+		arg.ProjectID,
+		arg.RepoSlug,
 		arg.DisplayName,
 		arg.DefaultBranch,
 		arg.Kind,
@@ -395,6 +492,8 @@ func (q *Queries) UpsertRepository(ctx context.Context, arg UpsertRepositoryPara
 	var i Repository
 	err := row.Scan(
 		&i.RepoID,
+		&i.ProjectID,
+		&i.RepoSlug,
 		&i.DisplayName,
 		&i.DefaultBranch,
 		&i.Kind,
