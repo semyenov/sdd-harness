@@ -82,3 +82,106 @@ func TestSyncWorktreeLeaseState(t *testing.T) {
 		t.Fatalf("expected non-empty session_id")
 	}
 }
+
+func TestSyncWorktreeLeaseStateSessionIDPriority(t *testing.T) {
+	dir := t.TempDir()
+	if err := SaveSessionBinding(dir, harness.SessionBinding{
+		WorktreeRoot:        dir,
+		Branch:              "feat/session-prio",
+		Phase:               contracts.PhaseImplement,
+		SpecSlug:            "session-prio",
+		AgentConversationID: "conv-from-binding",
+	}); err != nil {
+		t.Fatalf("SaveSessionBinding: %v", err)
+	}
+
+	var gotSessionID string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/leases":
+			_, _ = w.Write([]byte(`{"leases":[]}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/leases/heartbeat":
+			var p leaseHeartbeatPayload
+			if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
+				t.Errorf("decode heartbeat: %v", err)
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			gotSessionID = p.SessionID
+			_, _ = w.Write([]byte(`{"lease":{}}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer ts.Close()
+
+	cl := New(ts.URL, "tok")
+	clearEnv := func(t *testing.T) {
+		t.Helper()
+		for _, k := range []string{"SDD_SESSION_ID", "AGY_CONVERSATION_ID", "CODEX_SESSION_ID", "PI_SESSION_ID", "SDD_AGENT_SESSION_ID"} {
+			t.Setenv(k, "")
+		}
+	}
+
+	t.Run("binding_agent_conversation_id", func(t *testing.T) {
+		clearEnv(t)
+		gotSessionID = ""
+		if err := SyncWorktreeLeaseState(context.Background(), cl, dir, LeaseSyncOptions{}); err != nil {
+			t.Fatalf("SyncWorktreeLeaseState: %v", err)
+		}
+		if gotSessionID != "conv-from-binding" {
+			t.Fatalf("expected conv-from-binding, got %q", gotSessionID)
+		}
+	})
+
+	t.Run("pi_session_id", func(t *testing.T) {
+		clearEnv(t)
+		t.Setenv("PI_SESSION_ID", "pi-sess-1")
+		gotSessionID = ""
+		if err := SyncWorktreeLeaseState(context.Background(), cl, dir, LeaseSyncOptions{}); err != nil {
+			t.Fatalf("SyncWorktreeLeaseState: %v", err)
+		}
+		if gotSessionID != "pi-sess-1" {
+			t.Fatalf("expected pi-sess-1, got %q", gotSessionID)
+		}
+	})
+
+	t.Run("codex_overrides_pi", func(t *testing.T) {
+		clearEnv(t)
+		t.Setenv("PI_SESSION_ID", "pi-sess-1")
+		t.Setenv("CODEX_SESSION_ID", "codex-sess-2")
+		gotSessionID = ""
+		if err := SyncWorktreeLeaseState(context.Background(), cl, dir, LeaseSyncOptions{}); err != nil {
+			t.Fatalf("SyncWorktreeLeaseState: %v", err)
+		}
+		if gotSessionID != "codex-sess-2" {
+			t.Fatalf("expected codex-sess-2, got %q", gotSessionID)
+		}
+	})
+
+	t.Run("agy_overrides_codex", func(t *testing.T) {
+		clearEnv(t)
+		t.Setenv("CODEX_SESSION_ID", "codex-sess-2")
+		t.Setenv("AGY_CONVERSATION_ID", "agy-42")
+		gotSessionID = ""
+		if err := SyncWorktreeLeaseState(context.Background(), cl, dir, LeaseSyncOptions{}); err != nil {
+			t.Fatalf("SyncWorktreeLeaseState: %v", err)
+		}
+		if gotSessionID != "agy-42" {
+			t.Fatalf("expected agy-42, got %q", gotSessionID)
+		}
+	})
+
+	t.Run("sdd_session_id_highest_priority", func(t *testing.T) {
+		clearEnv(t)
+		t.Setenv("AGY_CONVERSATION_ID", "agy-42")
+		t.Setenv("SDD_SESSION_ID", "sdd-99")
+		gotSessionID = ""
+		if err := SyncWorktreeLeaseState(context.Background(), cl, dir, LeaseSyncOptions{}); err != nil {
+			t.Fatalf("SyncWorktreeLeaseState: %v", err)
+		}
+		if gotSessionID != "sdd-99" {
+			t.Fatalf("expected sdd-99, got %q", gotSessionID)
+		}
+	})
+}

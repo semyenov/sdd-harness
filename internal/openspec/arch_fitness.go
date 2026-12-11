@@ -253,7 +253,7 @@ func checkGoC3Boundaries(ctx context.Context, repoRoot string, m *ArchitectureMa
 			allowed[strings.TrimSpace(a)] = true
 		}
 		for _, imp := range pkg.Imports {
-			if !strings.HasPrefix(imp, modPath+"/") {
+			if imp != modPath && !strings.HasPrefix(imp, modPath+"/") {
 				continue
 			}
 			dstComp, ok := pkgToComp[imp]
@@ -372,6 +372,9 @@ func componentMatchesPkg(comp C3Component, relPkg string) bool {
 		}
 		if before, ok := strings.CutSuffix(p, "/..."); ok {
 			base := before
+			if base == "." {
+				return relPkg != ""
+			}
 			if relPkg == base || strings.HasPrefix(relPkg, base+"/") {
 				return true
 			}

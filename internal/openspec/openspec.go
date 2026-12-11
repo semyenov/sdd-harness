@@ -29,6 +29,8 @@ var (
 	reReqHeading   = regexp.MustCompile(`^###\s+Requirement:\s+(.+?)\s*$`)
 	reScenario     = regexp.MustCompile(`^####\s+Scenario:\s+(.+?)\s*$`)
 	reRFC2119      = regexp.MustCompile(`\b(SHALL|MUST|SHOULD|MAY)\b`)
+	reScenarioWhen = regexp.MustCompile(`(?i)\bWHEN\b`)
+	reScenarioThen = regexp.MustCompile(`(?i)\bTHEN\b`)
 )
 
 // ValidateChange строго валидирует один каталог изменения в <root>/openspec/changes/<changeName>.
@@ -106,11 +108,28 @@ func ValidateChange(repoRoot, changeName string) []Issue {
 }
 
 // proposalAllowsNewCapability возвращает true, если proposal.md явно содержит директиву `new_capability: true`
-// в YAML frontmatter или отдельной строкой в теле документа.
+// в YAML frontmatter или отдельной строкой в теле документа вне fenced code blocks.
 func proposalAllowsNewCapability(markdown string) bool {
 	normalized := strings.TrimPrefix(strings.ReplaceAll(markdown, "\r\n", "\n"), "\uFEFF")
+	inFence := false
+	var fenceCh byte
+	var fenceLen int
 	for line := range strings.SplitSeq(normalized, "\n") {
 		trimmed := strings.TrimSpace(line)
+		if inFence {
+			if isFenceClose(trimmed, fenceCh, fenceLen) {
+				inFence = false
+				fenceCh = 0
+				fenceLen = 0
+			}
+			continue
+		}
+		if ch, n, ok := parseFenceOpen(trimmed); ok {
+			inFence = true
+			fenceCh = ch
+			fenceLen = n
+			continue
+		}
 		if !strings.HasPrefix(trimmed, "new_capability:") {
 			continue
 		}
@@ -175,8 +194,8 @@ func ValidateSpecMarkdown(relPath, content string, isDelta bool) []Issue {
 		if curScenName == "" {
 			return
 		}
-		b := strings.ToUpper(curScenBody.String())
-		if !strings.Contains(b, "WHEN") || !strings.Contains(b, "THEN") {
+		b := curScenBody.String()
+		if !reScenarioWhen.MatchString(b) || !reScenarioThen.MatchString(b) {
 			issues = append(issues, Issue{
 				Path:    relPath,
 				Message: fmt.Sprintf("scenario %q must include WHEN and THEN clauses", curScenName),

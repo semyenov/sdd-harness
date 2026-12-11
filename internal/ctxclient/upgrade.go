@@ -73,6 +73,9 @@ func UpgradeBinary(ctx context.Context, opts UpgradeOptions) (*UpgradeResult, er
 	}
 
 	assetName := fmt.Sprintf("ctx-%s-%s", goos, goarch)
+	if strings.EqualFold(goos, "windows") {
+		assetName += ".exe"
+	}
 	downloadsBase := strings.TrimRight(strings.TrimSpace(opts.ReleaseURL), "/")
 	targetVersion := ""
 

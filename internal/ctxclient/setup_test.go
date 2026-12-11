@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -12,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	sddharness "github.com/sdd-harness/sdd-harness"
 )
 
 func TestSetupWorkstationDarwinAndLinux(t *testing.T) {
@@ -287,5 +290,94 @@ func TestInitLocalExcludeAndCleanStaleGitLocks(t *testing.T) {
 	}
 	if _, err := os.Stat(freshLock); err != nil {
 		t.Fatalf("fresh lock must not be removed: %v", err)
+	}
+}
+
+func TestInstallEmbeddedSkillsRecursiveReferencesAndSymlink(t *testing.T) {
+	sub, err := sddharness.EmbeddedSkillFS()
+	if err != nil {
+		t.Fatalf("EmbeddedSkillFS: %v", err)
+	}
+	refBytes, err := fs.ReadFile(sub, "references/cli-and-ops.md")
+	if err != nil {
+		t.Fatalf("expected references/cli-and-ops.md in EmbeddedSkillFS: %v", err)
+	}
+	if len(strings.TrimSpace(string(refBytes))) == 0 {
+		t.Fatalf("expected non-empty references/cli-and-ops.md in EmbeddedSkillFS")
+	}
+
+	// Verify EmbeddedSkillSHA256 includes subdirectory files (differs from top-level-only hash).
+	sha, err := sddharness.EmbeddedSkillSHA256()
+	if err != nil {
+		t.Fatalf("EmbeddedSkillSHA256: %v", err)
+	}
+	topEntries, err := fs.ReadDir(sub, ".")
+	if err != nil {
+		t.Fatalf("ReadDir: %v", err)
+	}
+	hTop := sha256.New()
+	for _, e := range topEntries {
+		if e.IsDir() {
+			continue
+		}
+		raw, err := fs.ReadFile(sub, e.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		hTop.Write([]byte(e.Name()))
+		hTop.Write([]byte{0})
+		hTop.Write(raw)
+		hTop.Write([]byte{0})
+	}
+	topOnlySHA := hex.EncodeToString(hTop.Sum(nil))
+	if sha == topOnlySHA {
+		t.Fatalf("EmbeddedSkillSHA256 must hash nested references/ files recursively, got top-level-only hash %s", sha)
+	}
+
+	home := t.TempDir()
+	// Create a dev symlink for codex skills/ctx that must be preserved when force=false.
+	devTarget := t.TempDir()
+	codexSkillDst := filepath.Join(home, ".codex", "skills", "ctx")
+	if err := os.MkdirAll(filepath.Dir(codexSkillDst), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(devTarget, codexSkillDst); err != nil {
+		t.Fatalf("symlink: %v", err)
+	}
+
+	gotSHA, _, _, err := InstallEmbeddedSkills(home, false)
+	if err != nil {
+		t.Fatalf("InstallEmbeddedSkills: %v", err)
+	}
+	if gotSHA != sha {
+		t.Fatalf("expected sha %s, got %s", sha, gotSHA)
+	}
+
+	// Dev symlink must remain untouched.
+	info, err := os.Lstat(codexSkillDst)
+	if err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("expected codex dev symlink to be preserved, info=%v err=%v", info, err)
+	}
+
+	// agy and pi-go dirs must have references/cli-and-ops.md and .sdd-skill-sha256.
+	for _, dir := range []string{
+		filepath.Join(home, ".gemini", "config", "skills", "ctx"),
+		filepath.Join(home, ".pi-go", "skills", "ctx"),
+	} {
+		dstRef := filepath.Join(dir, "references", "cli-and-ops.md")
+		gotRef, err := os.ReadFile(dstRef)
+		if err != nil {
+			t.Fatalf("expected %s to be installed recursively: %v", dstRef, err)
+		}
+		if string(gotRef) != string(refBytes) {
+			t.Fatalf("content mismatch in %s", dstRef)
+		}
+		shaRaw, err := os.ReadFile(filepath.Join(dir, ".sdd-skill-sha256"))
+		if err != nil {
+			t.Fatalf("read .sdd-skill-sha256 in %s: %v", dir, err)
+		}
+		if strings.TrimSpace(string(shaRaw)) != sha {
+			t.Fatalf("expected .sdd-skill-sha256=%s, got %q", sha, string(shaRaw))
+		}
 	}
 }

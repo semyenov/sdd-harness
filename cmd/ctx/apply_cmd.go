@@ -36,15 +36,18 @@ var (
 		"internal/openspec/",
 		"internal/hookwire/",
 		"internal/adapters/",
+		"internal/security/",
+		".agents/skills/ctx/",
 	}
 	applyLocalExact = map[string]bool{
 		"go.mod":                           true,
 		"go.sum":                           true,
 		"Makefile":                         true,
+		"embed_skills.go":                  true,
 		"scripts/launch-harnessd-local.sh": true,
 	}
 	applyCPPrefixes = []string{
-		"cmd/control-plane/",
+		"cmd/ctx-serve/",
 		"internal/api/",
 		"internal/store/",
 		"internal/jobs/",
@@ -52,6 +55,11 @@ var (
 		"internal/contextpack/",
 		"internal/openviking/",
 		"internal/contracts/",
+		"internal/mcp/",
+		"internal/security/",
+		"internal/service/",
+		"internal/web/",
+		"internal/openspec/",
 		"deploy/docker/",
 	}
 	applyCPExact = map[string]bool{
@@ -194,16 +202,18 @@ func (c *ApplyCmd) Run(cli *CLI) error {
 		}
 	}
 
-	printApplyPlan(cli, plan, false)
+	if !c.JSON {
+		printApplyPlan(cli, plan, false)
+	}
 	var executed []string
 	if plan.NeedInstallLocal {
-		if err := runMakeTarget(ctx, repoDir, "install-local", cli); err != nil {
+		if err := runMakeTarget(ctx, repoDir, "install-local", cli, c.JSON); err != nil {
 			return fmt.Errorf("make install-local: %w", err)
 		}
 		executed = append(executed, "install-local")
 	}
 	if plan.NeedReloadCP {
-		if err := runMakeTarget(ctx, repoDir, "reload-cp", cli); err != nil {
+		if err := runMakeTarget(ctx, repoDir, "reload-cp", cli, c.JSON); err != nil {
 			return fmt.Errorf("make reload-cp: %w", err)
 		}
 		executed = append(executed, "reload-cp")
@@ -327,10 +337,14 @@ func fetchWorkingAgentLeasesForApply(ctx context.Context, client *ctxclient.Clie
 	return working
 }
 
-func runMakeTarget(ctx context.Context, repoDir, target string, cli *CLI) error {
+func runMakeTarget(ctx context.Context, repoDir, target string, cli *CLI, jsonMode bool) error {
 	cmd := exec.CommandContext(ctx, "make", target)
 	cmd.Dir = repoDir
-	cmd.Stdout = cli.stdout()
+	if jsonMode {
+		cmd.Stdout = cli.stderr()
+	} else {
+		cmd.Stdout = cli.stdout()
+	}
 	cmd.Stderr = cli.stderr()
 	return cmd.Run()
 }

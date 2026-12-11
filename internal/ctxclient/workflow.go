@@ -447,15 +447,19 @@ func StartFeature(ctx context.Context, client *Client, opts StartFeatureOptions)
 		return nil, err
 	}
 
-	// Сначала создаем каркас OpenSpec: при ошибке откатываем worktree без создания orphan-задачи на сервере.
-	changeDir, err := ScaffoldOpenSpecChange(prep.TargetDir, slug, slug, rawName, opts.Why)
-	if err != nil {
+	// Сначала создаем каркас OpenSpec: при ошибке откатываем worktree и ветку без создания orphan-задачи на сервере.
+	rollbackStart := func() {
 		_ = RemoveWorktree(ctx, repoAbs, prep.TargetDir, true)
+		_, _, _ = runGit(ctx, repoAbs, "branch", "-D", branch)
+	}
+	changeDir, err := ScaffoldOpenSpecChange(prep.TargetDir, slug, "", rawName, opts.Why)
+	if err != nil {
+		rollbackStart()
 		return nil, fmt.Errorf("создание каркаса openspec %q: %w", slug, err)
 	}
 	if opts.Wave > 0 || len(opts.OwnedPaths) > 0 || len(opts.DependsOn) > 0 {
 		if fmErr := prependProposalWaveFrontmatter(filepath.Join(changeDir, "proposal.md"), opts.Wave, opts.OwnedPaths, opts.DependsOn); fmErr != nil {
-			_ = RemoveWorktree(ctx, repoAbs, prep.TargetDir, true)
+			rollbackStart()
 			return nil, fmt.Errorf("запись wave frontmatter в proposal.md: %w", fmErr)
 		}
 	}

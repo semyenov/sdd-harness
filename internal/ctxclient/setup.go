@@ -64,8 +64,17 @@ func InstallEmbeddedSkills(homeDir string, force bool) (string, []string, string
 		filepath.Join(homeDir, ".codex", "skills", "ctx"),
 		filepath.Join(homeDir, ".pi-go", "skills", "ctx"),
 	}
-	entries, err := fs.ReadDir(sub, ".")
-	if err != nil {
+	var skillFiles []string
+	if err := fs.WalkDir(sub, ".", func(path string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if d.IsDir() {
+			return nil
+		}
+		skillFiles = append(skillFiles, path)
+		return nil
+	}); err != nil {
 		return "", nil, "", err
 	}
 	for _, dst := range targets {
@@ -81,16 +90,17 @@ func InstallEmbeddedSkills(homeDir string, force bool) (string, []string, string
 		if err := os.MkdirAll(dst, 0o755); err != nil {
 			return "", nil, "", fmt.Errorf("создание %s: %w", dst, err)
 		}
-		for _, e := range entries {
-			if e.IsDir() {
-				continue
-			}
-			raw, err := fs.ReadFile(sub, e.Name())
+		for _, relPath := range skillFiles {
+			raw, err := fs.ReadFile(sub, relPath)
 			if err != nil {
 				return "", nil, "", err
 			}
-			if err := os.WriteFile(filepath.Join(dst, e.Name()), raw, 0o644); err != nil {
-				return "", nil, "", fmt.Errorf("запись %s: %w", filepath.Join(dst, e.Name()), err)
+			outPath := filepath.Join(dst, filepath.FromSlash(relPath))
+			if err := os.MkdirAll(filepath.Dir(outPath), 0o755); err != nil {
+				return "", nil, "", fmt.Errorf("создание %s: %w", filepath.Dir(outPath), err)
+			}
+			if err := os.WriteFile(outPath, raw, 0o644); err != nil {
+				return "", nil, "", fmt.Errorf("запись %s: %w", outPath, err)
 			}
 		}
 		_ = os.WriteFile(filepath.Join(dst, ".sdd-skill-sha256"), []byte(skillSHA+"\n"), 0o644)

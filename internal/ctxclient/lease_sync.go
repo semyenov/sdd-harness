@@ -109,7 +109,22 @@ func SyncWorktreeLeaseState(ctx context.Context, cl *Client, worktreeDir string,
 		taskID = readChangeTaskID(root, specSlug)
 	}
 
-	sessionID := contracts.SanitizeAgentSession(os.Getenv("SDD_AGENT_SESSION_ID"))
+	sessionCandidates := []string{
+		os.Getenv("SDD_SESSION_ID"),
+		os.Getenv("AGY_CONVERSATION_ID"),
+		os.Getenv("CODEX_SESSION_ID"),
+		os.Getenv("PI_SESSION_ID"),
+	}
+	if binding != nil {
+		sessionCandidates = append(sessionCandidates, binding.AgentConversationID)
+	}
+	sessionID := ""
+	for _, cand := range sessionCandidates {
+		if sanitized := contracts.SanitizeAgentSession(cand); sanitized != "" {
+			sessionID = sanitized
+			break
+		}
+	}
 	agentKind := contracts.SanitizeAgentKind(os.Getenv("SDD_AGENT_KIND"))
 
 	// Если у целевого worktree уже есть активный lease, переиспользуем его session_id и agent_kind,

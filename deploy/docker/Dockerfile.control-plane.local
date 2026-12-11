@@ -1,4 +1,6 @@
 FROM alpine:latest
+RUN apk add --no-cache git ca-certificates postgresql17-client && \
+    git config --system --add safe.directory '*'
 COPY ctx-serve /usr/local/bin/ctx-serve
 
 EXPOSE 8080

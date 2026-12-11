@@ -32,22 +32,26 @@ type AgentCloseCmd struct {
 
 func (c *AgentCloseCmd) Run(cli *CLI) error {
 	ctx := context.Background()
-	client := cli.clientForDir(c.Repo)
+	repoRoot, err := resolveGitRepoRoot(ctx, c.Repo)
+	if err != nil {
+		return err
+	}
+	client := cli.clientForDir(repoRoot)
 
-	commitSHA, filesChanged, err := collectGitCommitReport(ctx, c.Repo, c.Commit)
+	commitSHA, filesChanged, err := collectGitCommitReport(ctx, repoRoot, c.Commit)
 	if err != nil {
 		return err
 	}
 
 	if changeSlug := strings.TrimSpace(c.Change); changeSlug != "" {
-		changeDir := filepath.Join(c.Repo, "openspec", "changes", changeSlug)
+		changeDir := filepath.Join(repoRoot, "openspec", "changes", changeSlug)
 		if info, err := os.Stat(changeDir); err != nil || !info.IsDir() {
 			return fmt.Errorf("openspec change %q not found at %s", changeSlug, changeDir)
 		}
-		if _, err := openspec.ArchiveChange(c.Repo, changeSlug); err != nil {
+		if _, err := openspec.ArchiveChange(repoRoot, changeSlug); err != nil {
 			return fmt.Errorf("archive openspec change %q: %w", changeSlug, err)
 		}
-		if issues := openspec.ValidateAllActive(c.Repo); len(issues) > 0 {
+		if issues := openspec.ValidateAllActive(repoRoot); len(issues) > 0 {
 			msgs := make([]string, 0, len(issues))
 			for _, is := range issues {
 				msgs = append(msgs, is.String())
@@ -95,6 +99,23 @@ func (c *AgentCloseCmd) Run(cli *CLI) error {
 	return nil
 }
 
+func resolveGitRepoRoot(ctx context.Context, repoDir string) (string, error) {
+	dir := strings.TrimSpace(repoDir)
+	if dir == "" {
+		dir = "."
+	}
+	cmd := exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "--show-toplevel")
+	out, err := cmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("git rev-parse --show-toplevel (%s): %w", dir, err)
+	}
+	root := strings.TrimSpace(string(out))
+	if root == "" {
+		return "", fmt.Errorf("git rev-parse --show-toplevel returned empty path for %s", dir)
+	}
+	return root, nil
+}
+
 func collectGitCommitReport(ctx context.Context, repoDir, commitRef string) (string, []string, error) {
 	ref := strings.TrimSpace(commitRef)
 	if ref == "" {
@@ -107,7 +128,7 @@ func collectGitCommitReport(ctx context.Context, repoDir, commitRef string) (str
 	}
 	sha := strings.TrimSpace(string(revOut))
 
-	diffCmd := exec.CommandContext(ctx, "git", "-C", repoDir, "diff-tree", "--no-commit-id", "--name-only", "-r", sha)
+	diffCmd := exec.CommandContext(ctx, "git", "-C", repoDir, "diff-tree", "--no-commit-id", "--name-only", "-r", "-m", "--first-parent", "--root", sha)
 	diffOut, err := diffCmd.Output()
 	if err != nil {
 		return "", nil, fmt.Errorf("git diff-tree %s: %w", sha, err)

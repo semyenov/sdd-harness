@@ -8,7 +8,7 @@ import (
 	"sort"
 )
 
-//go:embed all:.agents/skills/ctx/*.md
+//go:embed all:.agents/skills/ctx/*.md all:.agents/skills/ctx/references/*.md
 var embeddedSkillFS embed.FS
 
 // EmbeddedSkillFS возвращает файловую систему со встроенными файлами навыка ctx.
@@ -16,21 +16,24 @@ func EmbeddedSkillFS() (fs.FS, error) {
 	return fs.Sub(embeddedSkillFS, ".agents/skills/ctx")
 }
 
-// EmbeddedSkillSHA256 вычисляет детерминированный SHA-256 всех встроенных файлов навыка.
+// EmbeddedSkillSHA256 вычисляет детерминированный SHA-256 всех встроенных файлов навыка рекурсивно.
 func EmbeddedSkillSHA256() (string, error) {
 	sub, err := EmbeddedSkillFS()
 	if err != nil {
 		return "", err
 	}
-	entries, err := fs.ReadDir(sub, ".")
-	if err != nil {
-		return "", err
-	}
-	names := make([]string, 0, len(entries))
-	for _, e := range entries {
-		if !e.IsDir() {
-			names = append(names, e.Name())
+	var names []string
+	if err := fs.WalkDir(sub, ".", func(path string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
 		}
+		if d.IsDir() {
+			return nil
+		}
+		names = append(names, path)
+		return nil
+	}); err != nil {
+		return "", err
 	}
 	sort.Strings(names)
 	h := sha256.New()

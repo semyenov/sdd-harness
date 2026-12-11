@@ -15,9 +15,8 @@ type UpgradeCmd struct {
 }
 
 func (c *UpgradeCmd) Run(cli *CLI) error {
-	cfg, _ := cli.resolvedConfig("", "")
 	res, err := ctxclient.UpgradeBinary(context.Background(), ctxclient.UpgradeOptions{
-		BaseURL:        cfg.ControlPlaneURL,
+		BaseURL:        cli.effectiveURL(),
 		ReleaseURL:     c.ReleaseURL,
 		CurrentVersion: Version,
 		Force:          c.Force,

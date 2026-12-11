@@ -478,3 +478,80 @@ The system SHALL perform real behavior.
 		t.Fatalf("untouched scaffold placeholder must not be archived into openspec/specs/my-fix/spec.md")
 	}
 }
+
+func TestValidateSpecMarkdownWordBoundaryWhenThen(t *testing.T) {
+	badSpec := `# Capability: demo
+
+## ADDED Requirements
+
+### Requirement: Word boundary check
+The system SHALL reject accidental substring matches.
+
+#### Scenario: False positive check
+- **GIVEN** a user tries to AUTHENTICATE WHENEVER requested
+- The system processes it without actual clauses
+`
+	issues := openspec.ValidateSpecMarkdown("openspec/changes/demo/specs/demo/spec.md", badSpec, true)
+	found := false
+	for _, is := range issues {
+		if strings.Contains(is.Message, "must include WHEN and THEN clauses") {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("expected WHEN/THEN clause error for WHENEVER/AUTHENTICATE substrings, got %+v", issues)
+	}
+
+	goodSpec := `# Capability: demo
+
+## ADDED Requirements
+
+### Requirement: Word boundary check
+The system SHALL accept real WHEN and THEN words.
+
+#### Scenario: Real clauses
+- **GIVEN** a valid user
+- **when** the user logs in
+- **then** access is granted
+`
+	if issues := openspec.ValidateSpecMarkdown("openspec/changes/demo/specs/demo/spec.md", goodSpec, true); len(issues) != 0 {
+		t.Fatalf("expected valid spec with real WHEN/THEN clauses, got %+v", issues)
+	}
+}
+
+func TestProposalAllowsNewCapabilitySkipsCodeFences(t *testing.T) {
+	root := t.TempDir()
+	changeDir := filepath.Join(root, "openspec", "changes", "fenced-optin")
+	deltaDir := filepath.Join(changeDir, "specs", "custom-cap")
+	if err := os.MkdirAll(deltaDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cfg := "schema: spec-driven\ncanonical_capabilities:\n  - openspec-governance\n"
+	if err := os.WriteFile(filepath.Join(root, "openspec", "config.yaml"), []byte(cfg), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	proposalWithFencedExample := "# Proposal\n\nExample only:\n\n```yaml\nnew_capability: true\n```\n\n~~~yaml\nnew_capability: true\n~~~\n"
+	if err := os.WriteFile(filepath.Join(changeDir, "proposal.md"), []byte(proposalWithFencedExample), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(changeDir, "tasks.md"), []byte("- [ ] task\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	delta := "# Capability: custom-cap\n\n## ADDED Requirements\n\n### Requirement: Demo\nThe system SHALL do demo.\n\n#### Scenario: Works\n- **GIVEN** input\n- **WHEN** run\n- **THEN** ok\n"
+	if err := os.WriteFile(filepath.Join(deltaDir, "spec.md"), []byte(delta), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	issues := openspec.ValidateChange(root, "fenced-optin")
+	found := false
+	for _, is := range issues {
+		if strings.Contains(is.Message, "not in canonical_capabilities") {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("expected canonical_capabilities rejection when new_capability: true is only inside code fences, got %+v", issues)
+	}
+}

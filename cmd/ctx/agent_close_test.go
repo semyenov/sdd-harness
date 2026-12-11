@@ -2,12 +2,14 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -255,5 +257,138 @@ func TestAgentCloseCmd_WithChangePromotesAndArchivesOpenSpec(t *testing.T) {
 	}
 	if issues := openspec.ValidateAllActive(repoDir); len(issues) > 0 {
 		t.Fatalf("expected ValidateAllActive to pass, got %v", issues)
+	}
+}
+
+func TestAgentCloseCmd_SubdirChangeAndRootMergeCommitReport(t *testing.T) {
+	t.Setenv("CTX_HOME", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+
+	repoDir := t.TempDir()
+	runGit := func(args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", repoDir}, args...)...)
+		cmd.Env = append(os.Environ(),
+			"GIT_AUTHOR_NAME=Test",
+			"GIT_AUTHOR_EMAIL=test@example.com",
+			"GIT_COMMITTER_NAME=Test",
+			"GIT_COMMITTER_EMAIL=test@example.com",
+		)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, string(out))
+		}
+		return strings.TrimSpace(string(out))
+	}
+	runGit("init", "-b", "main")
+	if err := os.WriteFile(filepath.Join(repoDir, "init.txt"), []byte("root\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit("add", "init.txt")
+	runGit("commit", "-m", "root commit")
+	rootSHA := runGit("rev-parse", "HEAD")
+
+	// 1. collectGitCommitReport must list files for root commit.
+	gotRootSHA, rootFiles, err := collectGitCommitReport(context.Background(), repoDir, rootSHA)
+	if err != nil {
+		t.Fatalf("collectGitCommitReport(root): %v", err)
+	}
+	if gotRootSHA != rootSHA || !slices.Equal(rootFiles, []string{"init.txt"}) {
+		t.Fatalf("expected root commit files [init.txt], got sha=%s files=%v", gotRootSHA, rootFiles)
+	}
+
+	// 2. collectGitCommitReport must list files for a --no-ff merge commit.
+	runGit("checkout", "-b", "feat/merge-test")
+	if err := os.WriteFile(filepath.Join(repoDir, "feature.go"), []byte("package feat\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit("add", "feature.go")
+	runGit("commit", "-m", "add feature.go")
+	runGit("checkout", "main")
+	runGit("merge", "--no-ff", "feat/merge-test", "-m", "merge feat/merge-test")
+	mergeSHA := runGit("rev-parse", "HEAD")
+
+	gotMergeSHA, mergeFiles, err := collectGitCommitReport(context.Background(), repoDir, mergeSHA)
+	if err != nil {
+		t.Fatalf("collectGitCommitReport(merge): %v", err)
+	}
+	if gotMergeSHA != mergeSHA || !slices.Equal(mergeFiles, []string{"feature.go"}) {
+		t.Fatalf("expected merge commit files [feature.go], got sha=%s files=%v", gotMergeSHA, mergeFiles)
+	}
+
+	// 3. AgentCloseCmd --change run from a subdirectory must resolve repo root via rev-parse --show-toplevel.
+	subDir := filepath.Join(repoDir, "sub", "nested")
+	if err := os.MkdirAll(subDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const slug = "subdir-change"
+	changeDir := filepath.Join(repoDir, "openspec", "changes", slug)
+	deltaDir := filepath.Join(changeDir, "specs", "ctx-cli-and-home")
+	if err := os.MkdirAll(deltaDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repoDir, "openspec", "config.yaml"), []byte("schema: spec-driven\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(changeDir, "proposal.md"), []byte("# Proposal\n\nSubdir close.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(changeDir, "tasks.md"), []byte("# Tasks\n\n- [x] Done\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	delta := "# Capability: ctx-cli-and-home\n\n## ADDED Requirements\n\n### Requirement: Subdir close\nThe system SHALL archive from subdirs.\n\n#### Scenario: Subdir works\n- **GIVEN** a subdir\n- **WHEN** closed\n- **THEN** archived\n"
+	if err := os.WriteFile(filepath.Join(deltaDir, "spec.md"), []byte(delta), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	const taskID = "33333333-3333-3333-3333-333333333333"
+	var gotFiles []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/tasks/"+taskID:
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"task": contracts.Task{
+					ID:        taskID,
+					TicketKey: "SDD-101",
+					Status:    contracts.TaskStatusInProgress,
+					Revision:  1,
+				},
+			})
+		case r.Method == http.MethodPatch && r.URL.Path == "/api/v1/tasks/"+taskID:
+			var body struct {
+				ExecutionReport contracts.ExecutionReport `json:"execution_report"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			gotFiles = body.ExecutionReport.FilesChanged
+			_ = json.NewEncoder(w).Encode(contracts.Task{
+				ID:        taskID,
+				TicketKey: "SDD-101",
+				Status:    contracts.TaskStatusDone,
+				Revision:  2,
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	var stdout bytes.Buffer
+	cli := &CLI{URL: srv.URL, Token: "test-token", out: &stdout}
+	cmd := &AgentCloseCmd{
+		Task:    taskID,
+		Commit:  "HEAD",
+		Summary: "Closed from subdir",
+		Repo:    subDir,
+		Change:  slug,
+	}
+	if err := cmd.Run(cli); err != nil {
+		t.Fatalf("AgentCloseCmd.Run from subdir failed: %v", err)
+	}
+	if _, err := os.Stat(changeDir); !os.IsNotExist(err) {
+		t.Fatalf("expected active change dir %s to be archived from subdir", changeDir)
+	}
+	if !slices.Equal(gotFiles, []string{"feature.go"}) {
+		t.Fatalf("expected merge commit files [feature.go] in PATCH report, got %v", gotFiles)
 	}
 }

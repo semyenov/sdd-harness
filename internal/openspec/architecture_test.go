@@ -297,3 +297,57 @@ func hasViolationRule(vs []ArchitectureViolation, rule string) bool {
 	}
 	return false
 }
+
+func TestCheckArchitectureRootModuleForbiddenImport(t *testing.T) {
+	dir := t.TempDir()
+	writeTestFile(t, dir, "go.mod", "module example.com/demo\n\ngo 1.24\n")
+	writeTestFile(t, dir, "root.go", "package demo\nfunc Root() {}\n")
+	writeTestFile(t, dir, "internal/worker/worker.go", "package worker\nimport \"example.com/demo\"\nfunc Run() { demo.Root() }\n")
+	writeTestFile(t, dir, ArchitectureManifestRelPath, `schema_version: v1
+repo_id: example/demo
+default_branch: main
+kind: service
+stack: go
+c1:
+  system: Demo
+components:
+  - id: root
+    packages: ["."]
+    allowed_imports: []
+  - id: worker
+    packages: [internal/worker]
+    allowed_imports: []
+`)
+	rep, err := CheckArchitecture(context.Background(), dir)
+	if err != nil {
+		t.Fatalf("CheckArchitecture: %v", err)
+	}
+	if !rep.ManifestValid || rep.C3Status != C3StatusFailed {
+		t.Fatalf("expected failed C3 for forbidden root module import, got %+v", rep)
+	}
+	found := false
+	for _, v := range rep.Violations {
+		if v.Rule == "forbidden_import" && v.Component == "worker" && v.ForbiddenImport == "." {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("expected forbidden_import violation for root module package '.', got %+v", rep.Violations)
+	}
+}
+
+func TestComponentMatchesPkgDotWildcard(t *testing.T) {
+	comp := C3Component{
+		ID:       "all",
+		Packages: []string{"./..."},
+	}
+	for _, pkg := range []string{".", "cmd/ctx", "internal/openspec"} {
+		if !componentMatchesPkg(comp, pkg) {
+			t.Fatalf("expected ./... to match %q", pkg)
+		}
+	}
+	if componentMatchesPkg(comp, "") {
+		t.Fatalf("expected ./... not to match empty package path")
+	}
+}

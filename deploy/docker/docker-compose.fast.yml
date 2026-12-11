@@ -1,6 +1,6 @@
 # Fast local compose override:
-# - Uses host-cross-compiled Linux binary (.runtime/linux-bin/control-plane) for ~7s rebuilds
-# - Mounts local workspace Git repositories read-only into control-plane
+# - Uses host-cross-compiled Linux binary (.runtime/linux-bin/ctx-serve) for ~7s rebuilds
+# - Optional read-only host repository mounts can be added under ctx-serve.volumes below
 # - Uses native host Ollama (bge-m3 1024-dim embeddings with Metal GPU) via host.docker.internal:11434
 # - Wires OpenViking VLM/Bot to Codex OAuth (read-only ~/.codex/auth.json bootstrap)
 services:
@@ -23,10 +23,10 @@ services:
       dockerfile: ../../deploy/docker/Dockerfile.control-plane.fast
       args:
         ALPINE_IMAGE: ${ALPINE_IMAGE:-alpine:3.21}
-    volumes:
-      - ../../../ri-adapter-bki-formats:/var/lib/sdd/repos/ri-adapter-bki-formats:ro
-      - ../../../rint-docs:/var/lib/sdd/repos/rint-docs:ro
-      - ../../../analytics:/var/lib/sdd/repos/analytics:ro
+    # Optional example for mounting extra local workspace Git repositories read-only:
+    # volumes:
+    #   - ../../../your-repo-a:/var/lib/sdd/repos/your-repo-a:ro
+    #   - ../../../your-repo-b:/var/lib/sdd/repos/your-repo-b:ro
 
 networks:
   ov-egress:

@@ -1,8 +1,10 @@
 ARG ALPINE_IMAGE=alpine:3.21
 FROM ${ALPINE_IMAGE}
-RUN apk add --no-cache git ca-certificates wget && \
+RUN apk add --no-cache git ca-certificates wget postgresql17-client && \
     git config --system --add safe.directory '*' && \
-    adduser -D -u 10001 sdd
+    adduser -D -u 10001 sdd && \
+    mkdir -p /var/lib/sdd/backups && \
+    chown sdd:sdd /var/lib/sdd/backups
 COPY ctx-serve /usr/local/bin/ctx-serve
 
 USER sdd

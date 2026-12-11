@@ -3,6 +3,7 @@ package ctxclient_test
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -307,5 +308,94 @@ func TestScaffoldIncludesBoundariesAndAmendmentLogs(t *testing.T) {
 	}
 	if !ctxclient.IsScaffoldPlaceholder(&ctxclient.OpenSpecChangeInfo{Name: "amend-demo", Dir: changeDir}) {
 		t.Fatal("expected IsScaffoldPlaceholder=true for untouched scaffold")
+	}
+}
+
+func TestStartFeatureCanonicalCapabilitiesAndBranchRollback(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	repoDir := initTempGitRepo(t)
+
+	if err := os.MkdirAll(filepath.Join(repoDir, "openspec"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cfgYAML := "schema: spec-driven\ncanonical_capabilities:\n  - ctx-cli-and-home\n  - openspec-governance\n"
+	if err := os.WriteFile(filepath.Join(repoDir, "openspec", "config.yaml"), []byte(cfgYAML), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// Commit openspec/config.yaml so new worktree sees canonical_capabilities.
+	for _, args := range [][]string{
+		{"add", "openspec/config.yaml"},
+		{"commit", "-m", "add canonical capabilities config"},
+	} {
+		cmd := exec.Command("git", append([]string{"-C", repoDir}, args...)...)
+		cmd.Env = append(os.Environ(),
+			"GIT_AUTHOR_NAME=Test",
+			"GIT_AUTHOR_EMAIL=test@example.com",
+			"GIT_COMMITTER_NAME=Test",
+			"GIT_COMMITTER_EMAIL=test@example.com",
+		)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, string(out))
+		}
+	}
+
+	// 1. StartFeature with canonical_capabilities falls back to a canonical capability and passes validation.
+	res, err := ctxclient.StartFeature(ctx, nil, ctxclient.StartFeatureOptions{
+		Repo: repoDir,
+		Name: "my-new-feature",
+		Why:  "Verify canonical capability fallback",
+	})
+	if err != nil {
+		t.Fatalf("StartFeature with canonical_capabilities failed: %v", err)
+	}
+	wantSpec := filepath.Join(res.WorktreeDir, "openspec", "changes", "my-new-feature", "specs", "ctx-cli-and-home", "spec.md")
+	if _, err := os.Stat(wantSpec); err != nil {
+		t.Fatalf("expected canonical capability delta at %s: %v", wantSpec, err)
+	}
+	if issues := openspec.ValidateChange(res.WorktreeDir, "my-new-feature"); len(issues) > 0 {
+		t.Fatalf("expected valid change, got issues: %+v", issues)
+	}
+
+	// 2. Rollback removes both the worktree directory and the newly created feat/<slug> branch.
+	dupDir := filepath.Join(repoDir, "openspec", "changes", "dup-slug")
+	if err := os.MkdirAll(dupDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dupDir, "proposal.md"), []byte("# Existing\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"add", "openspec/changes/dup-slug/proposal.md"},
+		{"commit", "-m", "pre-create dup-slug change"},
+	} {
+		cmd := exec.Command("git", append([]string{"-C", repoDir}, args...)...)
+		cmd.Env = append(os.Environ(),
+			"GIT_AUTHOR_NAME=Test",
+			"GIT_AUTHOR_EMAIL=test@example.com",
+			"GIT_COMMITTER_NAME=Test",
+			"GIT_COMMITTER_EMAIL=test@example.com",
+		)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, string(out))
+		}
+	}
+
+	if _, err := ctxclient.StartFeature(ctx, nil, ctxclient.StartFeatureOptions{
+		Repo: repoDir,
+		Name: "dup-slug",
+	}); err == nil {
+		t.Fatalf("expected StartFeature to fail when openspec/changes/dup-slug already exists")
+	}
+	wtDir := filepath.Join(repoDir, ".worktrees", "feat-dup-slug")
+	if _, err := os.Stat(wtDir); !os.IsNotExist(err) {
+		t.Fatalf("expected rolled-back worktree %s to be removed, stat err=%v", wtDir, err)
+	}
+	branchOut, err := exec.Command("git", "-C", repoDir, "branch", "--list", "feat/dup-slug").CombinedOutput()
+	if err != nil {
+		t.Fatalf("git branch --list: %v\n%s", err, string(branchOut))
+	}
+	if strings.TrimSpace(string(branchOut)) != "" {
+		t.Fatalf("expected rolled-back branch feat/dup-slug to be deleted, still present: %q", string(branchOut))
 	}
 }

@@ -1,9 +1,9 @@
-# Local/offline-friendly stack using cached postgres:18-alpine + prebuilt static Go binary
+# Local/offline-friendly stack using postgres:17-alpine + prebuilt static Go binary
 # on alpine:latest (zero Docker Hub pulls required). Use when developing sdd-harness locally
 # or behind a restricted registry proxy.
 services:
   postgres:
-    image: postgres:18-alpine
+    image: postgres:17-alpine
     container_name: ctx-postgres
     restart: unless-stopped
     environment:
@@ -13,7 +13,7 @@ services:
     ports:
       - "127.0.0.1:5439:5432"
     volumes:
-      - postgres_local_data:/var/lib/postgresql
+      - postgres_local_data:/var/lib/postgresql/data
       - ./init-db.sql:/docker-entrypoint-initdb.d/01-init-db.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-sdd} -d ${POSTGRES_DB:-context_hub}"]
@@ -21,11 +21,7 @@ services:
       timeout: 3s
       retries: 15
     networks:
-      sdd-net:
-        aliases:
-          # Deprecated aliases kept temporarily for rollout compatibility.
-          - sdd-control-plane
-          - control-plane
+      - sdd-net
 
   ctx-serve:
     build:
