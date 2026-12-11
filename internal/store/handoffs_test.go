@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"sync"
 	"testing"
 	"time"
 
@@ -716,6 +717,36 @@ func TestMemoryStoreCreateActionPageAutoSubscribes(t *testing.T) {
 	if err != nil || len(msgs) != 1 {
 		t.Fatalf("expected dev-2 to see restricted message via subscription, got len=%d err=%v", len(msgs), err)
 	}
+
+	// Verify CreateActionPage honors injected clock and ResolveProjectTask subscribes actor on existing unbound task.
+	fixedT := time.Date(2026, 7, 1, 9, 30, 0, 0, time.UTC)
+	mem.SetClock(func() time.Time { return fixedT })
+	apClock, _, err := mem.CreateActionPage(ctx, ActionPage{
+		TaskID:       task.ID,
+		CreatedBy:    "dev-1",
+		Title:        "Clock AP",
+		BodyMarkdown: "Clock body",
+		Mode:         ActionPageModeConfirm,
+		Options:      []ActionPageOption{{ID: "ok", Label: "OK"}},
+	})
+	if err != nil || !apClock.CreatedAt.Equal(fixedT) {
+		t.Fatalf("MemoryStore CreateActionPage CreatedAt = %v, want %v (err=%v)", apClock.CreatedAt, fixedT, err)
+	}
+	unboundTask, err := mem.CreateTask(ctx, CreateTaskInput{
+		TicketKey: "BND-1",
+		Title:     "Unbound task",
+		CreatedBy: "dev-1",
+	})
+	if err != nil {
+		t.Fatalf("CreateTask unbound: %v", err)
+	}
+	if _, err := mem.ResolveProjectTask(ctx, ProjectTaskKey{Project: "alpha", Ticket: "BND-1"}, "Unbound task", "dev-2", unboundTask.ID); err != nil {
+		t.Fatalf("ResolveProjectTask bind existing: %v", err)
+	}
+	boundSubs, err := mem.ListTaskSubscriptions(ctx, unboundTask.ID)
+	if err != nil || !hasSubscriberActor(boundSubs, "dev-2") {
+		t.Fatalf("expected dev-2 subscribed when binding existing task, got (%+v, %v)", boundSubs, err)
+	}
 }
 
 func TestMemoryStoreMessageActionPageResolutionParity(t *testing.T) {
@@ -805,6 +836,60 @@ func TestMemoryStoreMessageActionPageResolutionParity(t *testing.T) {
 	gotAP2, err := mem.GetActionPage(ctx, ap2.ID)
 	if err != nil || gotAP2.ParentMessageID != msg2.ID {
 		t.Fatalf("GetActionPage(ap2).ParentMessageID = %q, want %q (err=%v)", gotAP2.ParentMessageID, msg2.ID, err)
+	}
+
+	// Re-linking ap1 from msg1 to msg2 must clear stale ActionPageID on msg1 across Get, List, and replay.
+	if err := mem.SetTaskMessageActionPage(ctx, msg2.ID, ap1.ID); err != nil {
+		t.Fatalf("re-link ap1 to msg2: %v", err)
+	}
+	gotMsg1After, err := mem.GetTaskMessage(ctx, msg1.ID)
+	if err != nil || gotMsg1After.ActionPageID != "" {
+		t.Fatalf("expected stale ActionPageID cleared on msg1 after re-link, got %q (err=%v)", gotMsg1After.ActionPageID, err)
+	}
+	replayedAfter, isNewAfter, err := mem.PostTaskMessage(ctx, TaskMessage{
+		TaskID:         task.ID,
+		AuthorActorID:  "dev-1",
+		AuthorKind:     TaskMessageAuthorAgent,
+		Kind:           TaskMessageKindDraftAnswer,
+		BodyMarkdown:   "Draft 1",
+		IdempotencyKey: "msg-ap-1",
+	}, nil)
+	if err != nil || isNewAfter || replayedAfter.ActionPageID != "" {
+		t.Fatalf("expected empty ActionPageID on msg1 replay after re-link, got %q (isNew=%v, err=%v)", replayedAfter.ActionPageID, isNewAfter, err)
+	}
+	listedAfter, err := mem.ListTaskMessages(ctx, TaskMessageFilter{TaskID: task.ID})
+	if err != nil || len(listedAfter) != 2 || listedAfter[0].ActionPageID != "" {
+		t.Fatalf("expected msg1 ActionPageID cleared in ListTaskMessages, got %+v (err=%v)", listedAfter, err)
+	}
+
+	// PostTaskMessage with non-empty ActionPageID must set actionPages[id].ParentMessageID.
+	ap3, _, err := mem.CreateActionPage(ctx, ActionPage{
+		Kind:             ActionPageKindSignoff,
+		TaskID:           task.ID,
+		CreatedBy:        "dev-1",
+		RecipientActorID: "dev-2",
+		Title:            "Signoff 3",
+		BodyMarkdown:     "Draft 3",
+		Mode:             ActionPageModeSingle,
+		Options:          []ActionPageOption{{ID: "A", Label: "Approve"}},
+	})
+	if err != nil {
+		t.Fatalf("CreateActionPage ap3: %v", err)
+	}
+	msg3, _, err := mem.PostTaskMessage(ctx, TaskMessage{
+		TaskID:        task.ID,
+		AuthorActorID: "dev-1",
+		AuthorKind:    TaskMessageAuthorAgent,
+		Kind:          TaskMessageKindDraftAnswer,
+		ActionPageID:  ap3.ID,
+		BodyMarkdown:  "Draft 3",
+	}, nil)
+	if err != nil {
+		t.Fatalf("PostTaskMessage msg3: %v", err)
+	}
+	gotAP3, err := mem.GetActionPage(ctx, ap3.ID)
+	if err != nil || gotAP3.ParentMessageID != msg3.ID {
+		t.Fatalf("GetActionPage(ap3).ParentMessageID = %q, want %q (err=%v)", gotAP3.ParentMessageID, msg3.ID, err)
 	}
 }
 
@@ -922,6 +1007,10 @@ func TestMemoryStoreAcceptHandoffSessionConflictAtomic(t *testing.T) {
 	gotLease, err := mem.GetAgentLease(ctx, wk)
 	if err != nil || gotLease.ActorID != "dev-1" || gotLease.SessionID != "sess-dev1" {
 		t.Fatalf("lease mutated after ErrConflict: %+v (err=%v)", gotLease, err)
+	}
+	subsAfterConflict, err := mem.ListTaskSubscriptions(ctx, task.ID)
+	if err != nil || hasSubscriberActor(subsAfterConflict, "dev-2") {
+		t.Fatalf("dev-2 must not be subscribed after rejected ErrConflict accept: %+v (err=%v)", subsAfterConflict, err)
 	}
 
 	// Accepting with dev-2's own session creates/updates agent_sessions for dev-2.
@@ -1042,7 +1131,7 @@ func TestPGStoreCreateTaskAtomicRollback(t *testing.T) {
 }
 
 func TestPGStoreCreateRecoverySnapshotCursorAndMarshalErrors(t *testing.T) {
-	pg := openIsolatedPostgresStore(t)
+	pg, pool := openIsolatedPostgresStoreWithPool(t)
 	ctx := context.Background()
 	seedTestActor(t, ctx, pg, "dev-1", contracts.RoleAdmin)
 
@@ -1050,6 +1139,15 @@ func TestPGStoreCreateRecoverySnapshotCursorAndMarshalErrors(t *testing.T) {
 	cancel()
 	if _, err := pg.CreateRecoverySnapshot(canceledCtx, "dev-1", "all", 50, time.Minute, 5*time.Minute); err == nil {
 		t.Fatalf("expected error on canceled context")
+	}
+	for _, table := range []string{"recovery_snapshots", "recovery_leases", "recovery_snapshot_items"} {
+		var count int
+		if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM "+table).Scan(&count); err != nil {
+			t.Fatalf("count %s: %v", table, err)
+		}
+		if count != 0 {
+			t.Fatalf("expected 0 rows in %s after failed snapshot, got %d", table, count)
+		}
 	}
 
 	if _, err := marshalRecoveryItemValue(RecoveryItem{
@@ -1105,6 +1203,23 @@ func TestPGStoreCommitSourceVersionDedupErrorPropagation(t *testing.T) {
 	})
 	if err != nil || dedupOK == nil || !dedupOK.Deduplicated || dedupOK.Material == nil || dedupOK.Spec == nil || dedupOK.Ownership == nil || dedupOK.Event == nil {
 		t.Fatalf("positive dedup replay: res=%+v err=%v", dedupOK, err)
+	}
+
+	// Whitespace-only SpecSlug on dedup replay must skip spec lookup and return Deduplicated=true, Spec=nil.
+	dedupWhitespace, err := pg.CommitSourceVersion(ctx, AtomicIngestInput{
+		TransitionKey: tKey,
+		SpecRepoName:  "repo-a",
+		SpecSlug:      "   ",
+		Material: UpsertMaterialInput{
+			ExternalKey: "docs/dedup-err.md",
+			Zone:        contracts.ZoneTeam,
+			VikingURI:   uri,
+			Title:       "Dedup Doc",
+			BodyText:    "# Dedup",
+		},
+	})
+	if err != nil || dedupWhitespace == nil || !dedupWhitespace.Deduplicated || dedupWhitespace.Spec != nil || dedupWhitespace.Material == nil {
+		t.Fatalf("whitespace SpecSlug dedup replay: res=%+v err=%v", dedupWhitespace, err)
 	}
 
 	// Missing requested spec during dedup replay must propagate ErrNotFound instead of returning nil Spec.
@@ -1347,6 +1462,58 @@ func TestPGStoreCreateActionPageAtomicAndDedup(t *testing.T) {
 	}); !errors.Is(err, ErrConflict) {
 		t.Fatalf("expected ErrConflict on mutated idempotent replay, got %v", err)
 	}
+
+	// Concurrent CreateActionPage racing on the same idempotency key exercises 23505 rollback + dedup fallback.
+	const workers = 6
+	type concResult struct {
+		id    string
+		isNew bool
+		err   error
+	}
+	results := make([]concResult, workers)
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for i := range workers {
+		wg.Go(func() {
+			<-start
+			p, created, cErr := pg.CreateActionPage(ctx, ActionPage{
+				TaskID:           task.ID,
+				CreatedBy:        "dev-1",
+				RecipientActorID: "dev-2",
+				IdempotencyKey:   "ap-tx-concurrent-1",
+				VersionRef:       "v-conc",
+				Title:            "Concurrent confirm",
+				BodyMarkdown:     "Concurrent body",
+				Mode:             ActionPageModeConfirm,
+				Options:          []ActionPageOption{{ID: "ok", Label: "OK"}},
+			})
+			results[i] = concResult{id: p.ID, isNew: created, err: cErr}
+		})
+	}
+	close(start)
+	wg.Wait()
+
+	var createdCount int
+	var sharedID string
+	for i, r := range results {
+		if r.err != nil {
+			t.Fatalf("concurrent CreateActionPage[%d] failed: %v", i, r.err)
+		}
+		if r.id == "" {
+			t.Fatalf("concurrent CreateActionPage[%d] returned empty ID", i)
+		}
+		if sharedID == "" {
+			sharedID = r.id
+		} else if r.id != sharedID {
+			t.Fatalf("concurrent CreateActionPage[%d] ID=%s, want %s", i, r.id, sharedID)
+		}
+		if r.isNew {
+			createdCount++
+		}
+	}
+	if createdCount != 1 {
+		t.Fatalf("expected exactly 1 concurrent winner with isNew=true, got %d", createdCount)
+	}
 }
 
 func TestPGStorePostTaskMessageIdempotentReplayActionPageID(t *testing.T) {
@@ -1503,6 +1670,24 @@ func TestPGStoreHandoffAndMailInjectableClock(t *testing.T) {
 	}
 	if comp.ResolvedAt == nil || !comp.ResolvedAt.Equal(cur) {
 		t.Fatalf("handoff ResolvedAt = %v, want %v", comp.ResolvedAt, cur)
+	}
+
+	hDecline, _, err := pg.CreateTaskHandoff(ctx, TaskHandoff{
+		TaskID:      task.ID,
+		FromActorID: "dev-2",
+		ToActorID:   "dev-1",
+		Summary:     "Clock decline handoff",
+	})
+	if err != nil {
+		t.Fatalf("CreateTaskHandoff for decline: %v", err)
+	}
+	cur = t0.Add(15 * time.Minute)
+	declined, err := pg.DeclineTaskHandoff(ctx, hDecline.ID, "dev-1", "busy")
+	if err != nil {
+		t.Fatalf("DeclineTaskHandoff: %v", err)
+	}
+	if declined.ResolvedAt == nil || !declined.ResolvedAt.Equal(cur) {
+		t.Fatalf("declined handoff ResolvedAt = %v, want %v", declined.ResolvedAt, cur)
 	}
 
 	maint, err := pg.UpsertCapabilityMaintainer(ctx, "clock-cap", "dev-2")

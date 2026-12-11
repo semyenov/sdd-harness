@@ -43,9 +43,7 @@ func (m *MemoryStore) PostTaskMessage(_ context.Context, msg TaskMessage, ev *co
 			if existing.ContentSHA256 != msg.ContentSHA256 {
 				return TaskMessage{}, false, ErrConflict
 			}
-			if apID := m.resolveMessageActionPageIDLocked(existing.ID); apID != "" {
-				existing.ActionPageID = apID
-			}
+			existing.ActionPageID = m.resolveMessageActionPageIDLocked(existing.ID)
 			existing.EnsureAddresses()
 			return existing, false, nil
 		}
@@ -270,8 +268,7 @@ func (m *MemoryStore) SetTaskMessageActionPage(_ context.Context, messageID, act
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	msg, ok := m.taskMessages[parsedMsg.String()]
-	if !ok {
+	if _, ok := m.taskMessages[parsedMsg.String()]; !ok {
 		return ErrNotFound
 	}
 	page, ok := m.actionPages[parsedPage.String()]
@@ -280,8 +277,6 @@ func (m *MemoryStore) SetTaskMessageActionPage(_ context.Context, messageID, act
 	}
 	page.ParentMessageID = parsedMsg.String()
 	m.actionPages[parsedPage.String()] = page
-	msg.ActionPageID = parsedPage.String()
-	m.taskMessages[parsedMsg.String()] = msg
 	return nil
 }
 
@@ -296,9 +291,7 @@ func (m *MemoryStore) GetTaskMessage(_ context.Context, id string) (TaskMessage,
 	if !ok {
 		return TaskMessage{}, ErrNotFound
 	}
-	if apID := m.resolveMessageActionPageIDLocked(msg.ID); apID != "" {
-		msg.ActionPageID = apID
-	}
+	msg.ActionPageID = m.resolveMessageActionPageIDLocked(msg.ID)
 	msg.EnsureAddresses()
 	return msg, nil
 }
@@ -361,9 +354,7 @@ func (m *MemoryStore) ListTaskMessages(_ context.Context, filter TaskMessageFilt
 		if queryLower != "" && !m.taskMessageMatchesQueryLocked(msg, queryLower) {
 			continue
 		}
-		if apID := m.resolveMessageActionPageIDLocked(msg.ID); apID != "" {
-			msg.ActionPageID = apID
-		}
+		msg.ActionPageID = m.resolveMessageActionPageIDLocked(msg.ID)
 		msg.EnsureAddresses()
 		out = append(out, msg)
 	}
@@ -416,11 +407,7 @@ func (m *MemoryStore) canActorViewTaskMessageLocked(actorID string, msg TaskMess
 	if m.canActorViewTaskLocked(actorID, msg.TaskID) {
 		return true
 	}
-	apID := msg.ActionPageID
-	if apID == "" {
-		apID = m.resolveMessageActionPageIDLocked(msg.ID)
-	}
-	if apID != "" {
+	if apID := m.resolveMessageActionPageIDLocked(msg.ID); apID != "" {
 		if p, ok := m.actionPages[apID]; ok {
 			if strings.TrimSpace(p.CreatedBy) == actorID || strings.TrimSpace(p.RecipientActorID) == actorID {
 				return true

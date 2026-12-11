@@ -135,9 +135,9 @@ func (s *PGStore) CommitSourceVersion(ctx context.Context, in AtomicIngestInput)
 				return nil, mErr
 			}
 			var sp *SpecRecord
-			if in.SpecSlug != "" {
+			if specSlug := strings.TrimSpace(in.SpecSlug); specSlug != "" {
 				var sErr error
-				sp, sErr = s.GetSpecByRepoSlug(ctx, strings.TrimSpace(in.SpecRepoName), in.SpecSlug)
+				sp, sErr = s.GetSpecByRepoSlug(ctx, strings.TrimSpace(in.SpecRepoName), specSlug)
 				if sErr != nil {
 					return nil, sErr
 				}

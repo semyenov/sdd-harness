@@ -89,7 +89,7 @@ func (m *MemoryStore) CreateActionPage(_ context.Context, page ActionPage) (Acti
 		return ActionPage{}, false, ErrConflict
 	}
 	if page.CreatedAt.IsZero() {
-		page.CreatedAt = time.Now().UTC()
+		page.CreatedAt = m.nowUTC()
 	}
 	page.Status = ActionPageStatusOpen
 	page.Response = nil

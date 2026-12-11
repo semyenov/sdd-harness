@@ -136,3 +136,9 @@ This change operates exclusively inside the existing `store` C3 component (`inte
 ## Review Triage Log
 
 <!-- Append-only: record per-pass triage counts (intent_gap, bad_spec, patch, defer, reject) and addressed findings. -->
+- 2026-12-11 (Pass 1, Blind Hunter + Edge Case Hunter): `intent_gap=0, bad_spec=0, patch=4 (1 high, 2 medium, 1 low), defer=2, reject=0`.
+  - Addressed `patch` (high): derived `ActionPageID` unconditionally from `m.resolveMessageActionPageIDLocked(msg.ID)` in `MemoryStore` (`GetTaskMessage`, `ListTaskMessages`, `PostTaskMessage` idempotent replay, `canActorViewTaskMessageLocked`) so re-linking an `ActionPage` clears stale `ActionPageID` on the previous parent message.
+  - Addressed `patch` (medium): trimmed `in.SpecSlug` in `PGStore.CommitSourceVersion` dedup path (`strings.TrimSpace(in.SpecSlug) != ""`).
+  - Addressed `patch` (low): used `m.nowUTC()` in `MemoryStore.CreateActionPage` and auto-subscribed `actor` via `ensureHumanTaskSubscriptionLocked` when binding an existing unbound task in `MemoryStore.ResolveProjectTask`.
+  - Addressed `patch` (medium): expanded `internal/store/handoffs_test.go` to cover `ActionPage` re-linking and `PostTaskMessage` with `ActionPageID`, subscription exclusion after rejected `AcceptTaskHandoff` `ErrConflict`, `DeclineTaskHandoff` injected clock, zero-row assertions after failed `CreateRecoverySnapshot`, whitespace `SpecSlug` dedup replay, and concurrent `CreateActionPage` `23505` deduplication.
+  - Deferred (2): post-`DeleteTaskSubscription` creator/assignee ACL fallback semantics; non-unique `idx_proposals_task_uuid` concurrent 1:1 constraint requiring a dedicated SQL migration.
