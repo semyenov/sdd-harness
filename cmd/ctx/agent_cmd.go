@@ -44,6 +44,7 @@ type AgentCmd struct {
 	OV          AgentOVCmd          `cmd:"" name:"ov" help:"Read-only диагностика OpenViking (status, consistency)"`
 	Arch        AgentArchCmd        `cmd:"" help:"Манифест C4-архитектуры (openspec/architecture.yaml) и проверка C3-границ"`
 	Discover    AgentDiscoverCmd    `cmd:"" help:"Детерминированное read-only сканирование brownfield-репозитория"`
+	Ops         AgentOpsCmd         `cmd:"" help:"Декларативная очередь операторских действий для последующего выполнения человеком (add, list, clear)"`
 }
 
 type AgentAuditCmd struct {
