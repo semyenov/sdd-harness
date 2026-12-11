@@ -1,0 +1,77 @@
+package views
+
+import "strconv"
+
+// DisambiguationCandidate describes one accessible candidate object on the disambiguation page.
+type DisambiguationCandidate struct {
+	EntityLabel string
+	ProjectID   string
+	RepoLabel   string
+	Title       string
+	StatusLabel string
+	Revision    int64
+	CanonicalURL string
+}
+
+// DisambiguationPageData holds typed view data for ambiguous legacy routes (/specs/{slug}, /tasks/{ticket}).
+type DisambiguationPageData struct {
+	Shell       NavShell
+	Heading     string
+	Description string
+	LookupKey   string
+	Candidates  []DisambiguationCandidate
+}
+
+templ DisambiguationPage(data DisambiguationPageData, assets AssetPaths) {
+	@BaseLayout(LayoutConfig{
+		Title:  data.Heading + " -- CTX",
+		Shell:  &data.Shell,
+		Assets: assets,
+	}) {
+		<section class="max-w-3xl mx-auto space-y-4" data-disambiguation="true">
+			<header class="space-y-1.5">
+				<h1 class="text-[22px] font-semibold tracking-tight text-text-strong m-0">{ data.Heading }</h1>
+				if data.Description != "" {
+					<p class="text-[13.5px] text-muted m-0">{ data.Description }</p>
+				}
+				if data.LookupKey != "" {
+					<div class="inline-flex items-center px-2 py-0.5 rounded-md font-mono text-[12px] bg-surface border border-border text-text-strong">{ data.LookupKey }</div>
+				}
+			</header>
+			<div class="space-y-2.5">
+				for _, cand := range data.Candidates {
+					<article class="tg-ucard rounded-xl border border-border bg-card overflow-hidden flex flex-col">
+						<div class="tg-ucard-head px-4 py-2 bg-surface/40 border-b border-border flex flex-wrap items-center justify-between gap-2 text-[12px]">
+							<div class="tg-ucard-head-start flex flex-wrap items-center gap-2 min-w-0">
+								if cand.EntityLabel != "" {
+									<span class="inline-flex items-center px-1.5 py-0.5 rounded font-medium bg-surface border border-border text-text-strong">{ cand.EntityLabel }</span>
+								}
+								if cand.ProjectID != "" {
+									<span class="font-mono text-text-strong">{ cand.ProjectID }</span>
+								}
+								if cand.RepoLabel != "" {
+									<span class="font-mono text-muted">{ cand.RepoLabel }</span>
+								}
+							</div>
+							<div class="tg-ucard-head-end flex items-center gap-2 text-muted shrink-0">
+								if cand.StatusLabel != "" {
+									<span>{ cand.StatusLabel }</span>
+								}
+								if cand.Revision > 0 {
+									<span class="font-mono">rev { strconv.FormatInt(cand.Revision, 10) }</span>
+								}
+							</div>
+						</div>
+						<div class="tg-ucard-body px-4 py-3 flex items-center justify-between gap-3">
+							<div class="min-w-0">
+								<a href={ templ.SafeURL(cand.CanonicalURL) } class="text-[14px] font-semibold text-text-strong hover:text-accent no-underline block truncate">{ cand.Title }</a>
+								<div class="font-mono text-[11.5px] text-muted truncate mt-0.5">{ cand.CanonicalURL }</div>
+							</div>
+							<a href={ templ.SafeURL(cand.CanonicalURL) } class="shrink-0 inline-flex items-center px-3 py-1.5 rounded-md border border-border bg-bg hover:bg-surface text-[12.5px] font-medium text-text-strong no-underline">Открыть</a>
+						</div>
+					</article>
+				}
+			</div>
+		</section>
+	}
+}

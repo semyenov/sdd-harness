@@ -14,30 +14,48 @@ type RelatedDecisionItem struct {
 	AbstractL0 string
 }
 
-// SpecDetailPageData holds all typed view data for GET /specs/{slug}.
+// SpecRevisionLink describes a single revision entry in the spec Passport history list.
+type SpecRevisionLink struct {
+	Revision    int64
+	StatusLabel string
+	URLPath     string
+	IsCurrent   bool
+}
+
+// SpecDetailPageData holds all typed view data for spec detail and immutable revision pages.
 type SpecDetailPageData struct {
-	Shell            NavShell
-	TOC              []web.TOCHeading
-	Slug             string
-	RepoName         string
-	BackToSpecsURL   string
-	Title            string
-	Status           string
-	StatusLabel      string
-	Revision         int64
-	CurrentSHA256    string
-	ShortSHA         string
-	ApprovedBy       string
-	ApprovedSHA256   string
-	UpdatedAt        string
-	BodyHTML         string
-	AbstractL0       string
-	OverviewHTML     string
-	RelatedDecisions []RelatedDecisionItem
-	CanOpenDecision  bool
-	CanonicalPath    string
-	OpenDecisionPath string
-	CSRFToken        string
+	Shell                NavShell
+	TOC                  []web.TOCHeading
+	SpecID               string
+	Slug                 string
+	ProjectID            string
+	RepoSlug             string
+	RepoName             string
+	RepoSpecsURL         string
+	BackToSpecsURL       string
+	Title                string
+	Status               string
+	StatusLabel          string
+	Revision             int64
+	LatestRevision       int64
+	IsPinnedRevision     bool
+	IsHistoricalRevision bool
+	LatestSpecURL        string
+	PinnedRevisionURL    string
+	Revisions            []SpecRevisionLink
+	CurrentSHA256        string
+	ShortSHA             string
+	ApprovedBy           string
+	ApprovedSHA256       string
+	UpdatedAt            string
+	BodyHTML             string
+	AbstractL0           string
+	OverviewHTML         string
+	RelatedDecisions     []RelatedDecisionItem
+	CanOpenDecision      bool
+	CanonicalPath        string
+	OpenDecisionPath     string
+	CSRFToken            string
 }
 
 func specDetailStatusTextClass(status string) string {
@@ -96,6 +114,41 @@ templ SpecDetailPage(data SpecDetailPageData, assets AssetPaths) {
 					</div>
 					<h1 class="text-[22px] sm:text-[24px] font-semibold tracking-tight text-text-strong leading-snug m-0">{ data.Title }</h1>
 				</header>
+				<div class="flex flex-wrap items-center gap-2 mb-3 text-[12px]" data-spec-context-bar="true">
+					if data.RepoName != "" {
+						if data.RepoSpecsURL != "" {
+							<a href={ templ.SafeURL(data.RepoSpecsURL) } class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md font-mono text-[11.5px] font-medium bg-surface text-text-strong border border-border hover:border-border-strong no-underline" data-spec-repo-badge="true">{ data.RepoName }</a>
+						} else {
+							<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md font-mono text-[11.5px] font-medium bg-surface text-text-strong border border-border" data-spec-repo-badge="true">{ data.RepoName }</span>
+						}
+					} else {
+						<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[11.5px] font-medium bg-surface text-muted border border-border" data-spec-repo-badge="true">Глобальная спецификация</span>
+					}
+					if data.PinnedRevisionURL != "" {
+						<a href={ templ.SafeURL(data.PinnedRevisionURL) } class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-mono text-[11.5px] font-medium bg-surface text-text-strong border border-border hover:border-border-strong no-underline" data-spec-revision-badge="true">revisions/{ strconv.FormatInt(data.Revision, 10) }</a>
+					} else {
+						<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-mono text-[11.5px] font-medium bg-surface text-text-strong border border-border" data-spec-revision-badge="true">revisions/{ strconv.FormatInt(data.Revision, 10) }</span>
+					}
+					if data.SpecID != "" {
+						<span class="inline-flex items-center px-2 py-0.5 rounded-md font-mono text-[11px] bg-surface/60 text-muted border border-border" data-spec-id-badge="true">{ data.SpecID }</span>
+					}
+				</div>
+				if data.IsPinnedRevision {
+					<div class="rounded-lg border border-warn-border bg-warn-bg px-4 py-3 mb-4 flex flex-wrap items-center justify-between gap-3 text-[13px]" role="status" data-spec-revision-banner="true">
+						<div class="text-warn-text min-w-0">
+							if data.IsHistoricalRevision {
+								<strong>Закрепленная историческая ревизия { strconv.FormatInt(data.Revision, 10) }.</strong>
+								<span> Доступна более новая актуальная версия (ревизия { strconv.FormatInt(data.LatestRevision, 10) }).</span>
+							} else {
+								<strong>Закрепленная неизменяемая ревизия { strconv.FormatInt(data.Revision, 10) }.</strong>
+								<span> Ссылка зафиксирована на конкретном снимке спецификации.</span>
+							}
+						</div>
+						if data.LatestSpecURL != "" {
+							<a href={ templ.SafeURL(data.LatestSpecURL) } class="shrink-0 inline-flex items-center px-3 py-1 rounded-md border border-warn-border bg-card hover:bg-surface text-[12.5px] font-semibold text-text-strong no-underline" data-spec-latest-link="true">Актуальная версия &rarr;</a>
+						}
+					</div>
+				}
 				@TOCMobile(data.TOC)
 				if data.AbstractL0 != "" || data.OverviewHTML != "" {
 					<div x-data="sidebarNav" class="rounded-lg border border-border bg-surface/40 px-3.5 py-2.5 mb-4">
@@ -169,6 +222,20 @@ templ SpecDetailPage(data SpecDetailPageData, assets AssetPaths) {
 									</span>
 								</dd>
 							</div>
+							if data.SpecID != "" {
+								<div class="flex items-baseline justify-between gap-3">
+									<dt class="text-muted shrink-0">ID</dt>
+									<dd class="m-0 text-text-strong text-right min-w-0 break-words">
+										<button type="button" class="ctx-copyable font-mono text-[11.5px]" data-copy-text={ data.SpecID } data-tooltip="Скопировать ID">{ data.SpecID }</button>
+									</dd>
+								</div>
+							}
+							if data.RepoName != "" {
+								<div class="flex items-baseline justify-between gap-3">
+									<dt class="text-muted shrink-0">Репозиторий</dt>
+									<dd class="m-0 text-text-strong text-right min-w-0 break-words font-mono text-[11.5px]">{ data.RepoName }</dd>
+								</div>
+							}
 							<div class="flex items-baseline justify-between gap-3">
 								<dt class="text-muted shrink-0">Slug</dt>
 								<dd class="m-0 text-text-strong text-right min-w-0 break-words">
@@ -213,6 +280,23 @@ templ SpecDetailPage(data SpecDetailPageData, assets AssetPaths) {
 								<span aria-hidden="true">#</span>
 							</button>
 						</div>
+						if len(data.Revisions) > 0 {
+							<div class="mt-4 pt-3 border-t border-border">
+								<div class="text-[11px] font-semibold uppercase tracking-[0.06em] text-muted mb-2">Ревизии</div>
+								<ul class="list-none m-0 p-0 space-y-1 text-[12px]">
+									for _, revItem := range data.Revisions {
+										<li class="flex items-center justify-between gap-2">
+											if revItem.IsCurrent {
+												<span class="font-mono font-semibold text-text-strong">rev { strconv.FormatInt(revItem.Revision, 10) }</span>
+											} else {
+												<a href={ templ.SafeURL(revItem.URLPath) } class="font-mono text-muted hover:text-accent no-underline">rev { strconv.FormatInt(revItem.Revision, 10) }</a>
+											}
+											<span class="text-[11px] text-muted">{ revItem.StatusLabel }</span>
+										</li>
+									}
+								</ul>
+							</div>
+						}
 					</div>
 				</section>
 				@TOCDesktop(data.TOC)

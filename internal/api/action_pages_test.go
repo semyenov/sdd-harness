@@ -561,7 +561,9 @@ func TestReviewPagePureGoAndSPAReservation(t *testing.T) {
 		t.Fatalf("expected 302 -> /inbox for /, got %d loc=%q", resp.StatusCode, resp.Header.Get("Location"))
 	}
 
-	resp, _ = http.Get(tsNoSPA.URL + "/nonexistent-spa-route")
+	req, _ = http.NewRequest(http.MethodGet, tsNoSPA.URL+"/nonexistent-spa-route", nil)
+	req.AddCookie(adminCookieNoSPA)
+	resp, _ = http.DefaultClient.Do(req)
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("expected 404 for /nonexistent-spa-route, got %d", resp.StatusCode)
@@ -575,10 +577,12 @@ func TestReviewPagePureGoAndSPAReservation(t *testing.T) {
 		t.Fatalf("expected 404 for missing /pages/{id}, got %d", resp.StatusCode)
 	}
 
-	resp, _ = http.Get(tsNoSPA.URL + "/review/not-a-uuid")
+	req, _ = http.NewRequest(http.MethodGet, tsNoSPA.URL+"/review/not-a-uuid", nil)
+	req.AddCookie(adminCookieNoSPA)
+	resp, _ = http.DefaultClient.Do(req)
 	resp.Body.Close()
-	if resp.StatusCode != http.StatusBadRequest {
-		t.Fatalf("expected 400 for invalid /review/{id}, got %d", resp.StatusCode)
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("expected 404 for unknown /review/{id}, got %d", resp.StatusCode)
 	}
 
 	resp, _ = http.Get(tsNoSPA.URL + "/pages/foo/bar")

@@ -248,6 +248,9 @@ func NewRouter(deps Dependencies) (chi.Router, huma.API) {
 		mcpHandler.ServeHTTP(w, req.WithContext(mCtx))
 	}))
 
+	// Иерархические маршруты SDD-101 регистрируются строго после статических системных префиксов.
+	registerUnifiedURLRoutes(r, deps)
+
 	r.NotFound(func(w http.ResponseWriter, req *http.Request) {
 		renderErrorPage(w, req, deps, http.StatusNotFound, "")
 	})

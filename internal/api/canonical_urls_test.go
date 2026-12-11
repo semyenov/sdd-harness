@@ -1,15 +1,26 @@
 package api
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
+	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
 
 func TestLegacyShortRoutesReturn404(t *testing.T) {
 	st := store.NewMemoryStore()
+	if err := st.UpsertActor(context.Background(), store.Actor{
+		ID:        "dev-1",
+		Name:      "Dev One",
+		Role:      contracts.RoleMember,
+		TokenHash: store.HashToken("dev-tok"),
+		Active:    true,
+	}); err != nil {
+		t.Fatalf("upsert actor: %v", err)
+	}
 	router, _ := NewRouter(Dependencies{Repo: st})
 	ts := httptest.NewServer(router)
 	defer ts.Close()
@@ -38,6 +49,7 @@ func TestLegacyShortRoutesReturn404(t *testing.T) {
 		if err != nil {
 			t.Fatalf("new request %s %s: %v", tc.method, tc.path, err)
 		}
+		req.Header.Set("Authorization", "Bearer dev-tok")
 		resp, err := client.Do(req)
 		if err != nil {
 			t.Fatalf("do %s %s: %v", tc.method, tc.path, err)

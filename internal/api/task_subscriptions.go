@@ -367,46 +367,51 @@ func handleTaskSubscriptionToggle(deps Dependencies) http.HandlerFunc {
 			renderErrorPage(w, r, deps, http.StatusBadRequest, "Некорректный идентификатор задачи.")
 			return
 		}
-		taskID := parsed.String()
-
-		res, err := authenticateHTTPRequest(r.Context(), deps.Repo, r)
-		if err != nil {
-			renderErrorPage(w, r, deps, http.StatusUnauthorized, "")
-			return
-		}
-		if res.AuthMode != "cookie" || res.Session == nil || res.Actor == nil {
-			renderErrorPage(w, r, deps, http.StatusForbidden, "Требуется активная браузерная сессия.")
-			return
-		}
-		if err := r.ParseForm(); err != nil {
-			renderErrorPage(w, r, deps, http.StatusBadRequest, "Не удалось прочитать данные формы.")
-			return
-		}
-		csrf := strings.TrimSpace(r.PostForm.Get("_csrf"))
-		if !constantTimeEqual(csrf, res.Session.CSRFToken) {
-			renderErrorPage(w, r, deps, http.StatusForbidden, "Неверный или устаревший CSRF-токен.")
-			return
-		}
-		if _, err := deps.Repo.GetTask(r.Context(), taskID); errors.Is(err, store.ErrNotFound) {
-			renderErrorPage(w, r, deps, http.StatusNotFound, "Задача не найдена.")
-			return
-		} else if err != nil {
-			renderErrorPage(w, r, deps, http.StatusInternalServerError, "Не удалось загрузить задачу.")
-			return
-		}
-		addr := contracts.FormatHumanMailAddress(res.Actor.ID)
-		action := strings.ToLower(strings.TrimSpace(r.PostForm.Get("action")))
-		switch action {
-		case "unsubscribe":
-			_ = deps.Repo.DeleteTaskSubscription(r.Context(), taskID, addr)
-		default:
-			_, _ = deps.Repo.UpsertTaskSubscription(r.Context(), store.TaskSubscriptionInput{
-				TaskID:            taskID,
-				SubscriberAddress: addr,
-				ActorID:           res.Actor.ID,
-				Source:            store.TaskSubscriptionSourceManual,
-			})
-		}
-		http.Redirect(w, r, "/tasks/"+taskID, http.StatusSeeOther)
+		handleTaskSubscriptionToggleForTaskID(w, r, deps, parsed.String(), "/tasks/"+parsed.String())
 	}
+}
+
+func handleTaskSubscriptionToggleForTaskID(w http.ResponseWriter, r *http.Request, deps Dependencies, taskID, redirectPath string) {
+	res, err := authenticateHTTPRequest(r.Context(), deps.Repo, r)
+	if err != nil {
+		renderErrorPage(w, r, deps, http.StatusUnauthorized, "")
+		return
+	}
+	if res.AuthMode != "cookie" || res.Session == nil || res.Actor == nil {
+		renderErrorPage(w, r, deps, http.StatusForbidden, "Требуется активная браузерная сессия.")
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		renderErrorPage(w, r, deps, http.StatusBadRequest, "Не удалось прочитать данные формы.")
+		return
+	}
+	csrf := strings.TrimSpace(r.PostForm.Get("_csrf"))
+	if !constantTimeEqual(csrf, res.Session.CSRFToken) {
+		renderErrorPage(w, r, deps, http.StatusForbidden, "Неверный или устаревший CSRF-токен.")
+		return
+	}
+	if _, err := deps.Repo.GetTask(r.Context(), taskID); errors.Is(err, store.ErrNotFound) {
+		renderErrorPage(w, r, deps, http.StatusNotFound, "Задача не найдена.")
+		return
+	} else if err != nil {
+		renderErrorPage(w, r, deps, http.StatusInternalServerError, "Не удалось загрузить задачу.")
+		return
+	}
+	addr := contracts.FormatHumanMailAddress(res.Actor.ID)
+	action := strings.ToLower(strings.TrimSpace(r.PostForm.Get("action")))
+	switch action {
+	case "unsubscribe":
+		_ = deps.Repo.DeleteTaskSubscription(r.Context(), taskID, addr)
+	default:
+		_, _ = deps.Repo.UpsertTaskSubscription(r.Context(), store.TaskSubscriptionInput{
+			TaskID:            taskID,
+			SubscriberAddress: addr,
+			ActorID:           res.Actor.ID,
+			Source:            store.TaskSubscriptionSourceManual,
+		})
+	}
+	if strings.TrimSpace(redirectPath) == "" {
+		redirectPath = "/tasks/" + taskID
+	}
+	http.Redirect(w, r, redirectPath, http.StatusSeeOther)
 }

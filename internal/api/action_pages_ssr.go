@@ -20,19 +20,20 @@ import (
 )
 
 func handleGetActionPageHTML(w http.ResponseWriter, req *http.Request, deps Dependencies) {
-	parsed, err := uuid.Parse(strings.TrimSpace(chi.URLParam(req, "id")))
-	if err != nil {
-		renderErrorPage(w, req, deps, http.StatusBadRequest, "Некорректный идентификатор страницы.")
-		return
-	}
-	id := parsed.String()
-
+	req = req.WithContext(withResolvedRouteScope(req.Context(), resolvedRouteScope{Mode: routeScopeDirectEntity}))
 	// Аутентификация ДО чтения из БД -- исключаем existence oracle по UUID.
 	res, err := authenticateHTTPRequest(req.Context(), deps.Repo, req)
 	if err != nil {
 		renderLoginPage(w, req.Context())
 		return
 	}
+
+	parsed, err := uuid.Parse(strings.TrimSpace(chi.URLParam(req, "id")))
+	if err != nil {
+		renderErrorPage(w, req, deps, http.StatusNotFound, "Страница действия не найдена или недоступна.")
+		return
+	}
+	id := parsed.String()
 
 	page, err := deps.Repo.GetActionPage(req.Context(), id)
 	if err != nil {
@@ -47,7 +48,14 @@ func handleGetActionPageHTML(w http.ResponseWriter, req *http.Request, deps Depe
 		renderErrorPage(w, req, deps, http.StatusNotFound, "Страница действия не найдена или недоступна.")
 		return
 	}
+	if canonical, cErr := resolveActionPageCanonicalURL(req.Context(), deps.Repo, page); cErr == nil && canonical != "" {
+		writeCanonicalRedirect(w, req, canonical)
+		return
+	}
+	renderActionPageHTML(w, req, deps, res, page)
+}
 
+func renderActionPageHTML(w http.ResponseWriter, req *http.Request, deps Dependencies, res *authResult, page store.ActionPage) {
 	returnTo := safeInboxReturnPath(req.URL.Query().Get("return_to"))
 	var draft *actionPageDraft
 	if returnTo != "" {
