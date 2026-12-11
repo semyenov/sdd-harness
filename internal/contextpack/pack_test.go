@@ -96,13 +96,13 @@ func TestAssembleMergesPinnedTeamFTSAndSemanticWithBudget(t *testing.T) {
 			Reason: material.Reason,
 		})
 	}
-	// U-shaped ordering places top-1 (pinned) at start, top-2 (team_decision) at end,
-	// and lower-priority items (fts, semantic) in the middle.
+	// U-shaped ordering places top-1 (pinned) at start, top-2 (fts) at end,
+	// and lower-priority items (semantic) in the middle; unrelated team_decision
+	// is excluded when a non-empty query is provided.
 	want := []materialSummary{
 		{Title: "Pinned Architecture Guide", URI: "viking://resources/git/docs/pinned.md", Reason: "pinned"},
-		{Title: "RISKINT-168 BKI Contract", URI: "viking://resources/git/analytics/RISKINT-168.md", Reason: "fts"},
 		{Title: "Credit Bureau Retry Policy", URI: "viking://resources/git/ri/semantic.md", Reason: "semantic"},
-		{Title: "ADR-01 Use Go 1.26", URI: "viking://resources/team/decisions/adr-01.md", Reason: "team_decision"},
+		{Title: "RISKINT-168 BKI Contract", URI: "viking://resources/git/analytics/RISKINT-168.md", Reason: "fts"},
 	}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("assembled materials (-want +got):\n%s", diff)
@@ -528,5 +528,61 @@ func TestOrderUShaped(t *testing.T) {
 	two := contextpack.OrderUShaped(items[:2])
 	if len(two) != 2 || two[0].MaterialID != items[0].MaterialID || two[1].MaterialID != items[1].MaterialID {
 		t.Fatalf("expected 2-element slice preserved, got %+v", two)
+	}
+}
+
+func TestAssembleQueryGatedTeamDecisions(t *testing.T) {
+	repo := store.NewMemoryStore()
+	ctx := context.Background()
+
+	_, _, _ = repo.UpsertMaterial(ctx, store.UpsertMaterialInput{
+		ExternalKey: "team:proposal:noise-1",
+		Zone:        contracts.ZoneTeam,
+		VikingURI:   "viking://resources/team/decisions/github-pages.md",
+		Title:       "GitHub Pages CI check",
+		BodyText:    "Unrelated GitHub Pages decision.",
+	})
+	_, _, _ = repo.UpsertMaterial(ctx, store.UpsertMaterialInput{
+		ExternalKey: "git:specs:data-model.md",
+		Zone:        contracts.ZoneConfirmed,
+		VikingURI:   "viking://resources/git/specs/data-model.md",
+		Title:       "Data Model Specification",
+		BodyText:    "PostgreSQL migrations and River periodic jobs.",
+	})
+
+	includeTeam := true
+	packWithQuery, err := contextpack.Assemble(ctx, repo, nil, contextpack.Request{
+		Query:                "postgres migrations",
+		IncludeTeamDecisions: &includeTeam,
+		Limit:                6,
+	})
+	if err != nil {
+		t.Fatalf("Assemble(query) failed: %v", err)
+	}
+	for _, m := range packWithQuery.Materials {
+		if m.Reason == "team_decision" {
+			t.Fatalf("unexpected unconditional team_decision in query pack: %+v", m)
+		}
+	}
+	if len(packWithQuery.Materials) != 1 || packWithQuery.Materials[0].Title != "Data Model Specification" {
+		t.Fatalf("expected only Data Model Specification, got %+v", packWithQuery.Materials)
+	}
+
+	packWithoutQuery, err := contextpack.Assemble(ctx, repo, nil, contextpack.Request{
+		Query:                "",
+		IncludeTeamDecisions: &includeTeam,
+		Limit:                6,
+	})
+	if err != nil {
+		t.Fatalf("Assemble(empty query) failed: %v", err)
+	}
+	foundTeam := false
+	for _, m := range packWithoutQuery.Materials {
+		if m.Reason == "team_decision" && m.VikingURI == "viking://resources/team/decisions/github-pages.md" {
+			foundTeam = true
+		}
+	}
+	if !foundTeam {
+		t.Fatalf("expected fallback team_decision when query is empty, got %+v", packWithoutQuery.Materials)
 	}
 }

@@ -206,8 +206,14 @@ func Assemble(ctx context.Context, repo store.Repository, ov openviking.Publishe
 		}
 	}
 
-	// 2. Утвержденные командные решения (до 3 слотов).
-	if includeTeam {
+	query := strings.TrimSpace(req.Query)
+	if query == "" && out.Spec != nil {
+		query = strings.TrimSpace(out.Spec.Slug + " " + out.Spec.Title)
+	}
+
+	// 2. Утвержденные командные решения (до 3 слотов) только при отсутствии поискового запроса,
+	// чтобы при непустом query не подмешивать нерелевантные решения до гибридного поиска.
+	if includeTeam && query == "" {
 		teamCap := min(3, limit)
 		addedTeam := 0
 		for _, m := range teamDecisions {
@@ -252,11 +258,6 @@ func Assemble(ctx context.Context, repo store.Repository, ov openviking.Publishe
 				}
 			}
 		}
-	}
-
-	query := strings.TrimSpace(req.Query)
-	if query == "" && out.Spec != nil {
-		query = strings.TrimSpace(out.Spec.Slug + " " + out.Spec.Title)
 	}
 
 	// 4. Параллельный Postgres FTS + OpenViking semantic (bge-m3) со слиянием по RRF.
