@@ -7,8 +7,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"path"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -63,6 +65,7 @@ func Sync(
 	if cfg.LocalPath == "" {
 		return nil, errors.New("git source local_path is required")
 	}
+	cfg.LocalPath = resolveGitSourceLocalPath(cfg.LocalPath)
 	ref := cfg.Branch
 	if ref == "" {
 		ref = "HEAD"
@@ -552,4 +555,29 @@ func actionPageMatchesRepo(ep store.ActionPage, specRepoName, cfgRepoName string
 		return true
 	}
 	return false
+}
+
+const defaultContainerReposDir = "/var/lib/sdd/repos"
+
+func resolveGitSourceLocalPath(localPath string) string {
+	trimmed := strings.TrimSpace(localPath)
+	if trimmed == "" {
+		return trimmed
+	}
+	if info, err := os.Stat(trimmed); err == nil && info.IsDir() {
+		return trimmed
+	}
+	base := filepath.Base(filepath.Clean(trimmed))
+	if base == "" || base == "." || base == ".." || base == string(filepath.Separator) {
+		return trimmed
+	}
+	reposDir := strings.TrimSpace(os.Getenv("SDD_REPOS_DIR"))
+	if reposDir == "" {
+		reposDir = defaultContainerReposDir
+	}
+	candidate := filepath.Join(reposDir, base)
+	if info, err := os.Stat(candidate); err == nil && info.IsDir() {
+		return candidate
+	}
+	return trimmed
 }
