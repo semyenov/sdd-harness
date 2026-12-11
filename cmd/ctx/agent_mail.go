@@ -77,7 +77,7 @@ func (c *AgentMailSendCmd) Run(cli *CLI) error {
 }
 
 type AgentMailReplyCmd struct {
-	TaskID     string `name:"task-id" help:"UUID командной задачи (если пусто, берется из .ctx/session.json)"`
+	TaskID     string `name:"task-id" aliases:"task" help:"UUID командной задачи (если пусто, берется из .ctx/session.json)"`
 	Dir        string `default:"." help:"Каталог worktree для авто-подхвата task_id"`
 	Parent     string `help:"UUID родительского сообщения"`
 	To         string `help:"Необязательный ID адресата"`
@@ -322,7 +322,7 @@ func (c *AgentMailUnsubscribeCmd) Run(cli *CLI) error {
 type AgentMailInboxCmd struct {
 	Scope  string `default:"mine" enum:"mine,waiting,all" help:"Раздел: mine, waiting или all"`
 	Gate   string `help:"Фильтр по уровню гейта: L3, L2, L1 или L0"`
-	TaskID string `name:"task-id" help:"Фильтр по UUID задачи"`
+	TaskID string `name:"task-id" aliases:"task" help:"Фильтр по UUID задачи"`
 	Limit  int    `default:"50" help:"Максимальное число записей"`
 }
 
@@ -414,7 +414,7 @@ func (c *AgentMailInboxCmd) Run(cli *CLI) error {
 }
 
 type AgentMailThreadCmd struct {
-	TaskID string `name:"task-id" help:"UUID командной задачи (если пусто, берется из .ctx/session.json)"`
+	TaskID string `name:"task-id" aliases:"task" help:"UUID командной задачи (если пусто, берется из .ctx/session.json)"`
 	Dir    string `default:"." help:"Каталог worktree для авто-подхвата task_id"`
 	Limit  int    `default:"100" help:"Максимальное число сообщений"`
 }
@@ -478,7 +478,7 @@ func (c *AgentMailThreadCmd) Run(cli *CLI) error {
 }
 
 type AgentMailWaitCmd struct {
-	TaskID    string        `name:"task-id" help:"UUID командной задачи (если пусто, берется из .ctx/session.json)"`
+	TaskID    string        `name:"task-id" aliases:"task" help:"UUID командной задачи (если пусто, берется из .ctx/session.json)"`
 	Dir       string        `default:"." help:"Каталог worktree для авто-подхвата task_id"`
 	MessageID string        `name:"message-id" help:"UUID исходного сообщения (ожидание ответа на него)"`
 	Timeout   time.Duration `default:"2h" help:"Максимальное время ожидания ответа (0 -- ждать без ограничения)"`

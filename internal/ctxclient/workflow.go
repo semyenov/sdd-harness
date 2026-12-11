@@ -57,6 +57,7 @@ type StartFeatureOptions struct {
 	Repo       string
 	Name       string
 	Why        string
+	Capability string
 	BaseRef    string
 	ParentDir  string
 	Actor      string
@@ -453,7 +454,7 @@ func StartFeature(ctx context.Context, client *Client, opts StartFeatureOptions)
 		_ = RemoveWorktree(ctx, repoAbs, prep.TargetDir, true)
 		_, _, _ = runGit(ctx, repoAbs, "branch", "-D", branch)
 	}
-	changeDir, err := ScaffoldOpenSpecChange(prep.TargetDir, slug, "", rawName, opts.Why)
+	changeDir, err := ScaffoldOpenSpecChange(prep.TargetDir, slug, opts.Capability, rawName, opts.Why)
 	if err != nil {
 		rollbackStart()
 		return nil, fmt.Errorf("создание каркаса openspec %q: %w", slug, err)

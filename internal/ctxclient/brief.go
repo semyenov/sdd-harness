@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
@@ -102,8 +103,21 @@ type BriefSummary struct {
 	ControlPlane           BriefControlPlaneSummary  `json:"control_plane"`
 }
 
+// BriefOptions управляет глубиной и стоимостью сборки сводки ctx brief.
+type BriefOptions struct {
+	// Full включает полный радар попарных конфликтов merge-tree между всеми ветками
+	// и меж-worktree сканирование волн OpenSpec. При Full=false (по умолчанию для быстрого
+	// текстового вывода) проверяется только текущая ветка и локальные волны.
+	Full bool
+}
+
 // BuildBrief собирает полную read-only сводку для команды ctx brief.
 func BuildBrief(ctx context.Context, client *Client, worktreeDir string) (*BriefSummary, error) {
+	return BuildBriefWithOptions(ctx, client, worktreeDir, BriefOptions{Full: true})
+}
+
+// BuildBriefWithOptions собирает read-only сводку для команды ctx brief с учетом BriefOptions.
+func BuildBriefWithOptions(ctx context.Context, client *Client, worktreeDir string, opts BriefOptions) (*BriefSummary, error) {
 	if strings.TrimSpace(worktreeDir) == "" {
 		worktreeDir = "."
 	}
@@ -161,7 +175,7 @@ func BuildBrief(ctx context.Context, client *Client, worktreeDir string) (*Brief
 		}
 	}
 
-	linkedSummaries, currentConflicts := collectLinkedWorktreeBriefs(ctx, absDir, branch)
+	linkedSummaries, currentConflicts := collectLinkedWorktreeBriefsWithOptions(ctx, absDir, branch, opts.Full)
 	materials := listBriefMaterialFiles(absDir, 16)
 
 	var activeLeases []BriefLeaseSummary
@@ -207,9 +221,11 @@ func BuildBrief(ctx context.Context, client *Client, worktreeDir string) (*Brief
 	}
 
 	waveRoots := []string{absDir}
-	for _, wt := range linkedSummaries {
-		if strings.TrimSpace(wt.Path) != "" {
-			waveRoots = append(waveRoots, wt.Path)
+	if opts.Full {
+		for _, wt := range linkedSummaries {
+			if strings.TrimSpace(wt.Path) != "" {
+				waveRoots = append(waveRoots, wt.Path)
+			}
 		}
 	}
 	var wavePlan *openspec.WavePlanReport
@@ -320,55 +336,77 @@ func deriveBriefSkillStep(phase string, activeChangesCount, openTasksCount int, 
 	return harness.DeriveSkillStep(contracts.SDDPhase(phase), specSlug, localDrifted, activeChangesCount, openTasksCount)
 }
 
-func collectLinkedWorktreeBriefs(ctx context.Context, currentRoot, currentBranch string) ([]BriefWorktreeSummary, []BriefConflictWarning) {
+func collectLinkedWorktreeBriefsWithOptions(ctx context.Context, currentRoot, currentBranch string, full bool) ([]BriefWorktreeSummary, []BriefConflictWarning) {
 	wts, err := ListWorktrees(ctx, currentRoot, "")
 	if err != nil {
 		return nil, nil
 	}
 	baseBranch := detectBaseBranch(ctx, currentRoot)
-	var out []BriefWorktreeSummary
+	var filtered []WorktreeInfo
 	for _, wt := range wts {
 		if wt.Bare || canonicalPath(wt.Path) == currentRoot {
 			continue
 		}
-		phase := string(contracts.PhaseReview)
-		changeName := ""
-		taskID := ""
-		if wt.Session != nil {
-			if strings.TrimSpace(string(wt.Session.Phase)) != "" {
-				phase = string(wt.Session.Phase)
+		filtered = append(filtered, wt)
+	}
+	out := make([]BriefWorktreeSummary, len(filtered))
+	sem := make(chan struct{}, 6)
+	var wtWG sync.WaitGroup
+	for idx, wt := range filtered {
+		wtWG.Go(func() {
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			phase := string(contracts.PhaseReview)
+			changeName := ""
+			taskID := ""
+			if wt.Session != nil {
+				if strings.TrimSpace(string(wt.Session.Phase)) != "" {
+					phase = string(wt.Session.Phase)
+				}
+				changeName = strings.TrimSpace(wt.Session.SpecSlug)
+				taskID = strings.TrimSpace(wt.Session.TaskID)
 			}
-			changeName = strings.TrimSpace(wt.Session.SpecSlug)
-			taskID = strings.TrimSpace(wt.Session.TaskID)
-		}
-		var doneTasks, totalTasks int
-		if changes, err := ListOpenSpecChanges(wt.Path); err == nil && len(changes) > 0 {
-			if active := ResolveActiveChange(wt.Path, wt.Branch, wt.Session, changes); active != nil {
-				changeName = active.Name
-				doneTasks = active.DoneTasks
-				totalTasks = active.TotalTasks
+			var doneTasks, totalTasks int
+			if full || wt.Session != nil {
+				if changes, cErr := ListOpenSpecChanges(wt.Path); cErr == nil && len(changes) > 0 {
+					if active := ResolveActiveChange(wt.Path, wt.Branch, wt.Session, changes); active != nil {
+						changeName = active.Name
+						doneTasks = active.DoneTasks
+						totalTasks = active.TotalTasks
+					}
+				}
 			}
-		}
-		var touched []string
-		if !wt.IsMain && wt.Branch != "main" && wt.Branch != "master" {
-			touched = collectBriefTouchedFiles(ctx, wt.Path, baseBranch, 6)
-		}
-		out = append(out, BriefWorktreeSummary{
-			Path:         canonicalPath(wt.Path),
-			Branch:       wt.Branch,
-			Phase:        phase,
-			ChangeName:   changeName,
-			TaskID:       taskID,
-			DoneTasks:    doneTasks,
-			TotalTasks:   totalTasks,
-			DirtyCount:   wt.DirtyCount,
-			BehindMain:   countCommitsBehindMain(ctx, wt.Path),
-			TouchedFiles: touched,
+			var touched []string
+			if full && !wt.IsMain && wt.Branch != "main" && wt.Branch != "master" {
+				touched = collectBriefTouchedFiles(ctx, wt.Path, baseBranch, 6)
+			}
+			behind := 0
+			if full {
+				behind = countCommitsBehindMain(ctx, wt.Path)
+			}
+			out[idx] = BriefWorktreeSummary{
+				Path:         canonicalPath(wt.Path),
+				Branch:       wt.Branch,
+				Phase:        phase,
+				ChangeName:   changeName,
+				TaskID:       taskID,
+				DoneTasks:    doneTasks,
+				TotalTasks:   totalTasks,
+				DirtyCount:   wt.DirtyCount,
+				BehindMain:   behind,
+				TouchedFiles: touched,
+			}
 		})
+	}
+	wtWG.Wait()
+
+	// В быстром режиме на базовой ветке (main/master) не запускаем дорогой O(N^2) радар merge-tree.
+	if !full && (currentBranch == "" || currentBranch == "DETACHED" || currentBranch == "HEAD" || currentBranch == baseBranch) {
+		return out, nil
 	}
 
 	// Read-only радар конфликтов git merge-tree против базовой ветки и попарно между активными ветками
-	// (с ограничением по числу веток и общему таймауту, чтобы ctx status оставался быстрым).
+	// (с ограничением по числу веток и общему таймауту, чтобы ctx brief оставался быстрым).
 	mtCtx, mtCancel := context.WithTimeout(ctx, 5*time.Second)
 	defer mtCancel()
 	var currentConflicts []BriefConflictWarning
@@ -393,6 +431,9 @@ func collectLinkedWorktreeBriefs(ctx context.Context, currentRoot, currentBranch
 				Files:        res.ConflictFiles,
 			})
 		}
+	}
+	if !full {
+		return out, currentConflicts
 	}
 	const maxRadarWorktrees = 12
 	checkedCount := min(len(out), maxRadarWorktrees)
