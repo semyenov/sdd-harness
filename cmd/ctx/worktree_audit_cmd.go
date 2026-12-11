@@ -139,6 +139,9 @@ func (c *AuditStatusCmd) Run(cli *CLI) error {
 	}
 	fmt.Fprintf(cli.stdout(), "Producer ID: %s\n", spool.ProducerID())
 	fmt.Fprintf(cli.stdout(), "Ожидающих событий в буфере: %d\n", spool.PendingCount())
+	if q := spool.QuarantinedCount(); q > 0 {
+		fmt.Fprintf(cli.stdout(), "В карантине: %d (каталог audit_spool/quarantine/)\n", q)
+	}
 	fmt.Fprintf(cli.stdout(), "Неразрешенных маркеров: %d\n", len(markers))
 	for _, m := range markers {
 		fmt.Fprintf(cli.stdout(), "- action=%s session=%s agent=%s tool=%s phase=%s\n", m.ActionID, m.SessionID, m.AgentKind, m.ToolName, m.Phase)
@@ -149,7 +152,7 @@ func (c *AuditStatusCmd) Run(cli *CLI) error {
 type AuditReconcileCmd struct {
 	Session  string `help:"Идентификатор сессии для сверки (пусто = все сессии)"`
 	Reason   string `required:"" help:"Причина операторской сверки пробела аудита"`
-	Operator string `default:"dev" env:"SDD_ACTOR_ID" help:"Идентификатор оператора"`
+	Operator string `env:"SDD_ACTOR_ID" help:"Идентификатор оператора (по умолчанию определяется через /api/v1/me)"`
 	StateDir string `env:"SDD_HARNESS_STATE_DIR" help:"Каталог состояния CTX Daemon, содержащий audit_spool/ (по умолчанию ~/.ctx/state)"`
 }
 
@@ -158,13 +161,47 @@ func (c *AuditReconcileCmd) Run(cli *CLI) error {
 	if err != nil {
 		return err
 	}
-	if err := spool.ReconcileAuditGap(c.Session, c.Operator, c.Reason); err != nil {
+	operator := resolveAuditOperatorID(cli, c.Operator)
+	if err := spool.ReconcileAuditGap(c.Session, operator, c.Reason); err != nil {
 		return err
 	}
 	scope := c.Session
 	if scope == "" {
 		scope = "all"
 	}
-	fmt.Fprintf(cli.stdout(), "Операторская сверка аудита выполнена (session=%s, operator=%s)\n", scope, c.Operator)
+	fmt.Fprintf(cli.stdout(), "Операторская сверка аудита выполнена (session=%s, operator=%s)\n", scope, operator)
 	return nil
+}
+
+func isPlaceholderOperatorID(id string) bool {
+	switch strings.ToLower(strings.TrimSpace(id)) {
+	case "", "unknown", "dev", "agent-host":
+		return true
+	default:
+		return false
+	}
+}
+
+func resolveAuditOperatorID(cli *CLI, explicit string) string {
+	explicit = strings.TrimSpace(explicit)
+	if !isPlaceholderOperatorID(explicit) {
+		return explicit
+	}
+	if cli != nil {
+		if cl := cli.client(); cl != nil && strings.TrimSpace(cl.BaseURL) != "" && strings.TrimSpace(cl.Token) != "" {
+			meCtx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
+			me, err := cl.Me(meCtx)
+			cancel()
+			if err == nil && me != nil && !isPlaceholderOperatorID(me.ID) {
+				return strings.TrimSpace(me.ID)
+			}
+		}
+		if cfg, err := cli.resolvedConfig("", ""); err == nil && !isPlaceholderOperatorID(cfg.ActorID) {
+			return strings.TrimSpace(cfg.ActorID)
+		}
+	}
+	if explicit != "" {
+		return explicit
+	}
+	return "dev"
 }

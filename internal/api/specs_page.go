@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -173,6 +174,7 @@ func handleGetSpecsHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 		maintRows = append(maintRows, row)
 		maintByCap[rec.Capability] = row
 	}
+	allRepos, _ := deps.Repo.ListRepositories(req.Context())
 	activeMats, _ := deps.Repo.ListActiveMaterials(req.Context(), []contracts.ContextZone{contracts.ZoneConfirmed, contracts.ZoneTeam})
 	activeMatByID := make(map[string]store.MaterialRecord, len(activeMats))
 	for _, am := range activeMats {
@@ -230,6 +232,10 @@ func handleGetSpecsHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 			continue
 		}
 		maint := maintByCap[s.Slug]
+		itemURL := CanonicalSpecURLForRepo(s.RepoName, s.Slug, allRepos)
+		if canon, cErr := resolveSpecCanonicalURL(req.Context(), deps.Repo, &s); cErr == nil && canon != "" {
+			itemURL = canon
+		}
 		items = append(items, views.SpecOverviewItem{
 			Slug:              s.Slug,
 			RepoName:          s.RepoName,
@@ -245,7 +251,7 @@ func handleGetSpecsHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 			ApprovedBy:        approvedBy,
 			MaintainerActorID: maint.ReviewerActorID,
 			MaintainerName:    maint.ReviewerName,
-			URLPath:           CanonicalSpecURLForRepo(s.RepoName, s.Slug, registeredRepos),
+			URLPath:           itemURL,
 			UpdatedAt:         s.UpdatedAt.UTC().Format("2006-01-02 15:04 UTC"),
 		})
 	}
@@ -429,29 +435,32 @@ func handleDeleteMaintainerHTML(w http.ResponseWriter, req *http.Request, deps D
 	http.Redirect(w, req, "/specs", http.StatusSeeOther)
 }
 
-func loadAccessibleSpecContent(ctx context.Context, repo store.Repository, spec *store.SpecRecord) (bodyText, abstractL0, overviewL1 string, ok bool, serverErr error) {
-	if spec == nil {
-		return "", "", "", false, nil
+func parseSpecSlugParam(req *http.Request) (string, bool) {
+	rawSlug := chi.URLParam(req, "slug")
+	if req.URL.RawPath != "" {
+		unescaped, uErr := url.PathUnescape(rawSlug)
+		if uErr != nil {
+			return "", false
+		}
+		rawSlug = unescaped
 	}
-	bodyText = spec.BodyText
-	if strings.TrimSpace(spec.SourceMaterialID) != "" {
-		mat, mErr := repo.GetMaterial(ctx, spec.SourceMaterialID)
-		if mErr != nil {
-			if errors.Is(mErr, store.ErrNotFound) {
-				return "", "", "", false, nil
-			}
-			return "", "", "", false, mErr
-		}
-		if mat == nil || mat.Exposure != contracts.ExposureActive || (mat.Zone != contracts.ZoneConfirmed && mat.Zone != contracts.ZoneTeam) {
-			return "", "", "", false, nil
-		}
-		if strings.TrimSpace(bodyText) == "" {
-			bodyText = mat.BodyText
-		}
-		abstractL0 = strings.TrimSpace(mat.AbstractL0)
-		overviewL1 = strings.TrimSpace(mat.OverviewL1)
+	slug := strings.TrimSpace(rawSlug)
+	if slug == "" || len(slug) > 128 || strings.Contains(slug, "/") || strings.Contains(slug, "\\") || strings.Contains(slug, "..") {
+		return "", false
 	}
-	return bodyText, abstractL0, overviewL1, true, nil
+	return slug, true
+}
+
+func parseSpecRevisionParam(req *http.Request) (int64, bool) {
+	rawRev := strings.TrimSpace(chi.URLParam(req, "rev"))
+	if rawRev == "" {
+		return 0, false
+	}
+	rev, err := strconv.ParseInt(rawRev, 10, 64)
+	if err != nil || rev < 1 {
+		return 0, false
+	}
+	return rev, true
 }
 
 func buildSpecArchLinks(spec *store.SpecRecord, registeredRepos []store.RepositoryRecord) ([]views.SpecArchLink, []views.SpecArchComponentLink) {
@@ -562,19 +571,300 @@ func loadSpecConsumerRepos(ctx context.Context, repo store.Repository, spec *sto
 	return out
 }
 
-func handleGetCanonicalSpecHTML(w http.ResponseWriter, req *http.Request, deps Dependencies, res *authResult, _, _, repoID, slug string, requestedRev int64) {
-	ctx := req.Context()
-	spec, err := deps.Repo.GetSpecByRepoSlug(ctx, repoID, slug)
+func handleGetSpecHTML(w http.ResponseWriter, req *http.Request, deps Dependencies) {
+	req = req.WithContext(withResolvedRouteScope(req.Context(), resolvedRouteScope{Mode: routeScopeDirectEntity}))
+	// Аутентификация строго ДО чтения данных из БД.
+	res, err := authenticateHTTPRequest(req.Context(), deps.Repo, req)
 	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
+		renderLoginPage(w, req.Context())
+		return
+	}
+	slug, ok := parseSpecSlugParam(req)
+	if !ok {
+		renderErrorPage(w, req, deps, http.StatusBadRequest, "Некорректный идентификатор спецификации.")
+		return
+	}
+
+	ctx := req.Context()
+	// Legacy explicit ?repo= query parameter (never ctx_repo cookie!).
+	if req.URL != nil && req.URL.Query().Has("repo") {
+		explicitRepo := normalizeRepoFilter(req.URL.Query().Get("repo"))
+		spec, sErr := deps.Repo.GetSpecByRepoSlug(ctx, explicitRepo, slug)
+		if sErr != nil {
+			if errors.Is(sErr, store.ErrNotFound) {
+				renderErrorPage(w, req, deps, http.StatusNotFound, "Спецификация не найдена или недоступна.")
+				return
+			}
+			renderErrorPage(w, req, deps, http.StatusInternalServerError, "")
+			return
+		}
+		_, accessible, aErr := isSpecAccessible(ctx, deps.Repo, spec)
+		if aErr != nil {
+			renderErrorPage(w, req, deps, http.StatusInternalServerError, "")
+			return
+		}
+		if !accessible {
 			renderErrorPage(w, req, deps, http.StatusNotFound, "Спецификация не найдена или недоступна.")
 			return
 		}
+		if specRepoRef(spec) != "" {
+			if canon, cErr := resolveSpecCanonicalURL(ctx, deps.Repo, spec); cErr == nil && canon != "" {
+				writeCanonicalRedirect(w, req, canon, "repo")
+				return
+			}
+		}
+		renderSpecDetailHTML(w, req, deps, res, spec, nil, "", "")
+		return
+	}
+
+	allSpecs, err := deps.Repo.ListAllSpecs(ctx)
+	if err != nil {
 		renderErrorPage(w, req, deps, http.StatusInternalServerError, "")
 		return
 	}
-	bodyText, abstractL0, overviewL1, accessible, mErr := loadAccessibleSpecContent(ctx, deps.Repo, spec)
-	if mErr != nil {
+
+	var idMatch *store.SpecRecord
+	var slugMatches []store.SpecRecord
+	for i := range allSpecs {
+		item := allSpecs[i]
+		if item.ID != slug && item.Slug != slug {
+			continue
+		}
+		_, accessible, aErr := isSpecAccessible(ctx, deps.Repo, &item)
+		if aErr != nil {
+			renderErrorPage(w, req, deps, http.StatusInternalServerError, "")
+			return
+		}
+		if !accessible {
+			continue
+		}
+		if item.ID == slug && idMatch == nil {
+			cp := item
+			idMatch = &cp
+		}
+		if item.Slug == slug {
+			slugMatches = append(slugMatches, item)
+		}
+	}
+
+	if idMatch != nil {
+		if canon, cErr := resolveSpecCanonicalURL(ctx, deps.Repo, idMatch); cErr == nil && canon != "" {
+			writeCanonicalRedirect(w, req, canon, "repo")
+			return
+		}
+		if full, fErr := deps.Repo.GetSpecByRepoSlug(ctx, idMatch.RepoName, idMatch.Slug); fErr == nil {
+			renderSpecDetailHTML(w, req, deps, res, full, nil, "", "")
+			return
+		}
+	}
+
+	switch len(slugMatches) {
+	case 0:
+		renderErrorPage(w, req, deps, http.StatusNotFound, "Спецификация не найдена или недоступна.")
+		return
+	case 1:
+		m := slugMatches[0]
+		full, fErr := deps.Repo.GetSpecByRepoSlug(ctx, m.RepoName, m.Slug)
+		if fErr != nil {
+			if errors.Is(fErr, store.ErrNotFound) {
+				renderErrorPage(w, req, deps, http.StatusNotFound, "Спецификация не найдена или недоступна.")
+				return
+			}
+			renderErrorPage(w, req, deps, http.StatusInternalServerError, "")
+			return
+		}
+		_, accessible, aErr := isSpecAccessible(ctx, deps.Repo, full)
+		if aErr != nil {
+			renderErrorPage(w, req, deps, http.StatusInternalServerError, "")
+			return
+		}
+		if !accessible {
+			renderErrorPage(w, req, deps, http.StatusNotFound, "Спецификация не найдена или недоступна.")
+			return
+		}
+		if specRepoRef(full) == "" {
+			renderSpecDetailHTML(w, req, deps, res, full, nil, "", "")
+			return
+		}
+		if canon, cErr := resolveSpecCanonicalURL(ctx, deps.Repo, full); cErr == nil && canon != "" {
+			writeCanonicalRedirect(w, req, canon, "repo")
+			return
+		}
+		renderSpecDetailHTML(w, req, deps, res, full, nil, "", "")
+		return
+	default:
+		candidates := make([]views.DisambiguationCandidate, 0, len(slugMatches))
+		for i := range slugMatches {
+			m := slugMatches[i]
+			canon, cErr := resolveSpecCanonicalURL(ctx, deps.Repo, &m)
+			if cErr != nil || canon == "" {
+				canon = CanonicalSpecURLForRepo(m.RepoName, m.Slug, nil)
+			}
+			proj := ""
+			repoLabel := "Глобальная спецификация"
+			if ref := specRepoRef(&m); ref != "" {
+				proj, _ = resolveRepoProjectAndSlugForRecord(ctx, deps.Repo, ref, m.ProjectID)
+				repoLabel = ref
+			}
+			candidates = append(candidates, views.DisambiguationCandidate{
+				EntityLabel:  "Спецификация",
+				ProjectID:    proj,
+				RepoLabel:    repoLabel,
+				Title:        firstNonEmpty(strings.TrimSpace(m.Title), m.Slug),
+				StatusLabel:  specStatusLabel(m.Status),
+				Revision:     m.Revision,
+				CanonicalURL: canon,
+			})
+		}
+		renderDisambiguation(
+			w, req, deps, res,
+			"Выберите спецификацию",
+			"Спецификация с таким идентификатором найдена в нескольких репозиториях. Выберите нужную версию.",
+			slug,
+			candidates,
+		)
+	}
+}
+
+func handleGetGlobalSpecRevisionHTML(w http.ResponseWriter, req *http.Request, deps Dependencies) {
+	req = req.WithContext(withResolvedRouteScope(req.Context(), resolvedRouteScope{Mode: routeScopeDirectEntity}))
+	// Аутентификация строго ДО чтения данных из БД.
+	res, err := authenticateHTTPRequest(req.Context(), deps.Repo, req)
+	if err != nil {
+		renderLoginPage(w, req.Context())
+		return
+	}
+	slug, ok := parseSpecSlugParam(req)
+	if !ok {
+		renderErrorPage(w, req, deps, http.StatusNotFound, "Ревизия спецификации не найдена или недоступна.")
+		return
+	}
+	revNum, ok := parseSpecRevisionParam(req)
+	if !ok {
+		renderErrorPage(w, req, deps, http.StatusBadRequest, "Некорректный номер ревизии спецификации.")
+		return
+	}
+
+	ctx := req.Context()
+	allSpecs, err := deps.Repo.ListAllSpecs(ctx)
+	if err != nil {
+		renderErrorPage(w, req, deps, http.StatusInternalServerError, "")
+		return
+	}
+
+	type specRevMatch struct {
+		spec store.SpecRecord
+		rev  *store.SpecRevisionRecord
+	}
+	var idMatch *specRevMatch
+	var slugMatches []specRevMatch
+	for i := range allSpecs {
+		item := allSpecs[i]
+		if item.ID != slug && item.Slug != slug {
+			continue
+		}
+		_, accessible, aErr := isSpecAccessible(ctx, deps.Repo, &item)
+		if aErr != nil {
+			renderErrorPage(w, req, deps, http.StatusInternalServerError, "")
+			return
+		}
+		if !accessible {
+			continue
+		}
+		revRec, rErr := deps.Repo.GetSpecRevision(ctx, item.ID, revNum)
+		if rErr != nil {
+			if errors.Is(rErr, store.ErrNotFound) {
+				continue
+			}
+			renderErrorPage(w, req, deps, http.StatusInternalServerError, "")
+			return
+		}
+		if item.ID == slug && idMatch == nil {
+			idMatch = &specRevMatch{spec: item, rev: revRec}
+		}
+		if item.Slug == slug {
+			slugMatches = append(slugMatches, specRevMatch{spec: item, rev: revRec})
+		}
+	}
+
+	if idMatch != nil {
+		if canon, cErr := resolveSpecRevisionCanonicalURL(ctx, deps.Repo, &idMatch.spec, revNum); cErr == nil && canon != "" {
+			writeCanonicalRedirect(w, req, canon, "repo")
+			return
+		}
+	}
+
+	switch len(slugMatches) {
+	case 0:
+		renderErrorPage(w, req, deps, http.StatusNotFound, "Ревизия спецификации не найдена или недоступна.")
+		return
+	case 1:
+		m := slugMatches[0]
+		if specRepoRef(&m.spec) == "" {
+			full, fErr := deps.Repo.GetSpecByRepoSlug(ctx, m.spec.RepoName, m.spec.Slug)
+			if fErr != nil {
+				renderErrorPage(w, req, deps, http.StatusNotFound, "Ревизия спецификации не найдена или недоступна.")
+				return
+			}
+			renderSpecDetailHTML(w, req, deps, res, full, m.rev, "", "")
+			return
+		}
+		if canon, cErr := resolveSpecRevisionCanonicalURL(ctx, deps.Repo, &m.spec, revNum); cErr == nil && canon != "" {
+			writeCanonicalRedirect(w, req, canon, "repo")
+			return
+		}
+		renderErrorPage(w, req, deps, http.StatusNotFound, "Ревизия спецификации не найдена или недоступна.")
+		return
+	default:
+		candidates := make([]views.DisambiguationCandidate, 0, len(slugMatches))
+		for _, m := range slugMatches {
+			canon, cErr := resolveSpecRevisionCanonicalURL(ctx, deps.Repo, &m.spec, revNum)
+			if cErr != nil || canon == "" {
+				continue
+			}
+			proj := ""
+			repoLabel := "Глобальная спецификация"
+			if ref := specRepoRef(&m.spec); ref != "" {
+				proj, _ = resolveRepoProjectAndSlugForRecord(ctx, deps.Repo, ref, m.spec.ProjectID)
+				repoLabel = ref
+			}
+			candidates = append(candidates, views.DisambiguationCandidate{
+				EntityLabel:  "Спецификация",
+				ProjectID:    proj,
+				RepoLabel:    repoLabel,
+				Title:        firstNonEmpty(strings.TrimSpace(m.spec.Title), m.spec.Slug),
+				StatusLabel:  specStatusLabel(m.rev.Status),
+				Revision:     m.rev.Revision,
+				CanonicalURL: canon,
+			})
+		}
+		if len(candidates) == 0 {
+			renderErrorPage(w, req, deps, http.StatusNotFound, "Ревизия спецификации не найдена или недоступна.")
+			return
+		}
+		renderDisambiguation(
+			w, req, deps, res,
+			"Выберите ревизию спецификации",
+			"Найдено несколько доступных спецификаций с таким идентификатором и ревизией.",
+			fmt.Sprintf("%s (rev %d)", slug, revNum),
+			candidates,
+		)
+	}
+}
+
+func renderSpecDetailHTML(
+	w http.ResponseWriter,
+	req *http.Request,
+	deps Dependencies,
+	res *authResult,
+	spec *store.SpecRecord,
+	revRec *store.SpecRevisionRecord,
+	project string,
+	repoSlug string,
+) {
+	ctx := req.Context()
+	mat, accessible, aErr := isSpecAccessible(ctx, deps.Repo, spec)
+	if aErr != nil {
 		renderErrorPage(w, req, deps, http.StatusInternalServerError, "")
 		return
 	}
@@ -582,203 +872,31 @@ func handleGetCanonicalSpecHTML(w http.ResponseWriter, req *http.Request, deps D
 		renderErrorPage(w, req, deps, http.StatusNotFound, "Спецификация не найдена или недоступна.")
 		return
 	}
-	if requestedRev > 0 && requestedRev != spec.Revision {
-		renderErrorPage(w, req, deps, http.StatusNotFound, "Спецификация не найдена или недоступна.")
-		return
-	}
-	renderSpecDetailPage(w, req, deps, res, spec, bodyText, abstractL0, overviewL1, requestedRev)
-}
 
-func handleGetSpecHTML(w http.ResponseWriter, req *http.Request, deps Dependencies) {
-	// Аутентификация строго ДО чтения данных из БД.
-	res, err := authenticateHTTPRequest(req.Context(), deps.Repo, req)
-	if err != nil {
-		renderLoginPage(w, req.Context())
-		return
-	}
-	rawSlug := chi.URLParam(req, "slug")
-	if req.URL.RawPath != "" {
-		unescaped, uErr := url.PathUnescape(rawSlug)
-		if uErr != nil {
-			renderErrorPage(w, req, deps, http.StatusBadRequest, "Некорректный идентификатор спецификации.")
-			return
+	isPinned := revRec != nil
+	bodyText := spec.BodyText
+	displayStatus := spec.Status
+	displayRevision := spec.Revision
+	displaySHA := spec.CurrentSHA256
+	displayApprovedBy := spec.ApprovedBy
+	displayUpdatedAt := spec.UpdatedAt
+	var specAbstractL0, specOverviewL1 string
+
+	if isPinned {
+		bodyText = revRec.BodyMarkdown
+		displayStatus = revRec.Status
+		displayRevision = revRec.Revision
+		displaySHA = revRec.ContentSHA256
+		displayApprovedBy = revRec.ApprovedBy
+		displayUpdatedAt = revRec.CreatedAt
+	} else if mat != nil {
+		if strings.TrimSpace(bodyText) == "" {
+			bodyText = mat.BodyText
 		}
-		rawSlug = unescaped
+		specAbstractL0 = strings.TrimSpace(mat.AbstractL0)
+		specOverviewL1 = strings.TrimSpace(mat.OverviewL1)
 	}
-	slug := strings.TrimSpace(rawSlug)
-	if slug == "" || len(slug) > 128 || strings.Contains(slug, "/") || strings.Contains(slug, "\\") || strings.Contains(slug, "..") {
-		renderErrorPage(w, req, deps, http.StatusBadRequest, "Некорректный идентификатор спецификации.")
-		return
-	}
-
-	ctx := req.Context()
 	registeredRepos, _ := deps.Repo.ListRepositories(ctx)
-
-	// Старый маршрут /specs/{slug} НЕ зависит от cookie ctx_repo: учитывается только явный query ?repo=.
-	explicitRepo := normalizeRepoFilter(req.URL.Query().Get("repo"))
-	if explicitRepo != "" {
-		spec, gErr := deps.Repo.GetSpecByRepoSlug(ctx, explicitRepo, slug)
-		if gErr != nil {
-			if errors.Is(gErr, store.ErrNotFound) {
-				renderErrorPage(w, req, deps, http.StatusNotFound, "Спецификация не найдена или недоступна.")
-				return
-			}
-			renderErrorPage(w, req, deps, http.StatusInternalServerError, "")
-			return
-		}
-		bodyText, abstractL0, overviewL1, accessible, mErr := loadAccessibleSpecContent(ctx, deps.Repo, spec)
-		if mErr != nil {
-			renderErrorPage(w, req, deps, http.StatusInternalServerError, "")
-			return
-		}
-		if !accessible {
-			renderErrorPage(w, req, deps, http.StatusNotFound, "Спецификация не найдена или недоступна.")
-			return
-		}
-		canonicalURL := CanonicalSpecURLForRepo(spec.RepoName, spec.Slug, registeredRepos)
-		if strings.TrimSpace(spec.RepoName) != "" && !strings.HasPrefix(canonicalURL, "/specs/") {
-			w.Header().Set("Cache-Control", "no-store")
-			http.Redirect(w, req, canonicalURL, http.StatusFound)
-			return
-		}
-		renderSpecDetailPage(w, req, deps, res, spec, bodyText, abstractL0, overviewL1, 0)
-		return
-	}
-
-	allSpecs, lErr := deps.Repo.ListAllSpecs(ctx)
-	if lErr != nil {
-		renderErrorPage(w, req, deps, http.StatusInternalServerError, "")
-		return
-	}
-
-	// 1. Проверка старой UUID-ссылки (/specs/{uuid}): после проверки доступа редирект на канонический адрес.
-	for i := range allSpecs {
-		if allSpecs[i].ID == slug && strings.TrimSpace(allSpecs[i].Slug) != "" {
-			fullSpec, fErr := deps.Repo.GetSpecByRepoSlug(ctx, allSpecs[i].RepoName, allSpecs[i].Slug)
-			if fErr != nil {
-				if errors.Is(fErr, store.ErrNotFound) {
-					renderErrorPage(w, req, deps, http.StatusNotFound, "Спецификация не найдена или недоступна.")
-					return
-				}
-				renderErrorPage(w, req, deps, http.StatusInternalServerError, "")
-				return
-			}
-			_, _, _, accessible, mErr := loadAccessibleSpecContent(ctx, deps.Repo, fullSpec)
-			if mErr != nil {
-				renderErrorPage(w, req, deps, http.StatusInternalServerError, "")
-				return
-			}
-			if !accessible {
-				renderErrorPage(w, req, deps, http.StatusNotFound, "Спецификация не найдена или недоступна.")
-				return
-			}
-			w.Header().Set("Cache-Control", "no-store")
-			http.Redirect(w, req, CanonicalSpecURLForRepo(fullSpec.RepoName, fullSpec.Slug, registeredRepos), http.StatusFound)
-			return
-		}
-	}
-
-	// 2. Поиск всех доступных спецификаций с совпадающим slug (недоступные исключаются до подсчета).
-	type accessibleCandidate struct {
-		spec       *store.SpecRecord
-		bodyText   string
-		abstractL0 string
-		overviewL1 string
-	}
-	var candidates []accessibleCandidate
-	for i := range allSpecs {
-		if allSpecs[i].Slug != slug {
-			continue
-		}
-		fullSpec, fErr := deps.Repo.GetSpecByRepoSlug(ctx, allSpecs[i].RepoName, allSpecs[i].Slug)
-		if fErr != nil {
-			if errors.Is(fErr, store.ErrNotFound) {
-				continue
-			}
-			renderErrorPage(w, req, deps, http.StatusInternalServerError, "")
-			return
-		}
-		bodyText, abstractL0, overviewL1, accessible, mErr := loadAccessibleSpecContent(ctx, deps.Repo, fullSpec)
-		if mErr != nil {
-			renderErrorPage(w, req, deps, http.StatusInternalServerError, "")
-			return
-		}
-		if !accessible {
-			continue
-		}
-		candidates = append(candidates, accessibleCandidate{
-			spec:       fullSpec,
-			bodyText:   bodyText,
-			abstractL0: abstractL0,
-			overviewL1: overviewL1,
-		})
-	}
-
-	switch len(candidates) {
-	case 0:
-		renderErrorPage(w, req, deps, http.StatusNotFound, "Спецификация не найдена или недоступна.")
-		return
-	case 1:
-		chosen := candidates[0]
-		if strings.TrimSpace(chosen.spec.RepoName) != "" {
-			canonicalURL := CanonicalSpecURLForRepo(chosen.spec.RepoName, chosen.spec.Slug, registeredRepos)
-			if !strings.HasPrefix(canonicalURL, "/specs/") {
-				w.Header().Set("Cache-Control", "no-store")
-				http.Redirect(w, req, canonicalURL, http.StatusFound)
-				return
-			}
-		}
-		renderSpecDetailPage(w, req, deps, res, chosen.spec, chosen.bodyText, chosen.abstractL0, chosen.overviewL1, 0)
-		return
-	default:
-		sort.Slice(candidates, func(i, j int) bool {
-			if candidates[i].spec.RepoName != candidates[j].spec.RepoName {
-				return candidates[i].spec.RepoName < candidates[j].spec.RepoName
-			}
-			return candidates[i].spec.ID < candidates[j].spec.ID
-		})
-		options := make([]views.SpecDisambiguationOption, 0, len(candidates))
-		for _, c := range candidates {
-			title := strings.TrimSpace(c.spec.Title)
-			if title == "" {
-				title = c.spec.Slug
-			}
-			options = append(options, views.SpecDisambiguationOption{
-				SpecID:       c.spec.ID,
-				Slug:         c.spec.Slug,
-				RepoName:     c.spec.RepoName,
-				Title:        title,
-				Status:       string(c.spec.Status),
-				StatusLabel:  specStatusLabel(c.spec.Status),
-				Revision:     c.spec.Revision,
-				CanonicalURL: CanonicalSpecURLForRepo(c.spec.RepoName, c.spec.Slug, registeredRepos),
-				UpdatedAt:    c.spec.UpdatedAt.UTC().Format("2006-01-02 15:04 UTC"),
-			})
-		}
-		shell := buildNavShellForRequest(ctx, deps.Repo, res, req)
-		shell.BreadcrumbTitle = slug
-		shell.BreadcrumbSubtitle = "Выбор спецификации"
-		renderTempl(w, ctx, http.StatusOK, views.SpecDisambiguationPage(views.SpecDisambiguationPageData{
-			Shell:   toViewNavShell(shell),
-			Slug:    slug,
-			Options: options,
-		}, uiAssets.viewPaths()))
-		return
-	}
-}
-
-func renderSpecDetailPage(
-	w http.ResponseWriter,
-	req *http.Request,
-	deps Dependencies,
-	res *authResult,
-	spec *store.SpecRecord,
-	bodyText, specAbstractL0, specOverviewL1 string,
-	requestedRev int64,
-) {
-	ctx := req.Context()
-	registeredRepos, _ := deps.Repo.ListRepositories(ctx)
-
 	title := strings.TrimSpace(spec.Title)
 	if title == "" {
 		title = spec.Slug
@@ -814,27 +932,66 @@ func renderSpecDetailPage(
 		renderErrorPage(w, req, deps, http.StatusInternalServerError, "")
 		return
 	}
+
+	repoRef := specRepoRef(spec)
+	if repoRef != "" && (project == "" || repoSlug == "") {
+		project, repoSlug = resolveRepoProjectAndSlugForRecord(ctx, deps.Repo, repoRef, spec.ProjectID)
+	}
+
+	latestSpecURL := CanonicalSpecURLForRepo(spec.RepoName, spec.Slug, nil)
+	if u, uErr := contracts.URLSpec(project, repoSlug, spec.Slug); uErr == nil {
+		latestSpecURL = u
+	}
+	pinnedRevisionURL := ""
+	if displayRevision >= 1 {
+		if u, uErr := contracts.URLSpecRevision(project, repoSlug, spec.Slug, displayRevision); uErr == nil {
+			pinnedRevisionURL = u
+		}
+	}
+	canonicalPath := latestSpecURL
+	if isPinned && pinnedRevisionURL != "" {
+		canonicalPath = pinnedRevisionURL
+	}
+	repoSpecsURL := ""
+	backToSpecsURL := buildSpecsURL("all", "", spec.RepoName)
+	if project != "" && repoSlug != "" {
+		if u, uErr := contracts.URLRepoSpecs(project, repoSlug); uErr == nil {
+			repoSpecsURL = u
+			backToSpecsURL = u
+		}
+	}
+
+	var revisionLinks []views.SpecRevisionLink
+	if revs, rErr := deps.Repo.ListSpecRevisions(ctx, spec.ID); rErr == nil && len(revs) > 0 {
+		revisionLinks = make([]views.SpecRevisionLink, 0, len(revs))
+		for _, r := range revs {
+			revURL, uErr := contracts.URLSpecRevision(project, repoSlug, spec.Slug, r.Revision)
+			if uErr != nil {
+				continue
+			}
+			revisionLinks = append(revisionLinks, views.SpecRevisionLink{
+				Revision:    r.Revision,
+				StatusLabel: specStatusLabel(r.Status),
+				URLPath:     revURL,
+				IsCurrent:   isPinned && r.Revision == displayRevision,
+			})
+		}
+	}
+
 	csrf := ""
 	if res.Session != nil {
 		csrf = res.Session.CSRFToken
 	}
-	canOpenDecision := spec.Status != contracts.SpecApproved && res.AuthMode == "cookie" && res.Session != nil && res.Actor != nil && res.Actor.Role != contracts.RoleViewer
+	isHistorical := isPinned && displayRevision < spec.Revision
+	canOpenDecision := !isHistorical && displayStatus != contracts.SpecApproved && res.AuthMode == "cookie" && res.Session != nil && res.Actor != nil && res.Actor.Role != contracts.RoleViewer
 	shell := buildNavShellForRequest(ctx, deps.Repo, res, req)
 	shell.BreadcrumbTitle = spec.Slug
 	shell.BreadcrumbSubtitle = title
-	shell.BreadcrumbStatus = specStatusLabel(spec.Status)
-	if spec.Status == contracts.SpecApproved {
+	shell.BreadcrumbStatus = specStatusLabel(displayStatus)
+	if displayStatus == contracts.SpecApproved {
 		shell.BreadcrumbTone = "ok"
 	} else {
 		shell.BreadcrumbTone = "warn"
-	}
-
-	latestCanonicalPath := CanonicalSpecURLForRepo(spec.RepoName, spec.Slug, registeredRepos)
-	canonicalPath := latestCanonicalPath
-	if requestedRev > 0 {
-		if project, repoSeg, ok := resolveRepoCanonicalSegments(spec.RepoName, registeredRepos); ok {
-			canonicalPath = CanonicalSpecRevisionURL(project, repoSeg, spec.Slug, requestedRev)
-		}
 	}
 	repoArchURL := ""
 	if strings.TrimSpace(spec.RepoName) != "" {
@@ -843,39 +1000,52 @@ func renderSpecDetailPage(
 	linkedContainers, linkedComponents := buildSpecArchLinks(spec, registeredRepos)
 	consumerRepos := loadSpecConsumerRepos(ctx, deps.Repo, spec, registeredRepos)
 	relevantADRs := loadSpecRelevantADRs(ctx, deps.Repo, spec, registeredRepos, linkedContainers, linkedComponents)
+	var requestedRev int64
+	if isPinned {
+		requestedRev = displayRevision
+	}
 
 	renderTempl(w, ctx, http.StatusOK, views.SpecDetailPage(views.SpecDetailPageData{
-		Shell:               toViewNavShell(shell),
-		TOC:                 toc,
-		SpecID:              spec.ID,
-		SpecKind:            spec.SpecKind,
-		Slug:                spec.Slug,
-		RepoName:            spec.RepoName,
-		RepoArchURL:         repoArchURL,
-		BackToSpecsURL:      buildSpecsURL("all", "", spec.RepoName),
-		Title:               title,
-		Status:              string(spec.Status),
-		StatusLabel:         specStatusLabel(spec.Status),
-		Revision:            spec.Revision,
-		RequestedRevision:   requestedRev,
-		LatestCanonicalPath: latestCanonicalPath,
-		CurrentSHA256:       spec.CurrentSHA256,
-		ShortSHA:            shortSHA(spec.CurrentSHA256),
-		ApprovedBy:          spec.ApprovedBy,
-		ApprovedSHA256:      spec.ApprovedSHA256,
-		UpdatedAt:           spec.UpdatedAt.UTC().Format("2006-01-02 15:04 UTC"),
-		BodyHTML:            string(bodyHTML),
-		AbstractL0:          specAbstractL0,
-		OverviewHTML:        string(overviewHTML),
-		LinkedContainers:    linkedContainers,
-		LinkedComponents:    linkedComponents,
-		ConsumerRepos:       consumerRepos,
-		RelevantADRs:        relevantADRs,
-		RelatedDecisions:    relatedDecisions,
-		CanOpenDecision:     canOpenDecision,
-		CanonicalPath:       canonicalPath,
-		OpenDecisionPath:    "/specs/" + url.PathEscape(spec.Slug) + "/open-decision",
-		CSRFToken:           csrf,
+		Shell:                toViewNavShell(shell),
+		TOC:                  toc,
+		SpecID:               spec.ID,
+		SpecKind:             spec.SpecKind,
+		Slug:                 spec.Slug,
+		ProjectID:            project,
+		RepoSlug:             repoSlug,
+		RepoName:             spec.RepoName,
+		RepoSpecsURL:         repoSpecsURL,
+		RepoArchURL:          repoArchURL,
+		BackToSpecsURL:       backToSpecsURL,
+		Title:                title,
+		Status:               string(displayStatus),
+		StatusLabel:          specStatusLabel(displayStatus),
+		Revision:             displayRevision,
+		LatestRevision:       spec.Revision,
+		RequestedRevision:    requestedRev,
+		IsPinnedRevision:     isPinned,
+		IsHistoricalRevision: isHistorical,
+		LatestSpecURL:        latestSpecURL,
+		LatestCanonicalPath:  latestSpecURL,
+		PinnedRevisionURL:    pinnedRevisionURL,
+		Revisions:            revisionLinks,
+		CurrentSHA256:        displaySHA,
+		ShortSHA:             shortSHA(displaySHA),
+		ApprovedBy:           displayApprovedBy,
+		ApprovedSHA256:       spec.ApprovedSHA256,
+		UpdatedAt:            displayUpdatedAt.UTC().Format("2006-01-02 15:04 UTC"),
+		BodyHTML:             string(bodyHTML),
+		AbstractL0:           specAbstractL0,
+		OverviewHTML:         string(overviewHTML),
+		LinkedContainers:     linkedContainers,
+		LinkedComponents:     linkedComponents,
+		ConsumerRepos:        consumerRepos,
+		RelevantADRs:         relevantADRs,
+		RelatedDecisions:     relatedDecisions,
+		CanOpenDecision:      canOpenDecision,
+		CanonicalPath:        canonicalPath,
+		OpenDecisionPath:     "/specs/" + url.PathEscape(spec.Slug) + "/open-decision",
+		CSRFToken:            csrf,
 	}, uiAssets.viewPaths()))
 }
 
@@ -1040,7 +1210,7 @@ func filterSpecsByProjectScope(allSpecs []store.SpecRecord, repos []store.Reposi
 		if rn == "" {
 			continue
 		}
-		if _, ok := allowed[rn]; ok || strings.HasPrefix(rn, prefix) {
+		if _, ok := allowed[rn]; ok || strings.HasPrefix(rn, prefix) || strings.EqualFold(strings.TrimSpace(s.ProjectID), projectID) {
 			out = append(out, s)
 		}
 	}

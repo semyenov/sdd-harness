@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/sdd-harness/sdd-harness/internal/api"
+	"github.com/sdd-harness/sdd-harness/internal/store"
 )
 
 func TestDistributionRoutesVersionInstallAndDownloads(t *testing.T) {
@@ -163,5 +165,26 @@ func TestDownloadsAllowWindowsExeArtifacts(t *testing.T) {
 		if rec.Code != http.StatusBadRequest {
 			t.Fatalf("expected 400 for disallowed %s, got %d", name, rec.Code)
 		}
+	}
+}
+
+func TestSDD101Wave2_DistributionRoutesNotShadowedByUnifiedURLs(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "ctx-darwin-arm64"), []byte("bin-payload"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	r, _ := api.NewRouter(api.Dependencies{Repo: store.NewMemoryStore()})
+	registerDistributionRoutes(r, dir)
+
+	recInstall := httptest.NewRecorder()
+	r.ServeHTTP(recInstall, httptest.NewRequest(http.MethodGet, "http://ctx.team.internal/install.sh", nil))
+	if recInstall.Code != http.StatusOK || !strings.Contains(recInstall.Body.String(), "ctx.team.internal") {
+		t.Fatalf("/install.sh shadowed: status=%d body=%q", recInstall.Code, recInstall.Body.String())
+	}
+
+	recDL := httptest.NewRecorder()
+	r.ServeHTTP(recDL, httptest.NewRequest(http.MethodGet, "/downloads/ctx-darwin-arm64", nil))
+	if recDL.Code != http.StatusOK || recDL.Body.String() != "bin-payload" {
+		t.Fatalf("/downloads/ctx-darwin-arm64 shadowed: status=%d body=%q", recDL.Code, recDL.Body.String())
 	}
 }

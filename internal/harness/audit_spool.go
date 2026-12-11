@@ -51,6 +51,7 @@ type AuditSpool struct {
 	eventsDir            string
 	markersDir           string
 	reconciledDir        string
+	quarantineDir        string
 	producerPath         string
 	producerID           string
 	blockedSessions      map[string]string    // sessionID -> очищенная причина блокировки
@@ -79,7 +80,8 @@ func OpenAuditSpool(stateDir, configuredProducerID string) (*AuditSpool, error) 
 	eventsDir := filepath.Join(root, "events")
 	markersDir := filepath.Join(root, "markers")
 	reconciledDir := filepath.Join(root, "reconciled")
-	for _, dir := range []string{root, eventsDir, markersDir, reconciledDir} {
+	quarantineDir := filepath.Join(root, "quarantine")
+	for _, dir := range []string{root, eventsDir, markersDir, reconciledDir, quarantineDir} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return nil, fmt.Errorf("create audit spool dir: %w", err)
 		}
@@ -91,6 +93,7 @@ func OpenAuditSpool(stateDir, configuredProducerID string) (*AuditSpool, error) 
 		eventsDir:            eventsDir,
 		markersDir:           markersDir,
 		reconciledDir:        reconciledDir,
+		quarantineDir:        quarantineDir,
 		producerPath:         filepath.Join(root, "producer_id"),
 		blockedSessions:      make(map[string]string),
 		blockedSince:         make(map[string]time.Time),
@@ -783,9 +786,35 @@ func (s *AuditSpool) UnresolvedMarkers() ([]PendingActionMarker, error) {
 	return out, nil
 }
 
+// QuarantinedCount возвращает количество поврежденных или чужих записей, изолированных в audit_spool/quarantine/.
+func (s *AuditSpool) QuarantinedCount() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	entries, err := os.ReadDir(s.quarantineDir)
+	if err != nil {
+		return 0
+	}
+	n := 0
+	for _, e := range entries {
+		if !e.IsDir() && strings.HasSuffix(e.Name(), ".json") {
+			n++
+		}
+	}
+	return n
+}
+
 // FlushOnce читает до maxBatch записей из буфера, отправляет их пакетом audit.v1,
 // проверяет точное подтверждение фиксации и удаляет файлы буфера ТОЛЬКО при полном совпадении.
 func (s *AuditSpool) FlushOnce(ctx context.Context, httpClient *http.Client, controlPlaneURL, token string, maxBatch int) (int, error) {
+	return s.FlushOnceForActor(ctx, httpClient, controlPlaneURL, token, "", maxBatch)
+}
+
+// FlushOnceForActor отправляет до maxBatch записей буфера от имени подтвержденного authActorID:
+//   - локальные записи с placeholder actor_id ("", "unknown", "dev", "agent-host") перепривязываются на authActorID
+//     с пересчетом канонического RFC 8785 payload_hash (без потери событий);
+//   - битые JSON-файлы и записи другого не-placeholder пользователя изолируются в audit_spool/quarantine/;
+//   - при HTTP 403 на чистой пачке authActorID (отзыв producer_id) файлы удерживаются fail-closed.
+func (s *AuditSpool) FlushOnceForActor(ctx context.Context, httpClient *http.Client, controlPlaneURL, token, authActorID string, maxBatch int) (int, error) {
 	if strings.TrimSpace(controlPlaneURL) == "" {
 		return 0, nil
 	}
@@ -795,6 +824,8 @@ func (s *AuditSpool) FlushOnce(ctx context.Context, httpClient *http.Client, con
 	if maxBatch <= 0 {
 		maxBatch = 20
 	}
+	authActor := strings.TrimSpace(authActorID)
+	hasVerifiedActor := authActor != "" && !isPlaceholderActorID(authActor)
 
 	s.mu.Lock()
 	entries, err := os.ReadDir(s.eventsDir)
@@ -824,6 +855,7 @@ func (s *AuditSpool) FlushOnce(ctx context.Context, httpClient *http.Client, con
 	}
 	var records []SpooledAuditRecord
 	var selectedFiles []string
+	var quarantineFiles []string
 	for _, name := range files {
 		raw, err := eventsRoot.ReadFile(name)
 		if err != nil {
@@ -832,17 +864,35 @@ func (s *AuditSpool) FlushOnce(ctx context.Context, httpClient *http.Client, con
 			return 0, err
 		}
 		var rec SpooledAuditRecord
-		if err := json.Unmarshal(raw, &rec); err != nil {
-			_ = eventsRoot.Close()
-			s.mu.Unlock()
-			return 0, fmt.Errorf("corrupt spool record %s: %w", name, err)
+		if err := json.Unmarshal(raw, &rec); err != nil || len(rec.Payload) == 0 || !contracts.IsLowerUUIDv4(rec.EventID) {
+			quarantineFiles = append(quarantineFiles, name)
+			continue
+		}
+		if hasVerifiedActor {
+			recActor, _ := rec.Payload["actor_id"].(string)
+			if isPlaceholderActorID(recActor) {
+				if err := rebindPlaceholderActorRecord(&rec, authActor); err != nil {
+					quarantineFiles = append(quarantineFiles, name)
+					continue
+				}
+			} else if strings.TrimSpace(recActor) != authActor {
+				quarantineFiles = append(quarantineFiles, name)
+				continue
+			}
 		}
 		records = append(records, rec)
 		selectedFiles = append(selectedFiles, name)
 	}
 	_ = eventsRoot.Close()
+	for _, name := range quarantineFiles {
+		_ = s.quarantineEventFileLocked(name)
+	}
 	producerID := s.producerID
 	s.mu.Unlock()
+
+	if len(records) == 0 {
+		return 0, nil
+	}
 
 	batchID := strings.ToLower(uuid.NewString())
 	wireEvents := make([]contracts.AuditV1WireEvent, 0, len(records))
@@ -996,6 +1046,88 @@ func syncDir(dir string) {
 		_ = f.Sync()
 		_ = f.Close()
 	}
+}
+
+func (s *AuditSpool) quarantineEventFileLocked(name string) error {
+	if strings.TrimSpace(s.quarantineDir) == "" {
+		return nil
+	}
+	if err := os.MkdirAll(s.quarantineDir, 0o700); err != nil {
+		return err
+	}
+	_ = os.Chmod(s.quarantineDir, 0o700)
+	src := filepath.Join(s.eventsDir, name)
+	dst := filepath.Join(s.quarantineDir, name)
+	if err := os.Rename(src, dst); err != nil {
+		raw, rErr := os.ReadFile(src)
+		if rErr != nil {
+			return rErr
+		}
+		if wErr := writeFileDurableInDir(s.quarantineDir, name, raw, 0o600); wErr != nil {
+			return wErr
+		}
+		_ = removeFileInDir(s.eventsDir, name)
+	} else {
+		_ = os.Chmod(dst, 0o600)
+	}
+	syncDir(s.quarantineDir)
+	syncDir(s.eventsDir)
+	return nil
+}
+
+func rebindPlaceholderActorRecord(rec *SpooledAuditRecord, authActorID string) error {
+	if rec == nil || len(rec.Payload) == 0 {
+		return errors.New("empty audit spool record")
+	}
+	occRaw, _ := rec.Payload["occurred_at"].(string)
+	occAt, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(occRaw))
+	if err != nil {
+		return fmt.Errorf("parse occurred_at: %w", err)
+	}
+	var durMS int64
+	switch v := rec.Payload["duration_ms"].(type) {
+	case float64:
+		durMS = int64(v)
+	case int64:
+		durMS = v
+	case json.Number:
+		if n, nErr := v.Int64(); nErr == nil {
+			durMS = n
+		}
+	}
+	if durMS < 0 {
+		durMS = 0
+	}
+	strField := func(key string) string {
+		v, _ := rec.Payload[key].(string)
+		return v
+	}
+	ev := contracts.AuditEvent{
+		OccurredAt:    occAt.UTC(),
+		ActorID:       authActorID,
+		AgentKind:     strField("agent_kind"),
+		SessionID:     strField("session_id"),
+		Phase:         contracts.SDDPhase(strField("phase")),
+		HookEvent:     strField("hook_event"),
+		ToolName:      strField("tool_name"),
+		Decision:      strField("decision"),
+		Reason:        strField("reason"),
+		FilePath:      strField("file_path"),
+		FileSHA256:    strField("file_sha256"),
+		CommandSHA256: strField("command_sha256"),
+		DurationMS:    durMS,
+	}
+	payloadMap, err := contracts.CanonicalAuditPayloadMap(ev)
+	if err != nil {
+		return err
+	}
+	_, hashHex, err := contracts.CanonicalAuditPayloadBytes(ev)
+	if err != nil {
+		return err
+	}
+	rec.Payload = payloadMap
+	rec.PayloadHash = hashHex
+	return nil
 }
 
 func extractSanitizedAuditErrorDetail(respBytes []byte) string {

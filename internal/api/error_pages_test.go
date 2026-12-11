@@ -40,12 +40,43 @@ func assertStyledHTMLErrorResponse(t *testing.T, resp *http.Response, body strin
 
 func TestUIErrorPages_UnknownBrowserRoutes(t *testing.T) {
 	st := store.NewMemoryStore()
+	if err := st.UpsertActor(context.Background(), store.Actor{
+		ID:        "dev-1",
+		Name:      "Dev One",
+		Role:      contracts.RoleMember,
+		TokenHash: store.HashToken("dev-tok"),
+		Active:    true,
+	}); err != nil {
+		t.Fatalf("upsert actor: %v", err)
+	}
 	router, _ := NewRouter(Dependencies{Repo: st})
 	ts := httptest.NewServer(router)
 	defer ts.Close()
 
-	for _, path := range []string{"/nonexistent", "/t/some-task-id"} {
+	// Unauthenticated structurally unknown/reserved paths return styled 404 HTML immediately without DB access.
+	for _, path := range []string{"/nonexistent/unknown/path", "/inbox/nonexistent", "/t/some-task-id/reply"} {
 		resp, err := http.Get(ts.URL + path)
+		if err != nil {
+			t.Fatalf("GET %s: %v", path, err)
+		}
+		raw, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		body := string(raw)
+
+		assertStyledHTMLErrorResponse(t, resp, body, http.StatusNotFound)
+		if !strings.Contains(body, "404") || !strings.Contains(body, "Страница не найдена") {
+			t.Fatalf("GET %s: expected 404 Russian error page, got: %s", path, body[:min(len(body), 300)])
+		}
+	}
+
+	// Authenticated unknown project/repo and removed single-letter paths return styled 404 HTML.
+	for _, path := range []string{"/nonexistent", "/t/some-task-id"} {
+		req, err := http.NewRequest(http.MethodGet, ts.URL+path, nil)
+		if err != nil {
+			t.Fatalf("new request %s: %v", path, err)
+		}
+		req.Header.Set("Authorization", "Bearer dev-tok")
+		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
 			t.Fatalf("GET %s: %v", path, err)
 		}

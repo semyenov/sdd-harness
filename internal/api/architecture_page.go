@@ -41,15 +41,31 @@ func buildArchQueryURL(basePath, repoParam, view, stack string, drifted bool, co
 
 func registerArchitecturePageRoutes(r chi.Router, deps Dependencies) {
 	r.Get("/architecture", func(w http.ResponseWriter, req *http.Request) {
-		ctx := req.Context()
-		res, err := authenticateHTTPRequest(ctx, deps.Repo, req)
-		if err != nil || res == nil || res.Actor == nil {
-			renderLoginPage(w, ctx)
-			return
-		}
-		requestedRepo := resolveActiveRepo(req)
-		renderArchitecturePage(w, req, deps, res, requestedRepo, "/architecture")
+		handleGetArchitectureHTML(w, req, deps)
 	})
+}
+
+func handleGetArchitectureHTML(w http.ResponseWriter, req *http.Request, deps Dependencies) {
+	ctx := req.Context()
+	res, err := authenticateHTTPRequest(ctx, deps.Repo, req)
+	if err != nil || res == nil || res.Actor == nil {
+		renderLoginPage(w, ctx)
+		return
+	}
+	requestedRepo := resolveActiveRepo(req)
+	basePath := "/architecture"
+	if rs, ok := resolvedRouteScopeFromCtx(ctx); ok && rs.Mode == routeScopeExplicit {
+		if rs.RepoSlug != "" && rs.ProjectID != "" {
+			if p, uErr := contracts.URLRepoArchitecture(rs.ProjectID, rs.RepoSlug); uErr == nil {
+				basePath = p
+			}
+		} else if rs.ProjectID != "" {
+			if p, uErr := contracts.URLProjectArchitecture(rs.ProjectID); uErr == nil {
+				basePath = p
+			}
+		}
+	}
+	renderArchitecturePage(w, req, deps, res, requestedRepo, basePath)
 }
 
 func renderArchitecturePage(w http.ResponseWriter, req *http.Request, deps Dependencies, res *authResult, requestedRepo, basePath string) {

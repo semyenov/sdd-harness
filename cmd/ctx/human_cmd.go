@@ -275,7 +275,7 @@ func (c *RejectCmd) Run(cli *CLI) error {
 type UnlockCmd struct {
 	Reason   string `arg:"" optional:"" help:"Необязательная причина снятия блокировки аудита"`
 	Session  string `help:"Опциональный ID сессии (по умолчанию все заблокированные сессии)"`
-	Operator string `default:"dev" env:"SDD_ACTOR_ID" help:"Идентификатор оператора"`
+	Operator string `env:"SDD_ACTOR_ID" help:"Идентификатор оператора (по умолчанию определяется через /api/v1/me)"`
 	StateDir string `env:"SDD_HARNESS_STATE_DIR" help:"Каталог состояния CTX Daemon, содержащий audit_spool/ (по умолчанию ~/.ctx/state)"`
 	Yes      bool   `short:"y" help:"Снять блокировку без интерактивного подтверждения"`
 }
@@ -350,7 +350,8 @@ func (c *UnlockCmd) Run(cli *CLI) error {
 	if strings.TrimSpace(reason) == "" {
 		reason = harness.BuildDefaultUnlockReason(markers)
 	}
-	if err := spool.ReconcileAuditGap(c.Session, c.Operator, reason); err != nil {
+	operator := resolveAuditOperatorID(cli, c.Operator)
+	if err := spool.ReconcileAuditGap(c.Session, operator, reason); err != nil {
 		return err
 	}
 	fmt.Fprintln(cli.stdout(), "Блокировка аудита снята.")

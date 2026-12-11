@@ -15,19 +15,90 @@ import (
 )
 
 func handleGetTaskThreadHTML(w http.ResponseWriter, req *http.Request, deps Dependencies) {
-	parsed, err := uuid.Parse(strings.TrimSpace(chi.URLParam(req, "task_id")))
-	if err != nil {
-		renderErrorPage(w, req, deps, http.StatusBadRequest, "Некорректный идентификатор задачи.")
-		return
-	}
-	taskID := parsed.String()
-
+	req = req.WithContext(withResolvedRouteScope(req.Context(), resolvedRouteScope{Mode: routeScopeDirectEntity}))
+	// Аутентификация строго ДО чтения данных из БД.
 	res, err := authenticateHTTPRequest(req.Context(), deps.Repo, req)
 	if err != nil {
 		renderLoginPage(w, req.Context())
 		return
 	}
 
+	rawParam := strings.TrimSpace(chi.URLParam(req, "task_id"))
+	if _, vErr := contracts.ValidateURLLeafIdentifier(rawParam); vErr != nil {
+		renderErrorPage(w, req, deps, http.StatusNotFound, "Задача не найдена или недоступна.")
+		return
+	}
+
+	if parsed, pErr := uuid.Parse(rawParam); pErr == nil {
+		taskID := parsed.String()
+		task, tErr := deps.Repo.GetTask(req.Context(), taskID)
+		if tErr != nil {
+			if errors.Is(tErr, store.ErrNotFound) {
+				renderErrorPage(w, req, deps, http.StatusNotFound, "Задача не найдена или недоступна.")
+				return
+			}
+			renderErrorPage(w, req, deps, http.StatusInternalServerError, "")
+			return
+		}
+		if canonical, cErr := resolveTaskCanonicalURL(req.Context(), deps.Repo, task); cErr == nil && canonical != "" {
+			writeCanonicalRedirect(w, req, canonical)
+			return
+		}
+		renderTaskThreadHTML(w, req, deps, res, taskID)
+		return
+	}
+
+	// Non-UUID: case-insensitive ticket_key lookup across accessible tasks.
+	allTasks, lErr := deps.Repo.ListTasks(req.Context(), store.TaskFilter{Limit: 1000})
+	if lErr != nil {
+		renderErrorPage(w, req, deps, http.StatusInternalServerError, "")
+		return
+	}
+	var matches []contracts.Task
+	for _, t := range allTasks {
+		if strings.TrimSpace(t.TicketKey) != "" && strings.EqualFold(strings.TrimSpace(t.TicketKey), rawParam) {
+			matches = append(matches, t)
+		}
+	}
+	switch len(matches) {
+	case 0:
+		renderErrorPage(w, req, deps, http.StatusNotFound, "Задача не найдена или недоступна.")
+		return
+	case 1:
+		t := matches[0]
+		if canonical, cErr := resolveTaskCanonicalURL(req.Context(), deps.Repo, &t); cErr == nil && canonical != "" {
+			writeCanonicalRedirect(w, req, canonical)
+			return
+		}
+		renderTaskThreadHTML(w, req, deps, res, t.ID)
+		return
+	default:
+		candidates := make([]views.DisambiguationCandidate, 0, len(matches))
+		for _, t := range matches {
+			proj := resolveTaskProjectKey(req.Context(), deps.Repo, &t)
+			canon, cErr := resolveTaskCanonicalURL(req.Context(), deps.Repo, &t)
+			if cErr != nil || canon == "" {
+				canon = "/tasks/" + t.ID
+			}
+			candidates = append(candidates, views.DisambiguationCandidate{
+				EntityLabel:  "Задача",
+				ProjectID:    proj,
+				Title:        firstNonEmpty(strings.TrimSpace(t.Title), t.TicketKey, t.ID),
+				StatusLabel:  taskStatusLabel(t.Status),
+				CanonicalURL: canon,
+			})
+		}
+		renderDisambiguation(
+			w, req, deps, res,
+			"Выберите задачу",
+			"Найдено несколько задач с таким ключом в разных проектах. Выберите нужную задачу.",
+			rawParam,
+			candidates,
+		)
+	}
+}
+
+func renderTaskThreadHTML(w http.ResponseWriter, req *http.Request, deps Dependencies, res *authResult, taskID string) {
 	viewFilter := normalizeThreadViewFilter(req.URL.Query().Get("view"))
 	view, status, err := buildTaskThreadView(req.Context(), deps, taskID, res, viewFilter, "")
 	if err != nil {
@@ -47,7 +118,10 @@ func handlePostTaskThreadReplyHTML(w http.ResponseWriter, req *http.Request, dep
 		renderErrorPage(w, req, deps, http.StatusBadRequest, "Некорректный идентификатор задачи.")
 		return
 	}
-	taskID := parsed.String()
+	handlePostTaskThreadReplyForTaskID(w, req, deps, parsed.String(), "/tasks/"+parsed.String())
+}
+
+func handlePostTaskThreadReplyForTaskID(w http.ResponseWriter, req *http.Request, deps Dependencies, taskID, redirectBase string) {
 
 	res, err := authenticateHTTPRequest(req.Context(), deps.Repo, req)
 	if err != nil {
@@ -324,7 +398,10 @@ func handlePostTaskThreadReplyHTML(w http.ResponseWriter, req *http.Request, dep
 		}})
 	}
 
-	http.Redirect(w, req, "/tasks/"+taskID+"#msg-"+created.ID, http.StatusSeeOther)
+	if strings.TrimSpace(redirectBase) == "" {
+		redirectBase = "/tasks/" + taskID
+	}
+	http.Redirect(w, req, redirectBase+"#msg-"+created.ID, http.StatusSeeOther)
 }
 
 func taskStatusLabel(status contracts.TaskStatus) string {

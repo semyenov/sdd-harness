@@ -225,7 +225,6 @@ func NewRouter(deps Dependencies) (chi.Router, huma.API) {
 	registerAdmissionAndAuditRoutes(humaAPI, deps)
 	registerAuditV1Route(r, deps)
 	registerRecoveryAndSSERoutes(r, deps, sseHub)
-	registerCanonicalURLRoutes(r, deps)
 
 	// Монтируем Streamable HTTP MCP на /mcp с той же токен-аутентификацией.
 	mcpHandler := sddmcp.NewHandler(deps.Repo, deps.OV, deps.Scanner)
@@ -248,6 +247,9 @@ func NewRouter(deps Dependencies) (chi.Router, huma.API) {
 		mCtx = store.WithProposalExecutor(mCtx, exec.Kind, exec.AgentKind, exec.SessionID)
 		mcpHandler.ServeHTTP(w, req.WithContext(mCtx))
 	}))
+
+	// Иерархические маршруты SDD-101 регистрируются строго после статических системных префиксов.
+	registerUnifiedURLRoutes(r, deps)
 
 	r.NotFound(func(w http.ResponseWriter, req *http.Request) {
 		renderErrorPage(w, req, deps, http.StatusNotFound, "")

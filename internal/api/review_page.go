@@ -28,13 +28,7 @@ func registerReviewPageRoute(r chi.Router, deps Dependencies) {
 }
 
 func handleGetReviewPageHTML(w http.ResponseWriter, req *http.Request, deps Dependencies) {
-	parsed, err := uuid.Parse(strings.TrimSpace(chi.URLParam(req, "id")))
-	if err != nil {
-		renderErrorPage(w, req, deps, http.StatusBadRequest, "Некорректный идентификатор задачи.")
-		return
-	}
-	id := parsed.String()
-
+	req = req.WithContext(withResolvedRouteScope(req.Context(), resolvedRouteScope{Mode: routeScopeDirectEntity}))
 	// Аутентификация ДО чтения из БД — исключаем existence oracle по UUID задачи.
 	res, err := authenticateHTTPRequest(req.Context(), deps.Repo, req)
 	if err != nil {
@@ -42,15 +36,79 @@ func handleGetReviewPageHTML(w http.ResponseWriter, req *http.Request, deps Depe
 		return
 	}
 
-	task, err := deps.Repo.GetTask(req.Context(), id)
-	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			renderErrorPage(w, req, deps, http.StatusNotFound, "Страница согласования не найдена или недоступна.")
-			return
-		}
-		renderErrorPage(w, req, deps, http.StatusInternalServerError, "")
+	rawParam := strings.TrimSpace(chi.URLParam(req, "id"))
+	if _, vErr := contracts.ValidateURLLeafIdentifier(rawParam); vErr != nil {
+		renderErrorPage(w, req, deps, http.StatusNotFound, "Страница согласования не найдена или недоступна.")
 		return
 	}
+
+	var task *contracts.Task
+	if parsed, pErr := uuid.Parse(rawParam); pErr == nil {
+		task, err = deps.Repo.GetTask(req.Context(), parsed.String())
+		if err != nil {
+			if errors.Is(err, store.ErrNotFound) {
+				renderErrorPage(w, req, deps, http.StatusNotFound, "Страница согласования не найдена или недоступна.")
+				return
+			}
+			renderErrorPage(w, req, deps, http.StatusInternalServerError, "")
+			return
+		}
+	} else {
+		allTasks, lErr := deps.Repo.ListTasks(req.Context(), store.TaskFilter{Limit: 1000})
+		if lErr != nil {
+			renderErrorPage(w, req, deps, http.StatusInternalServerError, "")
+			return
+		}
+		var matches []contracts.Task
+		for _, t := range allTasks {
+			if strings.TrimSpace(t.TicketKey) != "" && strings.EqualFold(strings.TrimSpace(t.TicketKey), rawParam) {
+				matches = append(matches, t)
+			}
+		}
+		switch len(matches) {
+		case 0:
+			renderErrorPage(w, req, deps, http.StatusNotFound, "Страница согласования не найдена или недоступна.")
+			return
+		case 1:
+			t := matches[0]
+			task = &t
+		default:
+			candidates := make([]views.DisambiguationCandidate, 0, len(matches))
+			for _, t := range matches {
+				proj := resolveTaskProjectKey(req.Context(), deps.Repo, &t)
+				canon, cErr := resolveReviewCanonicalURL(req.Context(), deps.Repo, &t)
+				if cErr != nil || canon == "" {
+					canon = "/reviews/" + t.ID
+				}
+				canon = buildRedirectLocation(canon, req.URL.Query())
+				candidates = append(candidates, views.DisambiguationCandidate{
+					EntityLabel:  "Согласование",
+					ProjectID:    proj,
+					Title:        firstNonEmpty(strings.TrimSpace(t.Title), t.TicketKey, t.ID),
+					StatusLabel:  taskStatusLabel(t.Status),
+					CanonicalURL: canon,
+				})
+			}
+			renderDisambiguation(
+				w, req, deps, res,
+				"Выберите страницу согласования",
+				"Найдено несколько задач с таким ключом в разных проектах. Выберите нужную задачу.",
+				rawParam,
+				candidates,
+			)
+			return
+		}
+	}
+
+	if canonical, cErr := resolveReviewCanonicalURL(req.Context(), deps.Repo, task); cErr == nil && canonical != "" {
+		writeCanonicalRedirect(w, req, canonical)
+		return
+	}
+	renderReviewPageHTML(w, req, deps, res, task)
+}
+
+func renderReviewPageHTML(w http.ResponseWriter, req *http.Request, deps Dependencies, res *authResult, task *contracts.Task) {
+	id := task.ID
 
 	snapshot := strings.TrimSpace(req.URL.Query().Get("snapshot"))
 	returnTo := safeInboxReturnPath(req.URL.Query().Get("return_to"))

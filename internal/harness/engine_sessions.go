@@ -265,7 +265,7 @@ func refreshSessionFromDisk(s *SessionBinding) {
 	if loaded.RepoName != "" {
 		s.RepoName = loaded.RepoName
 	}
-	if loaded.ActorID != "" {
+	if loaded.ActorID != "" && (!isPlaceholderActorID(loaded.ActorID) || isPlaceholderActorID(s.ActorID)) {
 		s.ActorID = loaded.ActorID
 	}
 	if loaded.MaxStopRetries > 0 {

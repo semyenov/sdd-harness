@@ -1,0 +1,63 @@
+package views
+
+// RepoOverviewPageData holds typed view data for GET /{project}/{repo}.
+type RepoOverviewPageData struct {
+	Shell         NavShell
+	ProjectID     string
+	ProjectURL    string
+	RepoSlug      string
+	RepoID        string
+	DisplayName   string
+	Stack         string
+	Kind          string
+	DefaultBranch string
+	Sections      []ProjectSectionLink
+}
+
+templ RepoOverviewPage(data RepoOverviewPageData, assets AssetPaths) {
+	@BaseLayout(LayoutConfig{
+		Title:     data.RepoID + " -- Репозиторий -- CTX",
+		ActiveNav: "projects",
+		Shell:     &data.Shell,
+		Assets:    assets,
+	}) {
+		<div id="repo-overview-region" class="space-y-5" data-repo-overview={ data.RepoID }>
+			<header class="space-y-1.5">
+				<div class="text-[12px] text-muted">
+					<a href="/projects" class="text-muted hover:text-text-strong no-underline">Проекты</a>
+					<span class="mx-1.5">/</span>
+					<a href={ templ.SafeURL(data.ProjectURL) } class="font-mono text-muted hover:text-text-strong no-underline">{ data.ProjectID }</a>
+					<span class="mx-1.5">/</span>
+					<span class="font-mono text-text-strong">{ data.RepoSlug }</span>
+				</div>
+				<h1 class="text-[22px] font-semibold tracking-tight text-text-strong m-0">
+					if data.DisplayName != "" {
+						{ data.DisplayName }
+					} else {
+						{ data.RepoID }
+					}
+				</h1>
+				<div class="flex flex-wrap items-center gap-2 text-[12px] text-muted">
+					<span class="inline-flex items-center px-2 py-0.5 rounded-md font-mono bg-surface border border-border text-text-strong">{ data.RepoID }</span>
+					if data.Stack != "" {
+						<span class="inline-flex items-center px-2 py-0.5 rounded-md bg-surface border border-border">{ data.Stack }</span>
+					}
+					if data.Kind != "" {
+						<span class="inline-flex items-center px-2 py-0.5 rounded-md bg-surface border border-border">{ data.Kind }</span>
+					}
+					if data.DefaultBranch != "" {
+						<span class="inline-flex items-center px-2 py-0.5 rounded-md font-mono bg-surface border border-border">{ data.DefaultBranch }</span>
+					}
+				</div>
+			</header>
+			<nav class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3" aria-label="Разделы репозитория" hx-boost="true">
+				for _, sec := range data.Sections {
+					<a href={ templ.SafeURL(sec.URLPath) } class="rounded-xl border border-border bg-card hover:border-border-strong px-4 py-3 text-[13.5px] font-medium text-text-strong no-underline flex items-center justify-between gap-2">
+						<span>{ sec.Label }</span>
+						<span class="text-muted" aria-hidden="true">&rarr;</span>
+					</a>
+				}
+			</nav>
+		</div>
+	}
+}

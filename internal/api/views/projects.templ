@@ -1,0 +1,98 @@
+package views
+
+import "strconv"
+
+// ProjectDirectoryRepoItem represents a repository link inside a project card on /projects.
+type ProjectDirectoryRepoItem struct {
+	RepoID      string
+	RepoSlug    string
+	DisplayName string
+	Stack       string
+	Kind        string
+	URLPath     string
+}
+
+// ProjectDirectoryItem represents a project card on GET /projects.
+type ProjectDirectoryItem struct {
+	ProjectID string
+	URLPath   string
+	TasksURL  string
+	SpecsURL  string
+	ArchURL   string
+	ADRsURL   string
+	Repos     []ProjectDirectoryRepoItem
+}
+
+// ProjectsPageData holds typed view data for GET /projects.
+type ProjectsPageData struct {
+	Shell    NavShell
+	Projects []ProjectDirectoryItem
+}
+
+templ ProjectsPage(data ProjectsPageData, assets AssetPaths) {
+	@BaseLayout(LayoutConfig{
+		Title:     "Проекты -- CTX",
+		ActiveNav: "projects",
+		Shell:     &data.Shell,
+		Assets:    assets,
+	}) {
+		<div id="projects-region" class="space-y-4">
+			<header class="flex flex-wrap items-center justify-between gap-3">
+				<div>
+					<h1 class="text-[22px] font-semibold tracking-tight text-text-strong m-0">Проекты</h1>
+					<p class="text-[13px] text-muted mt-1 m-0">Доступные проекты и зарегистрированные репозитории с каноническими адресами.</p>
+				</div>
+				<span class="inline-flex items-center px-2.5 py-1 rounded-full text-[12px] font-medium bg-surface text-muted border border-border">
+					{ strconv.Itoa(len(data.Projects)) }
+				</span>
+			</header>
+			if len(data.Projects) == 0 {
+				@EmptyState("architecture", "Проекты еще не зарегистрированы", "Зарегистрируйте первый репозиторий через ctx repo sync или API.", "ctx repo sync")
+			} else {
+				<div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+					for _, proj := range data.Projects {
+						<article class="tg-ucard rounded-xl border border-border bg-card overflow-hidden flex flex-col">
+							<div class="tg-ucard-head px-4 py-2 bg-surface/40 border-b border-border flex items-center justify-between gap-2 text-[12px]">
+								<div class="tg-ucard-head-start flex items-center gap-2 min-w-0">
+									<a href={ templ.SafeURL(proj.URLPath) } class="font-mono font-semibold text-text-strong hover:text-accent no-underline truncate">{ proj.ProjectID }</a>
+								</div>
+								<div class="tg-ucard-head-end text-muted shrink-0">
+									Репозиториев: { strconv.Itoa(len(proj.Repos)) }
+								</div>
+							</div>
+							<div class="tg-ucard-body px-4 py-3 flex-1 space-y-2.5">
+								if len(proj.Repos) > 0 {
+									<ul class="list-none m-0 p-0 flex flex-wrap gap-1.5">
+										for _, rr := range proj.Repos {
+											<li>
+												<a href={ templ.SafeURL(rr.URLPath) } class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border border-border bg-surface/60 hover:border-border-strong text-[12px] font-mono text-text-strong no-underline">
+													<span>{ rr.RepoSlug }</span>
+													if rr.Stack != "" {
+														<span class="text-[11px] font-sans text-muted">{ rr.Stack }</span>
+													}
+												</a>
+											</li>
+										}
+									</ul>
+								} else {
+									<p class="m-0 text-[12.5px] text-muted">Нет зарегистрированных репозиториев.</p>
+								}
+							</div>
+							<div class="tg-ucard-foot px-4 py-2 bg-surface/20 border-t border-border/60 flex flex-wrap items-center justify-between gap-2 text-[12px]">
+								<div class="tg-ucard-foot-meta flex flex-wrap items-center gap-2.5">
+									<a href={ templ.SafeURL(proj.TasksURL) } class="text-muted hover:text-text-strong no-underline">Задачи</a>
+									<a href={ templ.SafeURL(proj.SpecsURL) } class="text-muted hover:text-text-strong no-underline">Спецификации</a>
+									<a href={ templ.SafeURL(proj.ArchURL) } class="text-muted hover:text-text-strong no-underline">Архитектура</a>
+									<a href={ templ.SafeURL(proj.ADRsURL) } class="text-muted hover:text-text-strong no-underline">ADR</a>
+								</div>
+								<div class="tg-ucard-foot-actions">
+									<a href={ templ.SafeURL(proj.URLPath) } class="inline-flex items-center px-2.5 py-1 rounded-md border border-border bg-bg hover:bg-surface text-[12px] font-medium text-text-strong no-underline">Открыть проект</a>
+								</div>
+							</div>
+						</article>
+					}
+				</div>
+			}
+		</div>
+	}
+}
