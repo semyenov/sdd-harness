@@ -477,28 +477,28 @@ CLI-команды `ctx pack`, `ctx search`, `ctx agent propose`, `ctx agent pag
 - **WHEN** CLI разбирает аргументы
 - **THEN** оба флага `--task` и `--task-id` привязываются к идентификатору задачи без ошибок неизвестного флага
 
-### Requirement: Bounded SSE response header timeout and non-200 body draining
-When `Client.StreamEvents` (`internal/ctxclient/sse.go`) opens an SSE stream, it MUST use a cloned `*http.Transport` configured with a bounded `ResponseHeaderTimeout` (default `15s`, overridable via `SSEOptions.ResponseHeaderTimeout`) without mutating `http.DefaultTransport` or the caller's `Client.HTTP.Transport`, so stalled servers that accept TCP without sending HTTP headers trigger timeout and reconnect instead of blocking forever.
-When `streamOnce` or `ListEventsOnce` receives a non-200 (or `>= 400`) HTTP response, it SHALL read a capped error body (up to `4096` bytes), drain any small remainder up to a safe cap before closing `resp.Body` for connection reuse, and populate `*APIError.Body` with the trimmed non-empty response body (falling back to `resp.Status`).
+### Requirement: Ограниченный таймаут заголовков ответа SSE и чтение тела ошибок non-200
+Когда `Client.StreamEvents` (`internal/ctxclient/sse.go`) открывает SSE-поток, он MUST использовать клонированный `*http.Transport` с ограниченным `ResponseHeaderTimeout` (по умолчанию `15s`, переопределяется через `SSEOptions.ResponseHeaderTimeout`) без мутации `http.DefaultTransport` или `Client.HTTP.Transport` вызывающей стороны, чтобы зависшие серверы, принимающие TCP без отправки HTTP-заголовков, срабатывали по таймауту и переподключались вместо бесконечного ожидания.
+Когда `streamOnce` или `ListEventsOnce` получает HTTP-ответ не 200 (или `>= 400`), он SHALL прочитать ограниченное тело ошибки (до `4096` байт), вычитать небольшой остаток в пределах безопасного лимита перед закрытием `resp.Body` для переиспользования соединения и заполнить `*APIError.Body` обрезанным непустым текстом ответа (с откатом к `resp.Status`).
 
-#### Scenario: Stalled SSE response headers trigger timeout and reconnect
-- **GIVEN** an `httptest.Server` whose first `/api/v1/events` request blocks before writing response headers and whose second request streams a valid SSE event
-- **WHEN** `Client.StreamEvents` runs with a short `ResponseHeaderTimeout` and `InitialBackoff`
-- **THEN** the first attempt times out and emits `SSEReconnecting`
-- **AND** the second attempt connects and delivers the SSE event
+#### Scenario: Зависшие заголовки SSE-ответа вызывают таймаут и переподключение
+- **GIVEN** сервер `httptest.Server`, первый запрос которого к `/api/v1/events` блокируется до отправки заголовков ответа, а второй запрос отдает валидное SSE-событие
+- **WHEN** `Client.StreamEvents` запускается с короткими `ResponseHeaderTimeout` и `InitialBackoff`
+- **THEN** первая попытка завершается по таймауту и порождает `SSEReconnecting`
+- **AND** вторая попытка подключается и доставляет SSE-событие
 
-#### Scenario: Non-200 SSE response drains capped body and surfaces error text
-- **GIVEN** an `httptest.Server` returning HTTP `503` with response body `backend overloaded` on `/api/v1/events`
-- **WHEN** `streamOnce` or `ListEventsOnce` calls `/api/v1/events`
-- **THEN** the returned `*APIError` has `StatusCode == 503` and `Body` containing `backend overloaded`
-- **AND** the response body is drained and closed within the bounded read cap
+#### Scenario: Ответ SSE с кодом non-200 вычитывает ограниченное тело и возвращает текст ошибки
+- **GIVEN** сервер `httptest.Server`, возвращающий HTTP `503` с телом `backend overloaded` на `/api/v1/events`
+- **WHEN** `streamOnce` или `ListEventsOnce` обращается к `/api/v1/events`
+- **THEN** возвращенный `*APIError` имеет `StatusCode == 503` и `Body`, содержащий `backend overloaded`
+- **AND** тело ответа вычитывается и закрывается в пределах ограниченного лимита чтения
 
-### Requirement: Parallel post-health Hub queries in BuildBrief
-When `BuildBriefWithOptions` (`internal/ctxclient/brief.go`) receives a healthy response from `client.Health`, it SHALL execute the three independent post-health Hub queries (`client.ListProposals` for pending proposals, `GET /api/v1/inbox?scope=mine`, and `GET /api/v1/leases?active_only=true`) concurrently using `sync.WaitGroup`.
-Each goroutine MUST apply its own bounded per-call timeout (`1500ms`) derived from `ctx` and MUST write exclusively to its own local variable, assigning results to `cpSummary` and `activeLeases` only after `Wait()` completes so execution is race-free under `go test -race`.
+### Requirement: Параллельные запросы к CTX Hub после проверки health в BuildBrief
+Когда `BuildBriefWithOptions` (`internal/ctxclient/brief.go`) получает успешный ответ от `client.Health`, он SHALL выполнять три независимых последующих запроса к Hub (`client.ListProposals` для ожидающих предложений, `GET /api/v1/inbox?scope=mine` и `GET /api/v1/leases?active_only=true`) параллельно с помощью `sync.WaitGroup`.
+Каждая горутина MUST применять собственный ограниченный таймаут на вызов (`1500ms`), производный от `ctx`, и MUST писать исключительно в собственную локальную переменную, присваивая результаты в `cpSummary` и `activeLeases` только после завершения `Wait()`, чтобы выполнение было свободно от гонок под `go test -race`.
 
-#### Scenario: BuildBrief runs post-health Hub queries concurrently without data races
-- **GIVEN** an `httptest.Server` where `/api/v1/proposals`, `/api/v1/inbox`, and `/api/v1/leases` each delay `150ms` before returning valid JSON payloads
-- **WHEN** `BuildBrief` runs against that server under `-race`
-- **THEN** `PendingProposals`, `OpenInboxCount`, and `ActiveLeases` are all populated accurately
-- **AND** total post-health wall time is materially shorter than the sum of all three sequential delays
+#### Scenario: BuildBrief выполняет post-health запросы к Hub конкурентно без гонок данных
+- **GIVEN** сервер `httptest.Server`, на котором `/api/v1/proposals`, `/api/v1/inbox` и `/api/v1/leases` задерживаются на `150ms` перед возвратом валидного JSON
+- **WHEN** `BuildBrief` выполняется против этого сервера под `-race`
+- **THEN** `PendingProposals`, `OpenInboxCount` и `ActiveLeases` заполняются точно
+- **AND** суммарное время post-health запросов существенно меньше суммы всех трех последовательных задержек

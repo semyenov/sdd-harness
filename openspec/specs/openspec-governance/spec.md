@@ -455,54 +455,54 @@
 - **WHEN** выполняются `make check` и `ctx agent arch check --dir .`
 - **THEN** `golangci-lint run ./...`, `govulncheck ./...`, `go vet ./...`, `go test -race ./...`, `go test -race -tags pagesgen ./scripts`, `ctx agent spec validate --dir .` и `ctx agent arch check --dir .` завершаются с кодом возврата `0`
 
-### Requirement: Change Name Path Traversal Guard
-`internal/openspec/openspec.go` MUST provide a shared `validateChangeName(name string) error` helper that rejects empty or whitespace-only names, `"archive"`, `"."`, `".."`, names containing `/` or `\`, and names containing ASCII control characters (`< 0x20` or `0x7f`). `ValidateChange`, `ArchiveChange`, and `ChangeSpecBundle` MUST call `validateChangeName` before constructing filesystem paths or performing any filesystem read or rename operation.
+### Requirement: Защита от обхода пути (path traversal) в имени изменения
+`internal/openspec/openspec.go` MUST предоставлять общую вспомогательную функцию `validateChangeName(name string) error`, отклоняющую пустые или состоящие только из пробелов имена, `"archive"`, `"."`, `".."`, имена с `/` или `\`, а также имена с управляющими ASCII-символами (`< 0x20` или `0x7f`). Функции `ValidateChange`, `ArchiveChange` и `ChangeSpecBundle` MUST вызывать `validateChangeName` до построения путей файловой системы и до любых операций чтения или переименования.
 
-#### Scenario: Path traversal and reserved change names are rejected
-- **GIVEN** a repository root containing valid files in `openspec/changes/` and `openspec/specs/`
-- **WHEN** `ValidateChange`, `ArchiveChange`, or `ChangeSpecBundle` is called with `changeName` set to `"../specs"`, `"archive"`, `"."`, `".."`, `"nested/change"`, or `"win\\change"`
-- **THEN** `ValidateChange` returns a validation issue rejecting the invalid change name without reading outside `openspec/changes/`
-- **AND** `ArchiveChange` returns an error without modifying or renaming any directory
-- **AND** `ChangeSpecBundle` returns `("", "", false)`
+#### Scenario: Имена с обходом пути и зарезервированные имена изменений отклоняются
+- **GIVEN** корень репозитория с валидными файлами в `openspec/changes/` и `openspec/specs/`
+- **WHEN** `ValidateChange`, `ArchiveChange` или `ChangeSpecBundle` вызываются с `changeName`, равным `"../specs"`, `"archive"`, `"."`, `".."`, `"nested/change"` или `"win\\change"`
+- **THEN** `ValidateChange` возвращает ошибку валидации, отклоняющую некорректное имя изменения без чтения за пределами `openspec/changes/`
+- **AND** `ArchiveChange` возвращает ошибку без изменения или переименования каталогов
+- **AND** `ChangeSpecBundle` возвращает `("", "", false)`
 
-#### Scenario: Control characters and empty change names are rejected
-- **GIVEN** a repository root
-- **WHEN** `ValidateChange`, `ArchiveChange`, or `ChangeSpecBundle` is called with `changeName` set to `""`, `"   "`, `"bad\x00name"`, `"bad\nname"`, or `"bad\x7fname"`
-- **THEN** `validateChangeName` returns an error and all three entrypoints fail closed without touching the filesystem
+#### Scenario: Управляющие символы и пустые имена изменений отклоняются
+- **GIVEN** корень репозитория
+- **WHEN** `ValidateChange`, `ArchiveChange` или `ChangeSpecBundle` вызываются с `changeName`, равным `""`, `"   "`, `"bad\x00name"`, `"bad\nname"` или `"bad\x7fname"`
+- **THEN** `validateChangeName` возвращает ошибку, и все три точки входа завершаются в режиме fail-closed без обращения к файловой системе
 
-#### Scenario: Valid kebab-case change names are accepted
-- **GIVEN** a valid OpenSpec change directory `openspec/changes/feat-valid-1`
-- **WHEN** `ValidateChange` and `ChangeSpecBundle` are called with `changeName = "feat-valid-1"`
-- **THEN** `validateChangeName` returns `nil` and normal validation and spec bundling proceed
+#### Scenario: Валидные имена изменений в kebab-case принимаются
+- **GIVEN** валидный каталог изменения OpenSpec `openspec/changes/feat-valid-1`
+- **WHEN** `ValidateChange` и `ChangeSpecBundle` вызываются с `changeName = "feat-valid-1"`
+- **THEN** `validateChangeName` возвращает `nil`, и выполняются стандартная валидация и сборка бандла спецификации
 
-### Requirement: Shared Memoized Glob Matching for Project Scope and CtxIgnore
-`matchGlob` in `internal/openspec/ctxignore.go` MUST memoize segment recursion over `(patIdx, tgtIdx)` using a `[2]int` DP cache so patterns containing multiple `**` segments execute in polynomial time without exponential backtracking. `matchGlobPath` in `internal/openspec/project_scope.go` MUST delegate glob matching to the shared memoized `matchGlob` so `archive_paths` and `ignore_paths` accurately match recursive wildcard globs (such as `docs/**/*.md`, `**/*.bak`, and multi-`**` patterns) while preserving directory-prefix matching for bare directory rules.
+### Requirement: Общее мемоизированное сопоставление glob-шаблонов для Project Scope и CtxIgnore
+Функция `matchGlob` в `internal/openspec/ctxignore.go` MUST мемоизировать рекурсию по сегментам `(patIdx, tgtIdx)` с помощью DP-кэша `[2]int`, чтобы шаблоны с несколькими сегментами `**` выполнялись за полиномиальное время без экспоненциального перебора. Функция `matchGlobPath` в `internal/openspec/project_scope.go` MUST делегировать сопоставление glob-шаблонов в общую мемоизированную функцию `matchGlob`, чтобы `archive_paths` и `ignore_paths` точно сопоставляли рекурсивные маски (например, `docs/**/*.md`, `**/*.bak` и шаблоны с несколькими `**`), сохраняя сопоставление по префиксу каталога для правил без масок.
 
-#### Scenario: Project scope matches recursive wildcard globs accurately
-- **GIVEN** an OpenSpec `Config` with `ArchivePaths: ["docs/**/*.md", "a/**/b/**/*.txt"]` and `IgnorePaths: ["**/*.bak", "tmp/"]`
-- **WHEN** `IsArchivedOrIgnoredPath` evaluates `"docs/guide/intro.md"`, `"docs/readme.md"`, `"a/x/y/b/z/notes.txt"`, `"nested/dir/cache.bak"`, `"tmp/file.go"`, and `"docs/guide/intro.txt"`
-- **THEN** the first five paths return `true`
-- **AND** `"docs/guide/intro.txt"` returns `false`
+#### Scenario: Область проекта точно сопоставляет рекурсивные wildcard-шаблоны
+- **GIVEN** структура OpenSpec `Config` с `ArchivePaths: ["docs/**/*.md", "a/**/b/**/*.txt"]` и `IgnorePaths: ["**/*.bak", "tmp/"]`
+- **WHEN** `IsArchivedOrIgnoredPath` проверяет `"docs/guide/intro.md"`, `"docs/readme.md"`, `"a/x/y/b/z/notes.txt"`, `"nested/dir/cache.bak"`, `"tmp/file.go"` и `"docs/guide/intro.txt"`
+- **THEN** для первых пяти путей возвращается `true`
+- **AND** для `"docs/guide/intro.txt"` возвращается `false`
 
-#### Scenario: Multi-double-star globs complete in polynomial time without backtracking blowup
-- **GIVEN** a pattern with many consecutive `**` segments such as `"**/**/**/**/**/**/**/**/nonexistent.md"` and a deep non-matching target path of 30 segments
-- **WHEN** `matchGlob` and `IsArchivedOrIgnoredPath` evaluate the pattern against the target path
-- **THEN** both return `false` deterministically in polynomial time without hanging
+#### Scenario: Шаблоны с множеством двойных звездочек выполняются за полиномиальное время без зависания
+- **GIVEN** шаблон со множеством подряд идущих сегментов `**`, например `"**/**/**/**/**/**/**/**/nonexistent.md"`, и глубокий несовпадающий путь из 30 сегментов
+- **WHEN** `matchGlob` и `IsArchivedOrIgnoredPath` сопоставляют шаблон с путем
+- **THEN** обе функции детерминированно возвращают `false` за полиномиальное время без зависания
 
-### Requirement: CommonMark Fence Parity Across OpenSpec Markdown Scanners
-`GenerateTaskRegistryFromSpecs` (`internal/openspec/tasks_registry.go`), `countRequirementsAndScenarios` (`internal/openspec/spec_audit.go`), and `ParseSpecInvariants` (`internal/openspec/invariant_spec.go`) MUST reuse the CommonMark-compliant `parseFenceOpen` and `isFenceClose` helpers from `internal/openspec/openspec.go` so headings inside fenced code blocks -- including backtick fences, tilde (`~~~`) fences, and inner 3-backtick blocks nested inside 4-backtick fences -- are ignored consistently, and single-line inline backtick spans do not open a fence.
+### Requirement: Единообразная обработка CommonMark-блоков кода во всех сканерах Markdown OpenSpec
+Функции `GenerateTaskRegistryFromSpecs` (`internal/openspec/tasks_registry.go`), `countRequirementsAndScenarios` (`internal/openspec/spec_audit.go`) и `ParseSpecInvariants` (`internal/openspec/invariant_spec.go`) MUST переиспользовать совместимые с CommonMark хелперы `parseFenceOpen` и `isFenceClose` из `internal/openspec/openspec.go`, чтобы заголовки внутри блоков кода -- включая обратные кавычки, тильды (`~~~`) и вложенные 3-кавычковые блоки внутри 4-кавычковых -- игнорировались единообразно, а однострочные инлайн-фрагменты в обратных кавычках не открывали блок кода.
 
-#### Scenario: Task registry ignores scenarios inside fenced and nested code blocks
-- **GIVEN** a change spec `specs/openspec-governance/spec.md` containing one real `#### Scenario: Real scenario` and fake `#### Scenario: Fake scenario` lines inside both a 3-backtick fence and a 4-backtick fence enclosing inner 3-backtick markers
-- **WHEN** `GenerateTaskRegistryFromSpecs` generates `tasks.json`
-- **THEN** the resulting `TaskRegistry.Scenarios` contains only `"Real scenario"` and excludes every fenced fake scenario
+#### Scenario: Реестр задач игнорирует сценарии внутри блоков кода и вложенных блоков
+- **GIVEN** спецификация изменения `specs/openspec-governance/spec.md`, содержащая один реальный `#### Scenario: Real scenario` и фиктивные строки `#### Scenario: Fake scenario` внутри 3-кавычкового блока и внутри 4-кавычкового блока с вложенными 3-кавычковыми маркерами
+- **WHEN** `GenerateTaskRegistryFromSpecs` формирует `tasks.json`
+- **THEN** результирующий список `TaskRegistry.Scenarios` содержит только `"Real scenario"` и исключает все фиктивные сценарии из блоков кода
 
-#### Scenario: Spec audit ignores requirements and scenarios inside nested 4-backtick fences
-- **GIVEN** a capability spec containing 1 real requirement with 1 real scenario plus a 4-backtick fenced example containing inner 3-backtick fences and fake `### Requirement:` and `#### Scenario:` lines
-- **WHEN** `AuditSpecs` scans the repository
-- **THEN** the capability entry reports `Requirements == 1` and `Scenarios == 1`
+#### Scenario: Аудит спецификаций игнорирует требования и сценарии внутри вложенных 4-кавычковых блоков кода
+- **GIVEN** спецификация возможности с 1 реальным требованием, 1 реальным сценарием и примером в 4-кавычковом блоке с вложенными 3-кавычковыми маркерами и фиктивными строками `### Requirement:` и `#### Scenario:`
+- **WHEN** `AuditSpecs` сканирует репозиторий
+- **THEN** запись возможности содержит `Requirements == 1` и `Scenarios == 1`
 
-#### Scenario: Invariant parser ignores invariants inside nested 4-backtick fences
-- **GIVEN** OpenSpec Markdown containing 1 real `#### Invariant: Real invariant` and a fake `#### Invariant: Fenced invariant` inside a 4-backtick fence enclosing inner 3-backtick markers
-- **WHEN** `ParseSpecInvariants` parses the Markdown
-- **THEN** it returns exactly 1 invariant titled `"Real invariant"` and ignores the fenced invariant
+#### Scenario: Парсер инвариантов игнорирует инварианты внутри вложенных 4-кавычковых блоков кода
+- **GIVEN** документ OpenSpec Markdown с 1 реальным `#### Invariant: Real invariant` и фиктивным `#### Invariant: Fenced invariant` внутри 4-кавычкового блока с вложенными 3-кавычковыми маркерами
+- **WHEN** `ParseSpecInvariants` разбирает Markdown
+- **THEN** возвращается ровно 1 инвариант с названием `"Real invariant"`, а фиктивный инвариант внутри блока кода игнорируется

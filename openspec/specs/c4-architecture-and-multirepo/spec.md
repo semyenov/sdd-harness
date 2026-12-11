@@ -918,43 +918,43 @@ CLI `ctx pack`, HTTP API (`/api/v1/context/pack`, `/api/v1/context/search`) и M
 - **THEN** `Response.ADRs` содержит дедуплицированные `ADR-1`, `ADR-2` и `ADR-3` в детерминированном порядке
 - **AND** `ADR-other` из проекта `beta` исключен из ответа.
 
-### Requirement: Hardened ADR Parser Frontmatter, Fence Tracking, Number Drift, Evidence Filtering, and Memoized Globs
-`internal/adrparser/parser.go` MUST harden brownfield ADR parsing with the following deterministic guarantees:
-- YAML frontmatter parsing MUST scan line-by-line requiring an exact `---` closing delimiter line, MUST treat empty frontmatter (`---\n---`) as a valid empty metadata block without swallowing Markdown prose, and MUST NOT close frontmatter on non-delimiter lines such as `---foo` or `----`.
-- `parseKeyValueMetadata` and `extractLinks` MUST track CommonMark fenced code blocks (backtick and tilde fences, including nested longer fences) and ignore lines inside fences.
-- `parseKeyValueMetadata` MUST preserve the first-seen Tier 2 metadata value for `Status`, `Scope`, and `TicketKey` so later tables or bullet lists in the document body cannot overwrite header metadata.
-- `reH1Num` MUST match only a leading ADR number (`^(?:adr[-_\s#]*)?0*([0-9]+)\b`) or an explicit `ADR` token (`\badr[-_\s#]+0*([0-9]+)\b`) so incidental numbers in H1 headings (such as `# Use PostgreSQL 17`) do not trigger false `number_drift` warnings.
-- `classifyEvidenceURL` MUST require an explicit external URL scheme (`http://`, `https://`, or `mailto:`) so relative documentation links (such as `./docs/email-notifications.md` or `./teams/core.md`) are never classified as external `evidence_refs`.
-- `matchSegments` MUST memoize recursion with a `[2]int` DP cache keyed by `(patIdx, nameIdx)` so multi-`**` discovery globs run in polynomial time.
+### Requirement: Усиленный парсер ADR -- frontmatter, отслеживание блоков кода, number_drift, фильтрация ссылок и мемоизированные glob-шаблоны
+`internal/adrparser/parser.go` MUST обеспечивать следующие детерминированные гарантии при разборе brownfield ADR:
+- Разбор YAML frontmatter MUST сканировать документ построчно с требованием точной закрывающей строки `---`, MUST трактовать пустой frontmatter (`---\n---`) как валидный пустой блок метаданных без поглощения текста Markdown и MUST NOT закрывать frontmatter на строках, не являющихся точным разделителем (например, `---foo` или `----`).
+- Функции `parseKeyValueMetadata` и `extractLinks` MUST отслеживать блоки кода CommonMark (в обратных кавычках и тильдах, включая вложенные более длинные блоки) и игнорировать строки внутри блоков кода.
+- Функция `parseKeyValueMetadata` MUST сохранять первое встреченное значение метаданных Tier 2 для `Status`, `Scope` и `TicketKey`, чтобы последующие таблицы или списки в теле документа не перезаписывали метаданные заголовка.
+- Регулярное выражение `reH1Num` MUST сопоставлять только ведущий номер ADR (`^(?:adr[-_\s#]*)?0*([0-9]+)\b`) или явный токен `ADR` (`\badr[-_\s#]+0*([0-9]+)\b`), чтобы случайные числа в заголовках H1 (например, `# Use PostgreSQL 17`) не вызывали ложных предупреждений `number_drift`.
+- Функция `classifyEvidenceURL` MUST требовать явную внешнюю схему URL (`http://`, `https://` или `mailto:`), чтобы относительные ссылки на документацию (например, `./docs/email-notifications.md` или `./teams/core.md`) никогда не классифицировались как внешние `evidence_refs`.
+- Функция `matchSegments` MUST мемоизировать рекурсию с помощью DP-кэша `[2]int` по ключу `(patIdx, nameIdx)`, чтобы шаблоны обнаружения с множеством `**` выполнялись за полиномиальное время.
 
-#### Scenario: Line-by-line YAML frontmatter handles empty blocks and ignores non-delimiter lines
-- **GIVEN** an ADR starting with empty frontmatter `---\n---\n# ADR-0001: Empty FM\n` and another ADR containing a YAML value line `---foo` before the true closing `---` line
-- **WHEN** `ParseBytes` parses both documents
-- **THEN** the empty frontmatter document succeeds with no `malformed_frontmatter` warning and preserves `# ADR-0001: Empty FM` as the H1 title
-- **AND** the second document does not prematurely terminate frontmatter at `---foo` and parses all frontmatter fields up to the exact `---` closing line
+#### Scenario: Построчный YAML frontmatter обрабатывает пустые блоки и игнорирует строки-неразделители
+- **GIVEN** ADR, начинающийся с пустого frontmatter `---\n---\n# ADR-0001: Empty FM\n`, и второй ADR, содержащий строку значения YAML `---foo` до истинной закрывающей строки `---`
+- **WHEN** `ParseBytes` разбирает оба документа
+- **THEN** документ с пустым frontmatter разбирается без предупреждения `malformed_frontmatter` и сохраняет `# ADR-0001: Empty FM` в качестве заголовка H1
+- **AND** второй документ не завершает frontmatter преждевременно на `---foo` и разбирает все поля frontmatter вплоть до точной закрывающей строки `---`
 
-#### Scenario: Fenced code blocks are skipped for Tier 2 metadata and link extraction
-- **GIVEN** an ADR without frontmatter containing a fenced code block with `- Status: rejected`, `[Fake Jira](https://jira.example.local/browse/FAKE-1)`, and `[Fake Diagram](./fake.mmd)` alongside real header metadata `| Status | Accepted |`
-- **WHEN** `ParseBytes` parses the document
-- **THEN** `Status` is `accepted`, `EvidenceRefs` does not contain `FAKE-1`, and `DiagramRefs` does not contain `./fake.mmd`
+#### Scenario: Блоки кода пропускаются при извлечении метаданных Tier 2 и ссылок
+- **GIVEN** ADR без frontmatter, содержащий блок кода с `- Status: rejected`, `[Fake Jira](https://jira.example.local/browse/FAKE-1)` и `[Fake Diagram](./fake.mmd)` наряду с реальными метаданными заголовка `| Status | Accepted |`
+- **WHEN** `ParseBytes` разбирает документ
+- **THEN** `Status` равен `accepted`, `EvidenceRefs` не содержит `FAKE-1`, а `DiagramRefs` не содержит `./fake.mmd`
 
-#### Scenario: Body tables and bullets do not overwrite first-seen Tier 2 metadata
-- **GIVEN** an ADR without frontmatter whose header metadata table sets `Status: Accepted`, `Scope: platform`, and `Ticket: CORE-10`, followed later in the body by a comparison table containing `| Status | Rejected |`, `| Scope | service |`, and `| Ticket | OTHER-99 |`
-- **WHEN** `ParseBytes` parses the document
-- **THEN** `Status` remains `accepted`, `Scope` remains `platform`, and `TicketKey` remains `"CORE-10"`
+#### Scenario: Таблицы и списки в теле документа не перезаписывают первые метаданные Tier 2
+- **GIVEN** ADR без frontmatter, таблица метаданных заголовка которого задает `Status: Accepted`, `Scope: platform` и `Ticket: CORE-10`, а далее в теле следует сравнительная таблица со значениями `| Status | Rejected |`, `| Scope | service |` и `| Ticket | OTHER-99 |`
+- **WHEN** `ParseBytes` разбирает документ
+- **THEN** `Status` остается `accepted`, `Scope` остается `platform`, а `TicketKey` остается `"CORE-10"`
 
-#### Scenario: Incidental numbers in H1 headings do not trigger false number_drift warnings
-- **GIVEN** a file named `docs/adr/0001-use-pg17.md` with H1 heading `# Use PostgreSQL 17` and another file named `docs/adr/0005-cache.md` with H1 heading `# ADR-0007: Redis Cache`
-- **WHEN** `ParseBytes` parses both files
-- **THEN** `0001-use-pg17.md` produces zero `number_drift` warnings and sets `ADRNumber` to `1`
-- **AND** `0005-cache.md` continues to emit a `number_drift` warning (`5` vs `7`)
+#### Scenario: Случайные числа в заголовках H1 не вызывают ложных предупреждений number_drift
+- **GIVEN** файл `docs/adr/0001-use-pg17.md` с заголовком H1 `# Use PostgreSQL 17` и второй файл `docs/adr/0005-cache.md` с заголовком H1 `# ADR-0007: Redis Cache`
+- **WHEN** `ParseBytes` разбирает оба файла
+- **THEN** `0001-use-pg17.md` не порождает предупреждений `number_drift` и устанавливает `ADRNumber` в `1`
+- **AND** `0005-cache.md` продолжает выдавать предупреждение `number_drift` (`5` против `7`)
 
-#### Scenario: Relative documentation links are excluded from external evidence_refs
-- **GIVEN** an ADR body referencing relative links `[Email Guide](./docs/email-notifications.md)`, `[Core Team](./teams/core.md)`, and `[Confluence Setup](../confluence/guide.md)` alongside external links `[Mail](mailto:adr-notice)` and `[Ticket](https://jira.example.local/browse/ARCH-7)`
-- **WHEN** `ParseBytes` parses the document
-- **THEN** `EvidenceRefs` contains only the `mailto:` (`email`) and `https://` (`jira`) links and excludes all relative documentation links
+#### Scenario: Относительные ссылки на документацию исключаются из внешних evidence_refs
+- **GIVEN** тело ADR с относительными ссылками `[Email Guide](./docs/email-notifications.md)`, `[Core Team](./teams/core.md)` и `[Confluence Setup](../confluence/guide.md)` наряду с внешними ссылками `[Mail](mailto:adr-notice)` и `[Ticket](https://jira.example.local/browse/ARCH-7)`
+- **WHEN** `ParseBytes` разбирает документ
+- **THEN** `EvidenceRefs` содержит только ссылки `mailto:` (`email`) и `https://` (`jira`) и исключает все относительные ссылки на документацию
 
-#### Scenario: Multi-double-star ADR discovery globs run in polynomial time via DP memoization
-- **GIVEN** a discovery pattern `"**/**/**/**/**/**/**/**/adr/**/*.md"` and a deep non-matching path of 30 segments
-- **WHEN** `matchGlob` evaluates the pattern against the path
-- **THEN** it returns `false` in polynomial time without exponential backtracking
+#### Scenario: Шаблоны обнаружения ADR с множеством двойных звездочек выполняются за полиномиальное время через DP-мемоизацию
+- **GIVEN** шаблон обнаружения `"**/**/**/**/**/**/**/**/adr/**/*.md"` и глубокий несовпадающий путь из 30 сегментов
+- **WHEN** `matchGlob` сопоставляет шаблон с путем
+- **THEN** возвращается `false` за полиномиальное время без экспоненциального перебора

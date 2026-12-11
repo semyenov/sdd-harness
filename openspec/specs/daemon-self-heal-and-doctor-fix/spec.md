@@ -69,18 +69,18 @@
 - **WHEN** контекст первого демона отменяется и `Start` завершает работу
 - **THEN** последующий вызов `harness.Daemon.Start` на том же `SocketPath` захватывает блокировку и запускается без ошибок
 
-### Requirement: Single-writer lumberjack logging when daemon stdout targets daemon.log
-When `newDaemonLogger` in `cmd/ctx/daemon_cmd.go` initializes the JSON `slog.Logger` for `ctx daemon`, it SHALL compare `os.Stdout` and `ctxpaths.DaemonLogPath()` using `os.Stat` and `os.SameFile`.
-If `os.Stdout` targets the same underlying file as `ctxpaths.DaemonLogPath()` (for example when launched by LaunchAgent, `ctx doctor --fix`, `ctx hook`, or `ctx chat`), `newDaemonLogger` MUST route `slog` output exclusively to the `lumberjack.Logger` rotator and MUST NOT wrap it in `io.MultiWriter(os.Stdout, rotator)`, preventing duplicate or interleaved JSON lines and unrotated file descriptor leaks after log rotation.
-When `os.Stdout` points to a distinct target (such as an interactive foreground terminal, pipe, or container stdout), `newDaemonLogger` SHALL continue writing to both `os.Stdout` and `lumberjack.Logger` via `io.MultiWriter`.
+### Requirement: Однопоточное логирование через lumberjack при перенаправлении stdout демона в daemon.log
+Когда `newDaemonLogger` в `cmd/ctx/daemon_cmd.go` инициализирует JSON-логгер `slog.Logger` для `ctx daemon`, он SHALL сравнивать `os.Stdout` и `ctxpaths.DaemonLogPath()` с помощью `os.Stat` и `os.SameFile`.
+Если `os.Stdout` указывает на тот же базовый файл, что и `ctxpaths.DaemonLogPath()` (например, при запуске через LaunchAgent, `ctx doctor --fix`, `ctx hook` или `ctx chat`), `newDaemonLogger` MUST направлять вывод `slog` исключительно в ротатор `lumberjack.Logger` и MUST NOT оборачивать его в `io.MultiWriter(os.Stdout, rotator)`, предотвращая дублирование или перемешивание JSON-строк и утечку неротированного файлового дескриптора после ротации логов.
+Когда `os.Stdout` указывает на другую цель (например, интерактивный терминал, pipe или stdout контейнера), `newDaemonLogger` SHALL продолжать писать одновременно в `os.Stdout` и `lumberjack.Logger` через `io.MultiWriter`.
 
-#### Scenario: Daemon stdout redirected to daemon.log writes each log line once via lumberjack only
-- **GIVEN** a hermetic `CTX_HOME` where the daemon `stdout` file descriptor is opened on `ctxpaths.DaemonLogPath()`
-- **WHEN** `newDaemonLogger` initializes the logger and logs one structured JSON record
-- **THEN** `daemon.log` contains exactly 1 JSON line for that record with no duplicate or interleaved output
-- **AND** writes pass exclusively through `lumberjack.Logger` so log rotation does not leave `stdout` writing to an unrotated file descriptor
+#### Scenario: Перенаправленный в daemon.log stdout демона записывает каждую строку лога ровно один раз только через lumberjack
+- **GIVEN** герметичный `CTX_HOME`, где файловый дескриптор `stdout` демона открыт на `ctxpaths.DaemonLogPath()`
+- **WHEN** `newDaemonLogger` инициализирует логгер и записывает одну структурированную JSON-запись
+- **THEN** `daemon.log` содержит ровно 1 JSON-строку для этой записи без дублирования и перемешивания
+- **AND** запись идет исключительно через `lumberjack.Logger`, поэтому ротация логов не оставляет `stdout` пишущим в старый дескриптор
 
-#### Scenario: Daemon stdout pointing to a separate pipe or terminal writes to both stdout and daemon.log
-- **GIVEN** a hermetic `CTX_HOME` where `stdout` is a separate file or pipe distinct from `ctxpaths.DaemonLogPath()`
-- **WHEN** `newDaemonLogger` initializes the logger and logs one structured JSON record
-- **THEN** the JSON record appears once in `stdout` and once in `daemon.log`
+#### Scenario: Направленный в отдельный pipe или терминал stdout демона пишет и в stdout, и в daemon.log
+- **GIVEN** герметичный `CTX_HOME`, где `stdout` является отдельным файлом или pipe, отличным от `ctxpaths.DaemonLogPath()`
+- **WHEN** `newDaemonLogger` инициализирует логгер и записывает одну структурированную JSON-запись
+- **THEN** JSON-запись появляется один раз в `stdout` и один раз в `daemon.log`

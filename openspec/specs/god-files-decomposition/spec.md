@@ -37,17 +37,17 @@
 - **WHEN** после модуляризации выполняется `ctx agent arch check --dir .`
 - **THEN** архитектурная проверка завершается с нулем ошибок и без циклических импортов.
 
-### Requirement: Decomposition of Oversized C4 Trace Engine in internal/openspec
-The oversized production file `internal/openspec/c4_trace.go` (2,314 lines) MUST be decomposed into four cohesive, single-responsibility files within package `openspec` -- `c4_trace.go` (public DTOs, validators, entrypoints), `c4_trace_snapshot.go` (worktree and Git revision snapshot loaders), `c4_trace_index.go` (Go AST index, symbol/route/DI lookups, ownership resolution), and `c4_trace_graph.go` (C1-to-C4 trace graph builder and AST helpers) -- with zero exported API or runtime behavioral changes. Every resulting `c4_trace*.go` file MUST contain strictly fewer than 1000 lines, and every newly created or decomposed helper function MUST contain at most 120 lines.
+### Requirement: Декомпозиция перегруженного движка C4-трассировки в internal/openspec
+Перегруженный production-файл `internal/openspec/c4_trace.go` (2 314 строк) MUST быть разделен на четыре связных файла с единой ответственностью внутри пакета `openspec` -- `c4_trace.go` (публичные DTO, валидаторы, точки входа), `c4_trace_snapshot.go` (загрузчики снимков worktree и Git-ревизий), `c4_trace_index.go` (AST-индекс Go, поиск символов/маршрутов/DI, разрешение владения) и `c4_trace_graph.go` (построитель графа трассировки C1-C4 и AST-хелперы) -- без изменения экспортируемого API или поведения во время выполнения. Каждый получившийся файл `c4_trace*.go` MUST содержать строго менее 1000 строк, а каждая новая или декомпозированная вспомогательная функция MUST содержать не более 120 строк.
 
-#### Scenario: All decomposed c4_trace files stay below 1000 lines and helpers stay within 120 lines
-- **GIVEN** the decomposed production files `internal/openspec/c4_trace.go`, `internal/openspec/c4_trace_snapshot.go`, `internal/openspec/c4_trace_index.go`, and `internal/openspec/c4_trace_graph.go`
-- **WHEN** line counts of each file and of each newly created or decomposed helper function are measured via Go AST/line inspection
-- **THEN** every `c4_trace*.go` file has strictly fewer than 1000 lines
-- **AND** every newly created or decomposed helper function has at most 120 lines
+#### Scenario: Все декомпозированные файлы c4_trace меньше 1000 строк, а хелперы укладываются в 120 строк
+- **GIVEN** декомпозированные production-файлы `internal/openspec/c4_trace.go`, `internal/openspec/c4_trace_snapshot.go`, `internal/openspec/c4_trace_index.go` и `internal/openspec/c4_trace_graph.go`
+- **WHEN** измеряется количество строк в каждом файле и в каждой новой или декомпозированной вспомогательной функции с помощью инспекции Go AST/строк
+- **THEN** каждый файл `c4_trace*.go` содержит строго менее 1000 строк
+- **AND** каждая новая или декомпозированная вспомогательная функция содержит не более 120 строк
 
-#### Scenario: Full behavioral and architectural parity after c4_trace decomposition
-- **GIVEN** the existing `internal/openspec/c4_trace_test.go` test suite and `openspec/architecture.yaml` C3 boundary manifest
-- **WHEN** `go test -race ./internal/openspec/...` and `ctx agent arch check --dir .` are executed
-- **THEN** all existing tests pass without weakening assertions or changing exported signatures
-- **AND** `ctx agent arch check --dir .` passes with zero violations and no cyclic imports
+#### Scenario: Полный поведенческий и архитектурный паритет после декомпозиции c4_trace
+- **GIVEN** существующий набор тестов `internal/openspec/c4_trace_test.go` и манифест C3-границ `openspec/architecture.yaml`
+- **WHEN** выполняются `go test -race ./internal/openspec/...` и `ctx agent arch check --dir .`
+- **THEN** все существующие тесты проходят без ослабления проверок и без изменения экспортируемых сигнатур
+- **AND** `ctx agent arch check --dir .` проходит с нулем нарушений и без циклических импортов
