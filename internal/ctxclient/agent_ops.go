@@ -296,6 +296,12 @@ func FinishChange(ctx context.Context, client *Client, opts FinishChangeOptions)
 		return nil, err
 	}
 
+	if opts.Merge && mergeTarget != nil {
+		if err := preflightFinishMergeConflicts(ctx, absDir, mergeTarget); err != nil {
+			return nil, err
+		}
+	}
+
 	res := &FinishChangeResult{Branch: currentBranch}
 	if savedSnap != nil {
 		res.SnapshotSHA = savedSnap.SnapshotSHA256

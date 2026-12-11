@@ -101,6 +101,42 @@ func preflightFinishMergeTarget(ctx context.Context, absDir, knownBranch string)
 	}, nil
 }
 
+func preflightFinishMergeConflicts(ctx context.Context, absDir string, target *finishMergeTarget) error {
+	if target == nil {
+		return nil
+	}
+	headRef, err := GitHeadSHA(ctx, absDir)
+	if err != nil {
+		return fmt.Errorf("определение HEAD worktree %s перед слиянием: %w", absDir, err)
+	}
+	headRef = strings.TrimSpace(headRef)
+	if headRef == "" {
+		headRef = target.branch
+	}
+	if isGitAncestor(ctx, target.mainRoot, headRef, target.mainBranch) {
+		return nil
+	}
+	mtRes, mtErr := GitMergeTreeCheckRefs(ctx, target.mainRoot, target.mainBranch, headRef)
+	if mtErr != nil {
+		return fmt.Errorf("предпроверка слияния %s в %s до архивации: %w", target.branch, target.mainBranch, mtErr)
+	}
+	if mtRes.Clean {
+		return nil
+	}
+	resolvedSpecs, semanticErr := tryResolveSemanticSpecMergeForRefs(ctx, target.mainRoot, target.mainBranch, headRef, mtRes.ConflictFiles)
+	if semanticErr != nil {
+		return fmt.Errorf("конфликт слияния ветки %s в %s обнаружен до архивации OpenSpec (архивация не выполнена, ветка, сессия и основной worktree %s оставлены без изменений): %w; для разрешения выполните `ctx agent merge-sync --dir %s`", target.branch, target.mainBranch, target.mainRoot, semanticErr, absDir)
+	}
+	if len(resolvedSpecs) > 0 {
+		return nil
+	}
+	conflictDetail := strings.Join(mtRes.ConflictFiles, ", ")
+	if conflictDetail == "" {
+		conflictDetail = strings.TrimSpace(mtRes.Output)
+	}
+	return fmt.Errorf("конфликт слияния ветки %s в %s обнаружен до архивации OpenSpec (конфликтующие файлы: %s; архивация не выполнена, ветка, сессия и основной worktree %s оставлены без изменений); для безопасного разрешения выполните `ctx agent merge-sync --dir %s`", target.branch, target.mainBranch, conflictDetail, target.mainRoot, absDir)
+}
+
 func validateArchivedFinishCommitAllowed(ctx context.Context, absDir, change string, sess *harness.SessionBinding, dirty []GitFileStatus, branch string) error {
 	if sess != nil && sess.Phase == contracts.PhaseSpec {
 		if slug := strings.TrimSpace(sess.SpecSlug); slug != "" {
