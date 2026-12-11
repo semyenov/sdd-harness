@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -29,7 +30,104 @@ var (
 	ErrNotFound = errors.New("openviking not found")
 	// ErrUnavailable возвращается при недоступности OpenViking или разомкнутом circuit breaker.
 	ErrUnavailable = errors.New("openviking unavailable")
+	// ErrCircuitOpen возвращается при отказе запроса из-за разомкнутого circuit breaker OpenViking.
+	ErrCircuitOpen = errors.New("openviking circuit open")
 )
+
+// ErrorKind задает закрытый набор безопасных категорий ошибок взаимодействия с OpenViking.
+type ErrorKind string
+
+const (
+	ErrorKindHTTP4xx     ErrorKind = "http_4xx"
+	ErrorKindHTTP5xx     ErrorKind = "http_5xx"
+	ErrorKindConflict409 ErrorKind = "conflict_409"
+	ErrorKindCircuitOpen ErrorKind = "circuit_open"
+	ErrorKindTimeout     ErrorKind = "timeout"
+	ErrorKindCanceled    ErrorKind = "canceled"
+	ErrorKindTransport   ErrorKind = "transport"
+)
+
+// RemoteError инкапсулирует структурированную безопасную диагностику ошибки OpenViking
+// без сырых тел ответов, заголовков авторизации, учетных данных и PII.
+type RemoteError struct {
+	Op         string
+	URI        string
+	Kind       ErrorKind
+	StatusCode int
+	Code       string
+	Sentinel   error
+	Cause      error
+}
+
+// Error форматирует безопасное диагностическое сообщение без сырых payload и секретов.
+func (e *RemoteError) Error() string {
+	if e == nil {
+		return ""
+	}
+	prefix := "openviking"
+	if e.Op != "" && e.URI != "" {
+		prefix = fmt.Sprintf("openviking %s %s", e.Op, e.URI)
+	} else if e.Op != "" {
+		prefix = "openviking " + e.Op
+	}
+	switch e.Kind {
+	case ErrorKindCircuitOpen:
+		return fmt.Sprintf("%s: %s (circuit open)", prefix, ErrUnavailable.Error())
+	case ErrorKindTimeout:
+		if errors.Is(e.Cause, context.DeadlineExceeded) {
+			return fmt.Sprintf("%s: %s: %s", prefix, ErrUnavailable.Error(), context.DeadlineExceeded.Error())
+		}
+		return fmt.Sprintf("%s: %s (timeout)", prefix, ErrUnavailable.Error())
+	case ErrorKindCanceled:
+		return fmt.Sprintf("%s: %s", prefix, context.Canceled.Error())
+	case ErrorKindTransport:
+		return fmt.Sprintf("%s: %s (transport)", prefix, ErrUnavailable.Error())
+	default:
+		httpPart := ""
+		if e.StatusCode > 0 {
+			if e.Code != "" {
+				httpPart = fmt.Sprintf("HTTP %d %s", e.StatusCode, e.Code)
+			} else {
+				httpPart = fmt.Sprintf("HTTP %d", e.StatusCode)
+			}
+		}
+		if e.Sentinel != nil && httpPart != "" {
+			return fmt.Sprintf("%s: %s (%s)", prefix, e.Sentinel.Error(), httpPart)
+		}
+		if e.Sentinel != nil {
+			return fmt.Sprintf("%s: %s", prefix, e.Sentinel.Error())
+		}
+		if httpPart != "" {
+			return fmt.Sprintf("%s: %s", prefix, httpPart)
+		}
+		return fmt.Sprintf("%s: %s", prefix, ErrUnavailable.Error())
+	}
+}
+
+// Unwrap возвращает связанные сентинелы и типовые причины для errors.Is и errors.As.
+func (e *RemoteError) Unwrap() []error {
+	if e == nil {
+		return nil
+	}
+	var errs []error
+	if e.Sentinel != nil {
+		errs = append(errs, e.Sentinel)
+	}
+	if e.Cause != nil {
+		errs = append(errs, e.Cause)
+	}
+	return errs
+}
+
+func circuitOpenError(op, uri string) error {
+	return &RemoteError{
+		Op:       op,
+		URI:      uri,
+		Kind:     ErrorKindCircuitOpen,
+		Sentinel: ErrUnavailable,
+		Cause:    ErrCircuitOpen,
+	}
+}
 
 type requestIDCtxKey struct{}
 
@@ -175,42 +273,139 @@ func wrapSanitizedError(op, uri string, err error) error {
 	if err == nil {
 		return nil
 	}
+	if existing, ok := errors.AsType[*RemoteError](err); ok {
+		cp := *existing
+		if cp.Op == "" {
+			cp.Op = op
+		}
+		if cp.URI == "" {
+			cp.URI = uri
+		}
+		cp.Code = sanitizeErrorToken(cp.Code)
+		return &cp
+	}
+	if errors.Is(err, ErrCircuitOpen) {
+		return circuitOpenError(op, uri)
+	}
 	if apiErr, ok := errors.AsType[*ovsdk.Error](err); ok {
 		code := sanitizeErrorToken(apiErr.Code)
 		switch {
 		case isPathBusyErr(err):
-			return fmt.Errorf("openviking %s %s: %w (HTTP %d %s)", op, uri, ErrPathBusy, apiErr.StatusCode, code)
+			var cause error
+			if errors.Is(err, context.DeadlineExceeded) {
+				cause = context.DeadlineExceeded
+			}
+			return &RemoteError{
+				Op:         op,
+				URI:        uri,
+				Kind:       ErrorKindConflict409,
+				StatusCode: apiErr.StatusCode,
+				Code:       code,
+				Sentinel:   ErrPathBusy,
+				Cause:      cause,
+			}
+		case apiErr.StatusCode == http.StatusConflict:
+			return &RemoteError{
+				Op:         op,
+				URI:        uri,
+				Kind:       ErrorKindConflict409,
+				StatusCode: apiErr.StatusCode,
+				Code:       code,
+			}
 		case apiErr.StatusCode == http.StatusNotFound:
-			return fmt.Errorf("openviking %s %s: %w (HTTP 404 %s)", op, uri, ErrNotFound, code)
-		case apiErr.StatusCode >= 500 || apiErr.StatusCode == http.StatusTooManyRequests:
-			return fmt.Errorf("openviking %s %s: %w (HTTP %d %s)", op, uri, ErrUnavailable, apiErr.StatusCode, code)
+			return &RemoteError{
+				Op:         op,
+				URI:        uri,
+				Kind:       ErrorKindHTTP4xx,
+				StatusCode: http.StatusNotFound,
+				Code:       code,
+				Sentinel:   ErrNotFound,
+			}
+		case apiErr.StatusCode == http.StatusTooManyRequests:
+			return &RemoteError{
+				Op:         op,
+				URI:        uri,
+				Kind:       ErrorKindHTTP4xx,
+				StatusCode: http.StatusTooManyRequests,
+				Code:       code,
+				Sentinel:   ErrUnavailable,
+			}
+		case apiErr.StatusCode >= 500:
+			return &RemoteError{
+				Op:         op,
+				URI:        uri,
+				Kind:       ErrorKindHTTP5xx,
+				StatusCode: apiErr.StatusCode,
+				Code:       code,
+				Sentinel:   ErrUnavailable,
+			}
+		case apiErr.StatusCode >= 400 && apiErr.StatusCode < 500:
+			return &RemoteError{
+				Op:         op,
+				URI:        uri,
+				Kind:       ErrorKindHTTP4xx,
+				StatusCode: apiErr.StatusCode,
+				Code:       code,
+			}
 		default:
-			return fmt.Errorf("openviking %s %s: HTTP %d %s", op, uri, apiErr.StatusCode, code)
+			return &RemoteError{
+				Op:         op,
+				URI:        uri,
+				Kind:       ErrorKindTransport,
+				StatusCode: apiErr.StatusCode,
+				Code:       code,
+				Sentinel:   ErrUnavailable,
+			}
 		}
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
-		return fmt.Errorf("openviking %s %s: %w: %w", op, uri, ErrUnavailable, context.DeadlineExceeded)
+		return &RemoteError{
+			Op:       op,
+			URI:      uri,
+			Kind:     ErrorKindTimeout,
+			Sentinel: ErrUnavailable,
+			Cause:    context.DeadlineExceeded,
+		}
 	}
 	if errors.Is(err, context.Canceled) {
-		return fmt.Errorf("openviking %s %s: %w", op, uri, context.Canceled)
+		return &RemoteError{
+			Op:    op,
+			URI:   uri,
+			Kind:  ErrorKindCanceled,
+			Cause: context.Canceled,
+		}
 	}
-	return fmt.Errorf("openviking %s %s: %w", op, uri, ErrUnavailable)
+	if netErr, ok := errors.AsType[net.Error](err); ok && netErr.Timeout() {
+		return &RemoteError{
+			Op:       op,
+			URI:      uri,
+			Kind:     ErrorKindTimeout,
+			Sentinel: ErrUnavailable,
+		}
+	}
+	return &RemoteError{
+		Op:       op,
+		URI:      uri,
+		Kind:     ErrorKindTransport,
+		Sentinel: ErrUnavailable,
+	}
 }
 
 func sanitizeErrorToken(s string) string {
-	var b strings.Builder
-	count := 0
-	for _, r := range strings.TrimSpace(s) {
-		if r < 0x20 || r == 0x7f {
-			continue
-		}
-		if count >= 64 {
-			break
-		}
-		b.WriteRune(r)
-		count++
+	trimmed := strings.TrimSpace(s)
+	if trimmed == "" || len(trimmed) > 64 {
+		return ""
 	}
-	return b.String()
+	for i := 0; i < len(trimmed); i++ {
+		b := trimmed[i]
+		isAlpha := (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
+		isDigit := b >= '0' && b <= '9'
+		isAllowedPunct := b == '_' || b == '.' || b == '-'
+		if !isAlpha && !isDigit && !isAllowedPunct {
+			return ""
+		}
+	}
+	return trimmed
 }
 
 func doWithPathBusyRetry(ctx context.Context, baseDelay time.Duration, maxAttempts int, fn func() error) error {
@@ -232,7 +427,9 @@ func doWithPathBusyRetry(ctx context.Context, baseDelay time.Duration, maxAttemp
 	_, err := backoff.Retry(ctx, func() (struct{}, error) {
 		if callErr := fn(); callErr != nil {
 			if !isPathBusyErr(callErr) {
-				lastBusyErr = nil
+				if !errors.Is(callErr, context.DeadlineExceeded) {
+					lastBusyErr = nil
+				}
 				return struct{}{}, backoff.Permanent(callErr)
 			}
 			lastBusyErr = callErr
@@ -316,7 +513,7 @@ func doSDKCall[T any](
 	}
 	done, ok := c.breaker.allow()
 	if !ok {
-		return zero, fmt.Errorf("openviking %s %s: %w (circuit open)", op, uri, ErrUnavailable)
+		return zero, circuitOpenError(op, uri)
 	}
 	opCtx, cancel := withOpTimeout(ctx, timeout)
 	defer cancel()
@@ -345,7 +542,7 @@ func doSDKWriteRetry[T any](
 	}
 	done, ok := c.breaker.allow()
 	if !ok {
-		return zero, fmt.Errorf("openviking %s %s: %w (circuit open)", op, uri, ErrUnavailable)
+		return zero, circuitOpenError(op, uri)
 	}
 	opCtx, cancel := withOpTimeout(ctx, timeout)
 	defer cancel()
