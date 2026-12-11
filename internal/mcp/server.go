@@ -86,12 +86,12 @@ func effectiveRepoID(ctx context.Context, candidates ...string) string {
 	return repoIDFromContext(ctx)
 }
 
-func clampMCPLimit(limit, def, max int) int {
+func clampMCPLimit(limit, def, maxLimit int) int {
 	if limit <= 0 {
 		return def
 	}
-	if limit > max {
-		return max
+	if limit > maxLimit {
+		return maxLimit
 	}
 	return limit
 }

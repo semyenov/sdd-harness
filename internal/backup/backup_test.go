@@ -418,9 +418,7 @@ func TestCreateSameSecondUniquenessAndTempContainment(t *testing.T) {
 	errs := make(chan error, total)
 
 	for range total {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			m, mPath, err := Create(context.Background(), CreateOptions{
 				DSN:           dsn,
 				Dir:           dir,
@@ -441,7 +439,7 @@ func TestCreateSameSecondUniquenessAndTempContainment(t *testing.T) {
 				return
 			}
 			ids <- m.BackupID
-		}()
+		})
 	}
 	wg.Wait()
 	close(ids)
@@ -1040,14 +1038,14 @@ func TestCommandTimeoutsAndManagerOpMuRecovery(t *testing.T) {
 		t.Fatalf("expected status ok after recovery, got %+v", st)
 	}
 
-	// Already-cancelled caller must not overwrite healthy Status()
+	// Already-canceled caller must not overwrite healthy Status()
 	canceledCtx, cancelNow := context.WithCancel(context.Background())
 	cancelNow()
 	if _, _, err := mgr.CreateNow(canceledCtx); !errors.Is(err, context.Canceled) {
-		t.Fatalf("expected context.Canceled for already-cancelled caller, got: %v", err)
+		t.Fatalf("expected context.Canceled for already-canceled caller, got: %v", err)
 	}
 	if st := mgr.Status(); st.Status != "ok" || st.LastError != "" {
-		t.Fatalf("cancelled caller must not overwrite healthy status, got %+v", st)
+		t.Fatalf("canceled caller must not overwrite healthy status, got %+v", st)
 	}
 
 	// CommandTimeout <= 0 defaults to DefaultCommandTimeout (10m)
