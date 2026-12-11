@@ -1,7 +1,10 @@
 package openspec
 
 import (
+	"cmp"
+	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -13,12 +16,21 @@ const (
 	SpecDriftStatusOrphanChanges = "orphan_changes"
 )
 
+// ComponentSpecDrift summarizes spec-to-code drift for a C3 component with declared specs[].
+type ComponentSpecDrift struct {
+	ComponentID   string   `json:"component_id"`
+	ExpectedSpecs []string `json:"expected_specs,omitempty"`
+	ChangedSpecs  []string `json:"changed_specs,omitempty"`
+	OrphanFiles   []string `json:"orphan_files,omitempty"`
+}
+
 // SpecDriftReport summarizes spec-to-code drift for a set of changed files.
 type SpecDriftReport struct {
-	Status            string   `json:"status"`
-	OrphanCodeFiles   []string `json:"orphan_code_files,omitempty"`
-	ChangedSpecFiles  []string `json:"changed_spec_files,omitempty"`
-	ExistingSpecCount int      `json:"existing_spec_count"`
+	Status            string               `json:"status"`
+	OrphanCodeFiles   []string             `json:"orphan_code_files,omitempty"`
+	ChangedSpecFiles  []string             `json:"changed_spec_files,omitempty"`
+	ExistingSpecCount int                  `json:"existing_spec_count"`
+	ComponentDrift    []ComponentSpecDrift `json:"component_drift,omitempty"`
 }
 
 // ChurnReport summarizes short-term file rework across a window of commits.
@@ -32,6 +44,15 @@ type ChurnReport struct {
 // DetectSpecDrift detects production code changes in cmd/ or internal/ (excluding *_test.go)
 // that lack companion edits in openspec/specs/ or openspec/changes/.
 func DetectSpecDrift(changedFiles []string, existingSpecs []string) SpecDriftReport {
+	return DetectSpecDriftWithManifest(changedFiles, existingSpecs, nil)
+}
+
+// DetectSpecDriftWithManifest detects production code changes lacking companion spec updates.
+// When manifest is provided and a changed production file maps to a C3 component declaring specs[],
+// at least one of those mapped spec slugs must be updated in openspec/specs/<slug>/... or
+// openspec/changes/<change>/specs/<slug>/spec.md. Components with empty specs[] and unmapped files
+// preserve backward-compatible repository-wide fallback behavior.
+func DetectSpecDriftWithManifest(changedFiles []string, existingSpecs []string, manifest *ArchitectureManifest) SpecDriftReport {
 	existingSet := make(map[string]struct{}, len(existingSpecs))
 	for _, spec := range existingSpecs {
 		if norm := normalizeDriftPath(spec); norm != "" {
@@ -41,6 +62,7 @@ func DetectSpecDrift(changedFiles []string, existingSpecs []string) SpecDriftRep
 
 	prodSet := make(map[string]struct{})
 	specSet := make(map[string]struct{})
+	changedSlugSet := make(map[string]struct{})
 	for _, raw := range changedFiles {
 		norm := normalizeDriftPath(raw)
 		if norm == "" {
@@ -48,6 +70,9 @@ func DetectSpecDrift(changedFiles []string, existingSpecs []string) SpecDriftRep
 		}
 		if isSpecPath(norm) {
 			specSet[norm] = struct{}{}
+			if slug := extractChangedSpecSlug(norm); slug != "" {
+				changedSlugSet[slug] = struct{}{}
+			}
 			continue
 		}
 		if isProductionCodePath(norm) {
@@ -56,18 +81,98 @@ func DetectSpecDrift(changedFiles []string, existingSpecs []string) SpecDriftRep
 	}
 
 	changedSpecs := sortedDriftKeys(specSet)
+	changedSlugs := sortedDriftKeys(changedSlugSet)
 	report := SpecDriftReport{
 		Status:            SpecDriftStatusClean,
 		ChangedSpecFiles:  changedSpecs,
 		ExistingSpecCount: len(existingSet),
 	}
 
-	if len(prodSet) > 0 && len(changedSpecs) == 0 {
+	if len(prodSet) == 0 {
+		return report
+	}
+
+	if manifest == nil || len(manifest.Components) == 0 {
+		if len(changedSpecs) == 0 {
+			report.Status = SpecDriftStatusOrphanChanges
+			report.OrphanCodeFiles = sortedDriftKeys(prodSet)
+		}
+		return report
+	}
+
+	orphanSet := make(map[string]struct{})
+	compOrphans := make(map[string][]string)
+	compByID := make(map[string]C3Component, len(manifest.Components))
+	for _, c := range manifest.Components {
+		compByID[c.ID] = c
+	}
+
+	for prodFile := range prodSet {
+		relPkg := path.Dir(prodFile)
+		if relPkg == "" {
+			relPkg = "."
+		}
+		comp, matched := findComponentForPkg(manifest, relPkg)
+		if matched && len(comp.Specs) > 0 {
+			covered := false
+			for _, expectedSlug := range comp.Specs {
+				if _, ok := changedSlugSet[strings.TrimSpace(expectedSlug)]; ok {
+					covered = true
+					break
+				}
+			}
+			if !covered {
+				orphanSet[prodFile] = struct{}{}
+				compOrphans[comp.ID] = append(compOrphans[comp.ID], prodFile)
+			}
+			continue
+		}
+		// Обратная совместимость: компонент без specs[] или не сопоставлен с C3.
+		if len(changedSpecs) == 0 {
+			orphanSet[prodFile] = struct{}{}
+		}
+	}
+
+	if len(orphanSet) > 0 {
 		report.Status = SpecDriftStatusOrphanChanges
-		report.OrphanCodeFiles = sortedDriftKeys(prodSet)
+		report.OrphanCodeFiles = sortedDriftKeys(orphanSet)
+	}
+	if len(compOrphans) > 0 {
+		report.ComponentDrift = make([]ComponentSpecDrift, 0, len(compOrphans))
+		for compID, files := range compOrphans {
+			slices.Sort(files)
+			expected := slices.Clone(compByID[compID].Specs)
+			slices.Sort(expected)
+			report.ComponentDrift = append(report.ComponentDrift, ComponentSpecDrift{
+				ComponentID:   compID,
+				ExpectedSpecs: expected,
+				ChangedSpecs:  slices.Clone(changedSlugs),
+				OrphanFiles:   files,
+			})
+		}
+		slices.SortFunc(report.ComponentDrift, func(a, b ComponentSpecDrift) int {
+			return cmp.Compare(a.ComponentID, b.ComponentID)
+		})
 	}
 
 	return report
+}
+
+func extractChangedSpecSlug(normPath string) string {
+	if rest, ok := strings.CutPrefix(normPath, "openspec/specs/"); ok {
+		if slug, _, found := strings.Cut(rest, "/"); found {
+			return strings.TrimSpace(slug)
+		}
+		return ""
+	}
+	if rest, ok := strings.CutPrefix(normPath, "openspec/changes/"); ok {
+		parts := strings.Split(rest, "/")
+		// openspec/changes/<change>/specs/<slug>/spec.md
+		if len(parts) >= 4 && parts[1] == "specs" {
+			return strings.TrimSpace(parts[2])
+		}
+	}
+	return ""
 }
 
 // ComputeShortTermChurn aggregates file edits across a window of commits and computes

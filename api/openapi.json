@@ -1053,6 +1053,321 @@
         },
         "type": "object"
       },
+      "C1Context": {
+        "additionalProperties": false,
+        "properties": {
+          "external_actors": {
+            "items": {
+              "type": "string"
+            },
+            "nullable": true,
+            "type": "array"
+          },
+          "external_systems": {
+            "items": {
+              "type": "string"
+            },
+            "nullable": true,
+            "type": "array"
+          },
+          "system": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "C2Container": {
+        "additionalProperties": false,
+        "properties": {
+          "depends_on": {
+            "items": {
+              "$ref": "#/components/schemas/ContractPin"
+            },
+            "nullable": true,
+            "type": "array"
+          },
+          "description": {
+            "type": "string"
+          },
+          "exposes": {
+            "items": {
+              "$ref": "#/components/schemas/ContractExpose"
+            },
+            "nullable": true,
+            "type": "array"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "maintainers": {
+            "items": {
+              "type": "string"
+            },
+            "nullable": true,
+            "type": "array"
+          },
+          "stack": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "C4ReverseComponent": {
+        "additionalProperties": false,
+        "properties": {
+          "container_id": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "ownership_declared": {
+            "type": "boolean"
+          },
+          "ownership_note": {
+            "type": "string"
+          },
+          "packages": {
+            "items": {
+              "type": "string"
+            },
+            "nullable": true,
+            "type": "array"
+          },
+          "specs": {
+            "items": {
+              "type": "string"
+            },
+            "nullable": true,
+            "type": "array"
+          },
+          "used_by_containers": {
+            "items": {
+              "$ref": "#/components/schemas/ContainerUsage"
+            },
+            "nullable": true,
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "ownership_declared"
+        ],
+        "type": "object"
+      },
+      "C4ReverseResult": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "example": "https://example.com/schemas/C4ReverseResult.json",
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "c1": {
+            "$ref": "#/components/schemas/C1Context"
+          },
+          "component": {
+            "$ref": "#/components/schemas/C4ReverseComponent"
+          },
+          "containers": {
+            "items": {
+              "$ref": "#/components/schemas/C2Container"
+            },
+            "nullable": true,
+            "type": "array"
+          },
+          "diagnostics": {
+            "items": {
+              "$ref": "#/components/schemas/TraceDiagnostic"
+            },
+            "nullable": true,
+            "type": "array"
+          },
+          "git_rev": {
+            "type": "string"
+          },
+          "match": {
+            "$ref": "#/components/schemas/C4TraceNode"
+          },
+          "repo_id": {
+            "type": "string"
+          },
+          "specs": {
+            "items": {
+              "type": "string"
+            },
+            "nullable": true,
+            "type": "array"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "type": "object"
+      },
+      "C4TraceEdge": {
+        "additionalProperties": false,
+        "properties": {
+          "evidence": {
+            "$ref": "#/components/schemas/EdgeEvidence"
+          },
+          "from": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "relation": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "relation",
+          "label",
+          "evidence"
+        ],
+        "type": "object"
+      },
+      "C4TraceNode": {
+        "additionalProperties": false,
+        "properties": {
+          "component_id": {
+            "type": "string"
+          },
+          "container_id": {
+            "type": "string"
+          },
+          "file": {
+            "type": "string"
+          },
+          "git_rev": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "level": {
+            "type": "string"
+          },
+          "line": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "ownership_declared": {
+            "type": "boolean"
+          },
+          "ownership_note": {
+            "type": "string"
+          },
+          "repo_id": {
+            "type": "string"
+          },
+          "specs": {
+            "items": {
+              "type": "string"
+            },
+            "nullable": true,
+            "type": "array"
+          },
+          "symbol": {
+            "type": "string"
+          },
+          "used_by_containers": {
+            "items": {
+              "$ref": "#/components/schemas/ContainerUsage"
+            },
+            "nullable": true,
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "level",
+          "kind",
+          "label"
+        ],
+        "type": "object"
+      },
+      "C4TraceResult": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "example": "https://example.com/schemas/C4TraceResult.json",
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "diagnostics": {
+            "items": {
+              "$ref": "#/components/schemas/TraceDiagnostic"
+            },
+            "nullable": true,
+            "type": "array"
+          },
+          "edges": {
+            "items": {
+              "$ref": "#/components/schemas/C4TraceEdge"
+            },
+            "nullable": true,
+            "type": "array"
+          },
+          "git_rev": {
+            "type": "string"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/C4TraceNode"
+            },
+            "nullable": true,
+            "type": "array"
+          },
+          "query_route": {
+            "type": "string"
+          },
+          "query_symbol": {
+            "type": "string"
+          },
+          "repo_id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "nodes",
+          "edges"
+        ],
+        "type": "object"
+      },
       "CapabilityMaintainer": {
         "additionalProperties": false,
         "properties": {
@@ -1283,6 +1598,76 @@
           "uri",
           "consistent",
           "issue_count"
+        ],
+        "type": "object"
+      },
+      "ContainerUsage": {
+        "additionalProperties": false,
+        "properties": {
+          "basis": {
+            "type": "string"
+          },
+          "container_id": {
+            "type": "string"
+          },
+          "evidence_kind": {
+            "type": "string"
+          },
+          "git_rev": {
+            "type": "string"
+          },
+          "line": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "source_file": {
+            "type": "string"
+          },
+          "via_component": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "container_id",
+          "evidence_kind",
+          "basis"
+        ],
+        "type": "object"
+      },
+      "ContractExpose": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug"
+        ],
+        "type": "object"
+      },
+      "ContractPin": {
+        "additionalProperties": false,
+        "properties": {
+          "contract_slug": {
+            "type": "string"
+          },
+          "pinned_sha256": {
+            "type": "string"
+          },
+          "provider_repo_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider_repo_id",
+          "contract_slug"
         ],
         "type": "object"
       },
@@ -1797,6 +2182,44 @@
         },
         "required": [
           "status"
+        ],
+        "type": "object"
+      },
+      "EdgeEvidence": {
+        "additionalProperties": false,
+        "properties": {
+          "concrete_type": {
+            "type": "string"
+          },
+          "file": {
+            "type": "string"
+          },
+          "git_rev": {
+            "type": "string"
+          },
+          "interface_type": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "line": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "note": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "symbol": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "source"
         ],
         "type": "object"
       },
@@ -5117,6 +5540,32 @@
         ],
         "type": "object"
       },
+      "TraceDiagnostic": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "git_rev": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string"
+          },
+          "target": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "severity",
+          "message"
+        ],
+        "type": "object"
+      },
       "TriggerConnectorIngestInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -6716,6 +7165,221 @@
           }
         },
         "summary": "Return unified C1/C2 repository dependency graph and Mermaid diagram"
+      }
+    },
+    "/api/v1/architecture/reverse": {
+      "get": {
+        "operationId": "reverse-architecture-c4",
+        "parameters": [
+          {
+            "description": "Canonical repository id",
+            "explode": false,
+            "in": "query",
+            "name": "repo",
+            "schema": {
+              "description": "Canonical repository id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Repository-relative Go file path",
+            "explode": false,
+            "in": "query",
+            "name": "file",
+            "schema": {
+              "description": "Repository-relative Go file path",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional 1-based line number inside file",
+            "explode": false,
+            "in": "query",
+            "name": "line",
+            "schema": {
+              "description": "Optional 1-based line number inside file",
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Go symbol (e.g. handleGetSpecHTML or PGStore.GetSpecByRepoSlug)",
+            "explode": false,
+            "in": "query",
+            "name": "symbol",
+            "schema": {
+              "description": "Go symbol (e.g. handleGetSpecHTML or PGStore.GetSpecByRepoSlug)",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Git revision (default HEAD, or WORKTREE)",
+            "explode": false,
+            "in": "query",
+            "name": "rev",
+            "schema": {
+              "description": "Git revision (default HEAD, or WORKTREE)",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/C4ReverseResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Resolve Go code file:line or symbol back to C3 component, C2 containers, C1 system, and specs"
+      }
+    },
+    "/api/v1/architecture/trace": {
+      "get": {
+        "operationId": "trace-architecture-c1-c4",
+        "parameters": [
+          {
+            "description": "Canonical repository id (e.g. semyenov/sdd-harness)",
+            "explode": false,
+            "in": "query",
+            "name": "repo",
+            "schema": {
+              "description": "Canonical repository id (e.g. semyenov/sdd-harness)",
+              "type": "string"
+            }
+          },
+          {
+            "description": "HTTP route to trace (e.g. GET /specs/{slug})",
+            "explode": false,
+            "in": "query",
+            "name": "route",
+            "schema": {
+              "description": "HTTP route to trace (e.g. GET /specs/{slug})",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Go function, method, or interface symbol to trace",
+            "explode": false,
+            "in": "query",
+            "name": "symbol",
+            "schema": {
+              "description": "Go function, method, or interface symbol to trace",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Git revision (default HEAD, or WORKTREE)",
+            "explode": false,
+            "in": "query",
+            "name": "rev",
+            "schema": {
+              "description": "Git revision (default HEAD, or WORKTREE)",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/C4TraceResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Trace C1-C4 path and typed edge provenance for a Go route or symbol"
+      }
+    },
+    "/api/v1/architecture/trace/fragment": {
+      "get": {
+        "operationId": "trace-architecture-c1-c4-fragment",
+        "parameters": [
+          {
+            "description": "Canonical repository id (e.g. semyenov/sdd-harness)",
+            "explode": false,
+            "in": "query",
+            "name": "repo",
+            "schema": {
+              "description": "Canonical repository id (e.g. semyenov/sdd-harness)",
+              "type": "string"
+            }
+          },
+          {
+            "description": "HTTP route to trace (e.g. GET /specs/{slug})",
+            "explode": false,
+            "in": "query",
+            "name": "route",
+            "schema": {
+              "description": "HTTP route to trace (e.g. GET /specs/{slug})",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Go function, method, or interface symbol to trace",
+            "explode": false,
+            "in": "query",
+            "name": "symbol",
+            "schema": {
+              "description": "Go function, method, or interface symbol to trace",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Git revision (default HEAD, or WORKTREE)",
+            "explode": false,
+            "in": "query",
+            "name": "rev",
+            "schema": {
+              "description": "Git revision (default HEAD, or WORKTREE)",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Render pure-Go escaped HTMX HTML fragment for C1-C4 trace and edge provenance"
       }
     },
     "/api/v1/audit": {
