@@ -259,6 +259,25 @@ func (m *MemoryStore) ListRepoDependencies(_ context.Context, consumerRepoID str
 	return out, nil
 }
 
+func (m *MemoryStore) ListAllRepoDependencies(_ context.Context) ([]RepoDependency, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	var out []RepoDependency
+	for _, list := range m.repoDeps {
+		out = append(out, list...)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].ConsumerRepoID != out[j].ConsumerRepoID {
+			return out[i].ConsumerRepoID < out[j].ConsumerRepoID
+		}
+		if out[i].ProviderRepoID != out[j].ProviderRepoID {
+			return out[i].ProviderRepoID < out[j].ProviderRepoID
+		}
+		return out[i].ContractSlug < out[j].ContractSlug
+	})
+	return out, nil
+}
+
 func (m *MemoryStore) ListRepoDependents(_ context.Context, providerRepoID string) ([]RepoDependency, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()

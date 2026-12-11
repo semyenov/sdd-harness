@@ -270,6 +270,18 @@ func (s *PGStore) ListRepoDependencies(ctx context.Context, consumerRepoID strin
 	return out, nil
 }
 
+func (s *PGStore) ListAllRepoDependencies(ctx context.Context) ([]RepoDependency, error) {
+	rows, err := s.q.ListAllRepoDependencies(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]RepoDependency, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, repoDependencyFromDB(row))
+	}
+	return out, nil
+}
+
 func (s *PGStore) ListRepoDependents(ctx context.Context, providerRepoID string) ([]RepoDependency, error) {
 	rows, err := s.q.ListRepoDependents(ctx, strings.ToLower(strings.TrimSpace(providerRepoID)))
 	if err != nil {

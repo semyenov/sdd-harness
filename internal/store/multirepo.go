@@ -50,6 +50,7 @@ type RepositoryRegistryStore interface {
 
 	ReplaceRepoDependencies(ctx context.Context, consumerRepoID string, deps []RepoDependency) error
 	ListRepoDependencies(ctx context.Context, consumerRepoID string) ([]RepoDependency, error)
+	ListAllRepoDependencies(ctx context.Context) ([]RepoDependency, error)
 	ListRepoDependents(ctx context.Context, providerRepoID string) ([]RepoDependency, error)
 	MarkContractDrift(ctx context.Context, providerRepoID, contractSlug, approvedSHA256 string) ([]RepoDependency, error)
 
