@@ -91,6 +91,7 @@ func newDaemonLogger() (*slog.Logger, func()) {
 }
 
 func newDaemonLoggerFor(stdout *os.File, logPath string) (*slog.Logger, func()) {
+	logPath = strings.TrimSpace(logPath)
 	var out io.Writer = stdout
 	if stdout == nil {
 		out = io.Discard

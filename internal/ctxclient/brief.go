@@ -428,10 +428,23 @@ func collectLinkedWorktreeBriefsWithOptions(ctx context.Context, currentRoot, cu
 	wtWG.Wait()
 
 	// В быстром режиме на базовой ветке не запускаем дорогой O(N^2) радар merge-tree.
-	if !full && (currentBranch == "" || currentBranch == "DETACHED" || currentBranch == "HEAD" || currentBranch == baseBranch || (baseBranchLocal != "" && currentBranch == baseBranchLocal)) {
+	if !full && (currentBranch == "" || currentBranch == "DETACHED" || currentBranch == "HEAD" || isBaseBranchName(currentBranch, baseBranch, baseBranchLocal)) {
 		return out, nil
 	}
 
+	currentConflicts := runBriefMergeTreeRadar(ctx, currentRoot, currentBranch, baseBranch, baseBranchLocal, out, full)
+	return out, currentConflicts
+}
+
+func isBaseBranchName(branch, baseBranch, baseBranchLocal string) bool {
+	b := strings.TrimSpace(branch)
+	if b == "" {
+		return false
+	}
+	return (baseBranch != "" && b == baseBranch) || (baseBranchLocal != "" && b == baseBranchLocal)
+}
+
+func runBriefMergeTreeRadar(ctx context.Context, currentRoot, currentBranch, baseBranch, baseBranchLocal string, out []BriefWorktreeSummary, full bool) []BriefConflictWarning {
 	// Read-only радар конфликтов git merge-tree против базовой ветки и попарно между активными ветками
 	// (с ограничением по числу веток и общему таймауту, чтобы ctx brief оставался быстрым).
 	mtCtx, mtCancel := context.WithTimeout(ctx, 5*time.Second)
@@ -451,7 +464,9 @@ func collectLinkedWorktreeBriefsWithOptions(ctx context.Context, currentRoot, cu
 		return res, true
 	}
 
-	if currentBranch != "" && currentBranch != "DETACHED" && currentBranch != "HEAD" && baseBranch != "" && currentBranch != baseBranch {
+	currentIsValid := currentBranch != "" && currentBranch != "DETACHED" && currentBranch != "HEAD"
+	currentIsBase := isBaseBranchName(currentBranch, baseBranch, baseBranchLocal)
+	if currentIsValid && baseBranch != "" && !currentIsBase {
 		if res, conflicted := checkPair(baseBranch, currentBranch); conflicted {
 			currentConflicts = append(currentConflicts, BriefConflictWarning{
 				TargetBranch: baseBranch,
@@ -460,7 +475,7 @@ func collectLinkedWorktreeBriefsWithOptions(ctx context.Context, currentRoot, cu
 		}
 	}
 	if !full {
-		return out, currentConflicts
+		return currentConflicts
 	}
 	const maxRadarWorktrees = 12
 	checkedCount := min(len(out), maxRadarWorktrees)
@@ -469,7 +484,8 @@ func collectLinkedWorktreeBriefsWithOptions(ctx context.Context, currentRoot, cu
 		if b == "" || b == "DETACHED" || b == "HEAD" {
 			continue
 		}
-		if baseBranch != "" && b != baseBranch {
+		bIsBase := isBaseBranchName(b, baseBranch, baseBranchLocal)
+		if baseBranch != "" && !bIsBase {
 			if res, conflicted := checkPair(baseBranch, b); conflicted {
 				out[i].Conflicts = append(out[i].Conflicts, BriefConflictWarning{
 					TargetBranch: baseBranch,
@@ -477,7 +493,7 @@ func collectLinkedWorktreeBriefsWithOptions(ctx context.Context, currentRoot, cu
 				})
 			}
 		}
-		if currentBranch != "" && currentBranch != "DETACHED" && currentBranch != "HEAD" && currentBranch != baseBranch && b != baseBranch && currentBranch != b {
+		if currentIsValid && !currentIsBase && !bIsBase && currentBranch != b {
 			if res, conflicted := checkPair(currentBranch, b); conflicted {
 				currentConflicts = append(currentConflicts, BriefConflictWarning{
 					TargetBranch: b,
@@ -491,11 +507,11 @@ func collectLinkedWorktreeBriefsWithOptions(ctx context.Context, currentRoot, cu
 		}
 	}
 	for i := range checkedCount {
-		if out[i].Branch == "" || out[i].Branch == "DETACHED" || out[i].Branch == "HEAD" || out[i].Branch == baseBranch {
+		if out[i].Branch == "" || out[i].Branch == "DETACHED" || out[i].Branch == "HEAD" || isBaseBranchName(out[i].Branch, baseBranch, baseBranchLocal) {
 			continue
 		}
 		for j := i + 1; j < checkedCount; j++ {
-			if out[j].Branch == "" || out[j].Branch == "DETACHED" || out[j].Branch == "HEAD" || out[j].Branch == baseBranch || out[j].Branch == out[i].Branch {
+			if out[j].Branch == "" || out[j].Branch == "DETACHED" || out[j].Branch == "HEAD" || isBaseBranchName(out[j].Branch, baseBranch, baseBranchLocal) || out[j].Branch == out[i].Branch {
 				continue
 			}
 			if res, conflicted := checkPair(out[i].Branch, out[j].Branch); conflicted {
@@ -510,7 +526,7 @@ func collectLinkedWorktreeBriefsWithOptions(ctx context.Context, currentRoot, cu
 			}
 		}
 	}
-	return out, currentConflicts
+	return currentConflicts
 }
 
 func detectBaseBranch(ctx context.Context, dir string) string {

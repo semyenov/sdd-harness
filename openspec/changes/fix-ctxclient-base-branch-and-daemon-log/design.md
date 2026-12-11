@@ -56,10 +56,17 @@
 ## Spec Change Log
 
 <!-- Append-only: record triggering finding, amended section, known-bad state avoided, and KEEP instructions. -->
+- 2026-12-11 (Pass 1 alignment): `preflightFinishMergeTarget` (`internal/ctxclient/agent_finish_paths.go`) now resolves `ResolveBaseBranch(ctx, mainRoot, "")` before validating `mainBranch` and strictly requires `mainBranch == normalizedBase` (stripping any `origin/` prefix) instead of unconditionally accepting `main`/`master`; this avoids merging into `main` on repos configured with `openspec/config.yaml` `base_branch: release/v2` or `develop` and surfaces the expected base branch on detached HEAD. KEEP strict match against `ResolveBaseBranch`.
 
 ## Review Triage Log
 
 <!-- Append-only: record per-pass triage counts (intent_gap, bad_spec, patch, defer, reject) and addressed findings. -->
+- 2026-12-11 (Pass 1): `intent_gap=0, bad_spec=0, patch=5 (2 high, 2 medium, 1 low), defer=2 (sync git worktree list in Update when workDir missing; EPIPE fallback on MultiWriter stdout), reject=0`; addressed findings:
+  1. `internal/tui/inlinehelper/commands.go`: fixed `resolveSurvivingRepoRoot` for `WorkDir: "."` in unlinked CWD via `filepath.Abs`, made `findMainWorktreeRoot` return `""` on failure, and checked `brief.LinkedWorktrees` before walking parent directories for `.git`.
+  2. `internal/ctxclient/agent_finish_paths.go`: called `ResolveBaseBranch` before branch validation in `preflightFinishMergeTarget` and required strict match against normalized resolved base branch (with expected branch named on detached HEAD).
+  3. `internal/ctxclient/brief.go`: normalized `baseBranchLocal` across merge-tree radar checks via `isBaseBranchName` and extracted `runBriefMergeTreeRadar` to keep `collectLinkedWorktreeBriefsWithOptions` <= 120 LOC.
+  4. `internal/ctxclient/sse.go`: tracked owned vs caller-provided `RoundTripper` in `newSSEHTTPClient`, added fallback `&http.Transport{ResponseHeaderTimeout: headerTimeout}` when `http.DefaultTransport` is non-`*http.Transport`, and closed idle connections for local `streamOnce` clients when `sseClient == nil`.
+  5. `cmd/ctx/daemon_cmd.go` + tests: trimmed `logPath` in `newDaemonLoggerFor` and expanded scenario tests covering `WorkDir: "."`, external worktree fallback, detached HEAD / `base_branch` rejection / `origin/` stripping, `> 4096` byte & empty SSE non-200 bodies + default `15s` timeout, `os.Pipe()` stdout with pre-existing `daemon.log`, and base-branch `TouchedFiles` skipping / custom config `BuildBrief`.
 
 ## Verification Strategy
 

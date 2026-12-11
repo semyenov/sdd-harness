@@ -213,3 +213,83 @@ func TestDoneCleanupResetsWorkDirToRepoRoot(t *testing.T) {
 		t.Fatalf("expected refreshed brief WorktreeRoot %q, got %q", realRepo, gotBriefRoot)
 	}
 }
+
+func TestDoneCleanupResetsWorkDirWhenStartedWithDotAndExternalParent(t *testing.T) {
+	t.Setenv("CTX_HOME", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+
+	runGit := func(dir string, args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(),
+			"GIT_CONFIG_GLOBAL=/dev/null",
+			"GIT_CONFIG_SYSTEM=/dev/null",
+			"GIT_AUTHOR_NAME=Tester",
+			"GIT_AUTHOR_EMAIL=tester@example.com",
+			"GIT_COMMITTER_NAME=Tester",
+			"GIT_COMMITTER_EMAIL=tester@example.com",
+		)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v in %s: %v\n%s", args, dir, err, string(out))
+		}
+	}
+
+	// 1. Default CLI WorkDir: "." launched inside the linked worktree that gets deleted.
+	repo1 := initTestRepo(t)
+	realRepo1, err := filepath.EvalSymlinks(repo1)
+	if err != nil {
+		realRepo1 = repo1
+	}
+	wt1 := filepath.Join(repo1, ".worktrees", "feat-dot-cleanup")
+	runGit(repo1, "worktree", "add", "-b", "feat/dot-cleanup", wt1, "main")
+
+	t.Chdir(wt1)
+	mDot := New(Config{
+		WorkDir:  ".",
+		StateDir: t.TempDir(),
+	})
+	// Simulate worktree deletion while process CWD is still inside the unlinked directory.
+	runGit(repo1, "worktree", "remove", "--force", wt1)
+	mDot.loadSnapshotCmd()
+
+	gotDot := mDot.workDir
+	if evalGot, evalErr := filepath.EvalSymlinks(gotDot); evalErr == nil {
+		gotDot = evalGot
+	}
+	if gotDot != realRepo1 {
+		t.Fatalf("WorkDir='.' inside deleted worktree: got %q, want %q", gotDot, realRepo1)
+	}
+
+	// 2. External worktree placed under a parent directory containing an unrelated decoy git repo:
+	// brief.LinkedWorktrees must be checked BEFORE walking parent directories.
+	repo2 := initTestRepo(t)
+	realRepo2, err := filepath.EvalSymlinks(repo2)
+	if err != nil {
+		realRepo2 = repo2
+	}
+	decoyParent := initTestRepo(t)
+	wtExt := filepath.Join(decoyParent, "ext-wt-cleanup")
+	runGit(repo2, "worktree", "add", "-b", "feat/ext-cleanup", wtExt, "main")
+
+	mExt := New(Config{
+		WorkDir:  wtExt,
+		StateDir: t.TempDir(),
+	})
+	mExt.brief = &ctxclient.BriefSummary{
+		WorktreeRoot: wtExt,
+		LinkedWorktrees: []ctxclient.BriefWorktreeSummary{
+			{Path: repo2, Branch: "main"},
+		},
+	}
+	runGit(repo2, "worktree", "remove", "--force", wtExt)
+	mExt.loadSnapshotCmd()
+
+	gotExt := mExt.workDir
+	if evalGot, evalErr := filepath.EvalSymlinks(gotExt); evalErr == nil {
+		gotExt = evalGot
+	}
+	if gotExt != realRepo2 {
+		t.Fatalf("external worktree fallback: got %q, want real repo %q (must not jump to decoy %q)", gotExt, realRepo2, decoyParent)
+	}
+}

@@ -112,12 +112,24 @@ func TestStreamEventsResponseHeaderTimeoutReconnects(t *testing.T) {
 	}
 }
 
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
 func TestSSENon200DrainsCappedBodyAndReturnsErrorText(t *testing.T) {
 	t.Parallel()
 
+	var mode atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusServiceUnavailable)
-		_, _ = w.Write([]byte("backend overloaded\n"))
+		switch mode.Load() {
+		case 0:
+			_, _ = w.Write([]byte("backend overloaded\n"))
+		case 1:
+			_, _ = w.Write([]byte(strings.Repeat("x", maxSSEErrorBodyBytes+512)))
+		case 2:
+			// Empty response body triggers fallback to resp.Status.
+		}
 	}))
 	defer srv.Close()
 
@@ -136,10 +148,15 @@ func TestSSENon200DrainsCappedBodyAndReturnsErrorText(t *testing.T) {
 		t.Fatalf("ListEventsOnce: expected body to contain 'backend overloaded', got %q", apiErr.Body)
 	}
 
-	// 2. streamOnce surfaces body text and caps large bodies.
+	// 2. streamOnce surfaces body text.
 	var seq int64
 	var epoch string
-	err = cl.streamOnce(context.Background(), cl.newSSEHTTPClient(2*time.Second), &seq, &epoch, nil, nil)
+	sseClient, owned := cl.newSSEHTTPClient(2 * time.Second)
+	if !owned {
+		t.Fatalf("expected owned cloned transport for *http.Transport")
+	}
+	defer sseClient.CloseIdleConnections()
+	err = cl.streamOnce(context.Background(), sseClient, &seq, &epoch, nil, nil)
 	apiErr = nil
 	if !errors.As(err, &apiErr) {
 		t.Fatalf("streamOnce: expected APIError, got %v", err)
@@ -149,6 +166,47 @@ func TestSSENon200DrainsCappedBodyAndReturnsErrorText(t *testing.T) {
 	}
 	if !strings.Contains(apiErr.Body, "backend overloaded") {
 		t.Fatalf("streamOnce: expected body to contain 'backend overloaded', got %q", apiErr.Body)
+	}
+
+	// 3. Large (> 4096 byte) error body is truncated to maxSSEErrorBodyBytes.
+	mode.Store(1)
+	err = cl.streamOnce(context.Background(), sseClient, &seq, &epoch, nil, nil)
+	apiErr = nil
+	if !errors.As(err, &apiErr) {
+		t.Fatalf("streamOnce large body: expected APIError, got %v", err)
+	}
+	if len(apiErr.Body) != maxSSEErrorBodyBytes {
+		t.Fatalf("expected truncated body length %d, got %d", maxSSEErrorBodyBytes, len(apiErr.Body))
+	}
+
+	// 4. Empty non-200 error body falls back to HTTP status text.
+	mode.Store(2)
+	err = cl.streamOnce(context.Background(), sseClient, &seq, &epoch, nil, nil)
+	apiErr = nil
+	if !errors.As(err, &apiErr) {
+		t.Fatalf("streamOnce empty body: expected APIError, got %v", err)
+	}
+	if apiErr.Body != "503 Service Unavailable" {
+		t.Fatalf("expected fallback status text '503 Service Unavailable', got %q", apiErr.Body)
+	}
+
+	// 5. Default ResponseHeaderTimeout is 15s on cloned transport, and custom non-*http.Transport is preserved as non-owned.
+	defClient, defOwned := (&Client{BaseURL: srv.URL}).newSSEHTTPClient(0)
+	if !defOwned {
+		t.Fatalf("expected owned default transport")
+	}
+	defer defClient.CloseIdleConnections()
+	tr, ok := defClient.Transport.(*http.Transport)
+	if !ok || tr.ResponseHeaderTimeout != defaultSSEResponseHeaderTimeout {
+		t.Fatalf("expected default ResponseHeaderTimeout=%v, got %T %+v", defaultSSEResponseHeaderTimeout, defClient.Transport, tr)
+	}
+	customRT := roundTripFunc(func(r *http.Request) (*http.Response, error) { return srv.Client().Do(r) })
+	customClient, customOwned := (&Client{BaseURL: srv.URL, HTTP: &http.Client{Transport: customRT}}).newSSEHTTPClient(0)
+	if customOwned {
+		t.Fatalf("expected owned=false for caller-provided custom RoundTripper")
+	}
+	if customClient.Transport == nil {
+		t.Fatalf("expected custom RoundTripper to be preserved")
 	}
 }
 

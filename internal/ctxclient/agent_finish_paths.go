@@ -66,22 +66,24 @@ func preflightFinishMergeTarget(ctx context.Context, absDir, knownBranch string)
 			return lockErr
 		}
 		defer func() { _ = lk.Release() }()
+		resolvedBase, baseErr := ResolveBaseBranch(ctx, mainRoot, "")
+		normalizedBase := strings.TrimPrefix(strings.TrimSpace(resolvedBase), "origin/")
 		var bErr error
 		mainBranch, bErr = GitCurrentBranch(ctx, mainRoot)
 		if bErr != nil || mainBranch == "" || mainBranch == "HEAD" || mainBranch == "DETACHED" {
-			return fmt.Errorf("основной worktree %s находится на ветке %q (ожидалась базовая ветка)", mainRoot, mainBranch)
-		}
-		resolvedBase, baseErr := ResolveBaseBranch(ctx, mainRoot, "")
-		normalizedBase := strings.TrimPrefix(strings.TrimSpace(resolvedBase), "origin/")
-		allowed := mainBranch == "main" || mainBranch == "master" || (baseErr == nil && normalizedBase != "" && mainBranch == normalizedBase)
-		if !allowed {
 			if normalizedBase != "" {
 				return fmt.Errorf("основной worktree %s находится на ветке %q (ожидалась базовая ветка %q)", mainRoot, mainBranch, normalizedBase)
 			}
 			if baseErr != nil {
 				return fmt.Errorf("основной worktree %s находится на ветке %q (не удалось определить базовую ветку: %w)", mainRoot, mainBranch, baseErr)
 			}
-			return fmt.Errorf("основной worktree %s находится на ветке %q (ожидалась main или master)", mainRoot, mainBranch)
+			return fmt.Errorf("основной worktree %s находится на ветке %q (ожидалась базовая ветка)", mainRoot, mainBranch)
+		}
+		if baseErr != nil {
+			return fmt.Errorf("основной worktree %s находится на ветке %q (не удалось определить базовую ветку: %w)", mainRoot, mainBranch, baseErr)
+		}
+		if normalizedBase == "" || mainBranch != normalizedBase {
+			return fmt.Errorf("основной worktree %s находится на ветке %q (ожидалась базовая ветка %q)", mainRoot, mainBranch, normalizedBase)
 		}
 		if dirtyMain, err := GitStatus(ctx, mainRoot); err != nil {
 			return err

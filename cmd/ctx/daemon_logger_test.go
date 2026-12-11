@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -79,5 +80,36 @@ func TestNewDaemonLoggerDistinctStdoutWritesBoth(t *testing.T) {
 		if !strings.Contains(lines[0], "foreground tick") {
 			t.Fatalf("expected log message in %s, got %q", name, lines[0])
 		}
+	}
+
+	// Also verify os.Pipe stdout with pre-existing daemon.log and trimmed logPath.
+	pipeLogPath := filepath.Join(t.TempDir(), "daemon.log")
+	if err := os.WriteFile(pipeLogPath, []byte(""), 0o600); err != nil {
+		t.Fatalf("precreate daemon.log: %v", err)
+	}
+	pr, pw, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("os.Pipe: %v", err)
+	}
+	pipeLogger, closePipeLog := newDaemonLoggerFor(pw, "  "+pipeLogPath+"  ")
+	pipeLogger.Info("pipe tick", "component", "test-pipe")
+	if closePipeLog != nil {
+		closePipeLog()
+	}
+	_ = pw.Close()
+	pipeOut, err := io.ReadAll(pr)
+	_ = pr.Close()
+	if err != nil {
+		t.Fatalf("read pipe: %v", err)
+	}
+	if !strings.Contains(string(pipeOut), "pipe tick") {
+		t.Fatalf("expected log message on pipe stdout, got %q", string(pipeOut))
+	}
+	diskOut, err := os.ReadFile(pipeLogPath)
+	if err != nil {
+		t.Fatalf("read pre-existing daemon.log: %v", err)
+	}
+	if !strings.Contains(string(diskOut), "pipe tick") {
+		t.Fatalf("expected log message in pre-existing daemon.log, got %q", string(diskOut))
 	}
 }

@@ -94,8 +94,10 @@ func (c *Client) StreamEvents(ctx context.Context, opts SSEOptions) {
 	streamEpoch := ""
 	firstAttempt := true
 
-	sseClient := c.newSSEHTTPClient(opts.ResponseHeaderTimeout)
-	defer sseClient.CloseIdleConnections()
+	sseClient, ownedTransport := c.newSSEHTTPClient(opts.ResponseHeaderTimeout)
+	if ownedTransport {
+		defer sseClient.CloseIdleConnections()
+	}
 
 	notifyState := func(st SSEState, err error) {
 		if opts.OnState != nil {
@@ -152,17 +154,19 @@ func (c *Client) StreamEvents(ctx context.Context, opts SSEOptions) {
 	}
 }
 
-func (c *Client) newSSEHTTPClient(headerTimeout time.Duration) *http.Client {
+func (c *Client) newSSEHTTPClient(headerTimeout time.Duration) (*http.Client, bool) {
 	if headerTimeout <= 0 {
 		headerTimeout = defaultSSEResponseHeaderTimeout
 	}
 	var rt http.RoundTripper
+	owned := false
 	switch {
 	case c.HTTP != nil && c.HTTP.Transport != nil:
 		if tr, ok := c.HTTP.Transport.(*http.Transport); ok {
 			cloned := tr.Clone()
 			cloned.ResponseHeaderTimeout = headerTimeout
 			rt = cloned
+			owned = true
 		} else {
 			rt = c.HTTP.Transport
 		}
@@ -171,9 +175,12 @@ func (c *Client) newSSEHTTPClient(headerTimeout time.Duration) *http.Client {
 			cloned := dt.Clone()
 			cloned.ResponseHeaderTimeout = headerTimeout
 			rt = cloned
+		} else {
+			rt = &http.Transport{ResponseHeaderTimeout: headerTimeout}
 		}
+		owned = true
 	}
-	return &http.Client{Timeout: 0, Transport: rt}
+	return &http.Client{Timeout: 0, Transport: rt}, owned
 }
 
 func readCappedSSEErrorBody(resp *http.Response) string {
@@ -216,7 +223,11 @@ func (c *Client) streamOnce(ctx context.Context, sseClient *http.Client, lastSeq
 	}
 
 	if sseClient == nil {
-		sseClient = c.newSSEHTTPClient(0)
+		var owned bool
+		sseClient, owned = c.newSSEHTTPClient(0)
+		if owned {
+			defer sseClient.CloseIdleConnections()
+		}
 	}
 	resp, err := sseClient.Do(req)
 	if err != nil {

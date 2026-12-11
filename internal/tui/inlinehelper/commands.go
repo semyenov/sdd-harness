@@ -37,21 +37,45 @@ func findMainWorktreeRoot(dir string) string {
 			}
 		}
 	}
-	return dir
+	return ""
 }
 
 func resolveSurvivingRepoRoot(workDir, cfgWorkDir string, brief *ctxclient.BriefSummary) string {
 	cleanWD := filepath.Clean(strings.TrimSpace(workDir))
+	if absWD, err := filepath.Abs(cleanWD); err == nil {
+		cleanWD = absWD
+	}
 	if cfg := strings.TrimSpace(cfgWorkDir); cfg != "" {
-		cleanCfg := filepath.Clean(cfg)
-		if cleanCfg != cleanWD && dirExists(cleanCfg) {
-			return findMainWorktreeRoot(cleanCfg)
+		if absCfg, err := filepath.Abs(cfg); err == nil && absCfg != cleanWD && dirExists(absCfg) {
+			if root := findMainWorktreeRoot(absCfg); root != "" {
+				return root
+			}
+		}
+	}
+	if brief != nil {
+		for _, wt := range brief.LinkedWorktrees {
+			p := strings.TrimSpace(wt.Path)
+			if p == "" {
+				continue
+			}
+			absP := filepath.Clean(p)
+			if a, err := filepath.Abs(absP); err == nil {
+				absP = a
+			}
+			if absP == cleanWD || !dirExists(absP) {
+				continue
+			}
+			if root := findMainWorktreeRoot(absP); root != "" {
+				return root
+			}
 		}
 	}
 	for cur := filepath.Dir(cleanWD); cur != "" && cur != cleanWD; {
 		if dirExists(cur) {
 			if _, err := os.Stat(filepath.Join(cur, ".git")); err == nil {
-				return findMainWorktreeRoot(cur)
+				if root := findMainWorktreeRoot(cur); root != "" {
+					return root
+				}
 			}
 		}
 		parent := filepath.Dir(cur)
@@ -60,20 +84,15 @@ func resolveSurvivingRepoRoot(workDir, cfgWorkDir string, brief *ctxclient.Brief
 		}
 		cur = parent
 	}
-	if brief != nil {
-		for _, wt := range brief.LinkedWorktrees {
-			if p := strings.TrimSpace(wt.Path); p != "" && filepath.Clean(p) != cleanWD && dirExists(p) {
-				return findMainWorktreeRoot(p)
-			}
-		}
-	}
 	return ""
 }
 
 func (m *Model) loadSnapshotCmd() tea.Cmd {
-	if strings.TrimSpace(m.workDir) != "" && !dirExists(m.workDir) {
-		if root := resolveSurvivingRepoRoot(m.workDir, m.cfg.WorkDir, m.brief); root != "" {
-			m.workDir = root
+	if wd := strings.TrimSpace(m.workDir); wd != "" {
+		if absWD, err := filepath.Abs(wd); err != nil || !dirExists(absWD) {
+			if root := resolveSurvivingRepoRoot(m.workDir, m.cfg.WorkDir, m.brief); root != "" {
+				m.workDir = root
+			}
 		}
 	}
 	workDir := m.workDir
