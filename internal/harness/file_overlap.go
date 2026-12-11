@@ -232,20 +232,30 @@ func (e *Engine) CheckFileOverlapConflict(sess *SessionBinding, req hookwire.Req
 	if !isWriteTool(toolLower) {
 		return false, ""
 	}
-	rawPath := extractPath(req.ToolArgs)
-	if rawPath == "" {
+	rawPaths := extractWritePaths(toolLower, req.ToolArgs)
+	if len(rawPaths) == 0 {
 		return false, ""
 	}
 
 	sessSnap := e.snapshotSession(sess)
-	if strings.TrimSpace(sessSnap.WorktreeRoot) == "" {
+	if strings.TrimSpace(sessSnap.WorktreeRoot) == "" || isMainWorktreeBranch(sessSnap.Branch) {
 		return false, ""
 	}
-	if isMainWorktreeBranch(sessSnap.Branch) {
-		return false, ""
+
+	relPaths := make([]string, 0, len(rawPaths))
+	seenRel := make(map[string]struct{}, len(rawPaths))
+	for _, rawPath := range rawPaths {
+		relSlash := resolveOverlapRelPath(sessSnap.WorktreeRoot, rawPath)
+		if isOverlapIgnoredPath(relSlash) {
+			continue
+		}
+		if _, dup := seenRel[relSlash]; dup {
+			continue
+		}
+		seenRel[relSlash] = struct{}{}
+		relPaths = append(relPaths, relSlash)
 	}
-	relSlash := resolveOverlapRelPath(sessSnap.WorktreeRoot, rawPath)
-	if isOverlapIgnoredPath(relSlash) {
+	if len(relPaths) == 0 {
 		return false, ""
 	}
 
@@ -261,7 +271,15 @@ func (e *Engine) CheckFileOverlapConflict(sess *SessionBinding, req hookwire.Req
 	if len(e.touchedFiles) == 0 {
 		return false, ""
 	}
+	for _, relSlash := range relPaths {
+		if conflict, reason := e.findOverlapConflictLocked(selfRoot, selfGroup, sessSnap.RepoName, relSlash); conflict {
+			return true, reason
+		}
+	}
+	return false, ""
+}
 
+func (e *Engine) findOverlapConflictLocked(selfRoot, selfGroup, defaultRepo, relSlash string) (bool, string) {
 	var peers []overlapPeer
 	seenKeys := make(map[string]struct{})
 	for otherRoot, files := range e.touchedFiles {
@@ -274,7 +292,7 @@ func (e *Engine) CheckFileOverlapConflict(sess *SessionBinding, req hookwire.Req
 		}
 		otherSess := e.sessions[cleanOther]
 		cachedMeta := e.touchedPeers[cleanOther]
-		otherRepo := firstNonEmpty(cachedMeta.RepoName, sessSnap.RepoName)
+		otherRepo := firstNonEmpty(cachedMeta.RepoName, defaultRepo)
 		otherBranch := cachedMeta.Branch
 		peerTaskID := cachedMeta.TaskID
 		peerAgent := cachedMeta.AgentKind

@@ -197,6 +197,7 @@ func (s *AuditSpool) CheckGateBlocked(sessionID string) (bool, string) {
 			s.globalReason = ""
 			s.blockedSessions = make(map[string]string)
 			s.blockedSince = make(map[string]time.Time)
+			s.startupMarkerBlocked = make(map[string]bool)
 		} else {
 			return true, s.globalReason
 		}
@@ -372,6 +373,21 @@ func (s *AuditSpool) WritePendingMarker(m PendingActionMarker) error {
 	return nil
 }
 
+// RemovePendingMarker removes a single pre-action marker under lock and syncs markersDir.
+func (s *AuditSpool) RemovePendingMarker(actionID string) error {
+	id := strings.TrimSpace(actionID)
+	if id == "" {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := removeFileInDir(s.markersDir, id+".json"); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	syncDir(s.markersDir)
+	return nil
+}
+
 // EnqueueEvent надежно добавляет одно отредактированное событие аудита со стабильным UUIDv4 event_id
 // и проверенным каноническим хешем payload по RFC 8785.
 func (s *AuditSpool) EnqueueEvent(ev contracts.AuditEvent) (*SpooledAuditRecord, error) {
@@ -498,15 +514,21 @@ func (s *AuditSpool) ReconcileAuditGap(sessionID, operatorID, reason string) err
 		if ent.IsDir() || !strings.HasSuffix(ent.Name(), ".json") {
 			continue
 		}
+		if sessionID == "" {
+			if rmErr := markersRoot.Remove(ent.Name()); rmErr != nil && !os.IsNotExist(rmErr) {
+				return fmt.Errorf("remove unresolved audit marker %s: %w", ent.Name(), rmErr)
+			}
+			continue
+		}
 		raw, err := markersRoot.ReadFile(ent.Name())
 		if err != nil {
 			continue
 		}
 		var m PendingActionMarker
-		if sessionID == "" {
-			_ = markersRoot.Remove(ent.Name())
-		} else if json.Unmarshal(raw, &m) == nil && m.SessionID == sessionID {
-			_ = markersRoot.Remove(ent.Name())
+		if json.Unmarshal(raw, &m) == nil && m.SessionID == sessionID {
+			if rmErr := markersRoot.Remove(ent.Name()); rmErr != nil && !os.IsNotExist(rmErr) {
+				return fmt.Errorf("remove session audit marker %s: %w", ent.Name(), rmErr)
+			}
 		}
 	}
 	syncDir(s.markersDir)
@@ -516,20 +538,28 @@ func (s *AuditSpool) ReconcileAuditGap(sessionID, operatorID, reason string) err
 		Reason:       reason,
 		ReconciledAt: time.Now().UTC(),
 	}
-	if stampRaw, err := json.Marshal(stamp); err == nil {
-		_ = os.MkdirAll(s.reconciledDir, 0o700)
-		_ = writeFileDurable(s.reconcileStampPath(sessionID), append(stampRaw, '\n'), 0o600)
+	stampRaw, err := json.Marshal(stamp)
+	if err != nil {
+		return fmt.Errorf("marshal audit reconcile stamp: %w", err)
+	}
+	if err := os.MkdirAll(s.reconciledDir, 0o700); err != nil {
+		return fmt.Errorf("create audit reconcile dir: %w", err)
+	}
+	if err := writeFileDurable(s.reconcileStampPath(sessionID), append(stampRaw, '\n'), 0o600); err != nil {
+		return fmt.Errorf("persist audit reconcile stamp: %w", err)
 	}
 	if sessionID == "" {
 		s.blockedSessions = make(map[string]string)
 		s.blockedSince = make(map[string]time.Time)
+		s.startupMarkerBlocked = make(map[string]bool)
 		s.globalBlocked = false
 		s.globalReason = ""
 		_ = os.Remove(s.unlockNotePath())
 	} else {
 		delete(s.blockedSessions, sessionID)
 		delete(s.blockedSince, sessionID)
-		if len(s.blockedSessions) == 0 {
+		delete(s.startupMarkerBlocked, sessionID)
+		if len(s.blockedSessions) == 0 && !s.hasUnresolvedMarkersLocked("") {
 			s.globalBlocked = false
 			s.globalReason = ""
 			_ = os.Remove(s.unlockNotePath())

@@ -102,28 +102,7 @@ func hasSensitiveFileShellRead(cmd string) bool {
 					return true
 				}
 			}
-			idx := 0
-			for idx < len(tokens) {
-				tok := tokens[idx]
-				if tok == "<" {
-					idx += 2
-					continue
-				}
-				if strings.HasPrefix(tok, "<") {
-					idx++
-					continue
-				}
-				if strings.Contains(tok, "=") && !strings.HasPrefix(tok, "-") {
-					idx++
-					continue
-				}
-				bn := baseCommandName(tok)
-				if bn == "env" || bn == "sudo" || bn == "command" || bn == "builtin" {
-					idx++
-					continue
-				}
-				break
-			}
+			idx := skipShellWrappers(tokens)
 			if idx >= len(tokens) {
 				continue
 			}
@@ -137,6 +116,133 @@ func hasSensitiveFileShellRead(cmd string) bool {
 		}
 	}
 	return false
+}
+
+// skipShellWrappers advances past leading input redirections, env assignments (VAR=val),
+// and wrapper commands (env, sudo, command, builtin) together with their flags/arguments.
+func skipShellWrappers(tokens []string) int {
+	idx := 0
+	for idx < len(tokens) {
+		tok := tokens[idx]
+		if tok == "<" {
+			idx += 2
+			continue
+		}
+		if strings.HasPrefix(tok, "<") {
+			idx++
+			continue
+		}
+		if strings.Contains(tok, "=") && !strings.HasPrefix(tok, "-") {
+			idx++
+			continue
+		}
+		switch baseCommandName(tok) {
+		case "env":
+			idx = skipEnvWrapperArgs(tokens, idx+1)
+		case "command":
+			idx = skipCommandWrapperArgs(tokens, idx+1)
+		case "sudo":
+			idx = skipSudoWrapperArgs(tokens, idx+1)
+		case "builtin":
+			idx = skipBuiltinWrapperArgs(tokens, idx+1)
+		default:
+			return idx
+		}
+	}
+	return idx
+}
+
+func skipEnvWrapperArgs(tokens []string, idx int) int {
+	for idx < len(tokens) {
+		tok := tokens[idx]
+		if tok == "--" {
+			return idx + 1
+		}
+		switch tok {
+		case "-u", "--unset", "-C", "--chdir", "-S", "--split-string", "-P":
+			idx += 2
+			continue
+		case "-", "-i", "-0", "-v", "--ignore-environment", "--null", "--debug":
+			idx++
+			continue
+		}
+		if strings.HasPrefix(tok, "--unset=") || strings.HasPrefix(tok, "--chdir=") || strings.HasPrefix(tok, "--split-string=") {
+			idx++
+			continue
+		}
+		if strings.HasPrefix(tok, "-") && !strings.HasPrefix(tok, "--") && len(tok) > 1 {
+			last := tok[len(tok)-1]
+			if (last == 'u' || last == 'C' || last == 'S' || last == 'P') && !strings.ContainsAny(tok[1:len(tok)-1], "uCSP") {
+				idx += 2
+			} else {
+				idx++
+			}
+			continue
+		}
+		if strings.Contains(tok, "=") && !strings.HasPrefix(tok, "-") {
+			idx++
+			continue
+		}
+		break
+	}
+	return idx
+}
+
+func skipCommandWrapperArgs(tokens []string, idx int) int {
+	for idx < len(tokens) {
+		tok := tokens[idx]
+		if tok == "--" {
+			return idx + 1
+		}
+		if strings.HasPrefix(tok, "-") && !strings.HasPrefix(tok, "--") && len(tok) > 1 {
+			idx++
+			continue
+		}
+		break
+	}
+	return idx
+}
+
+func skipSudoWrapperArgs(tokens []string, idx int) int {
+	for idx < len(tokens) {
+		tok := tokens[idx]
+		if tok == "--" {
+			return idx + 1
+		}
+		switch tok {
+		case "-u", "-g", "-C", "-D", "-p", "-r", "-t", "-h", "-T", "-U",
+			"--user", "--group", "--chdir", "--close-from", "--prompt",
+			"--role", "--type", "--host", "--command-timeout", "--other-user":
+			idx += 2
+			continue
+		}
+		if strings.HasPrefix(tok, "--") {
+			idx++
+			continue
+		}
+		if strings.HasPrefix(tok, "-") && len(tok) > 1 {
+			last := tok[len(tok)-1]
+			if strings.ContainsRune("ugCDprthTU", rune(last)) && !strings.ContainsAny(tok[1:len(tok)-1], "ugCDprthTU") {
+				idx += 2
+			} else {
+				idx++
+			}
+			continue
+		}
+		if strings.Contains(tok, "=") && !strings.HasPrefix(tok, "-") {
+			idx++
+			continue
+		}
+		break
+	}
+	return idx
+}
+
+func skipBuiltinWrapperArgs(tokens []string, idx int) int {
+	if idx < len(tokens) && tokens[idx] == "--" {
+		return idx + 1
+	}
+	return idx
 }
 
 func isSecretReadingShellCommand(cmdName string) bool {

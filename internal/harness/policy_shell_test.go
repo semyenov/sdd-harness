@@ -227,3 +227,49 @@ func TestReadOnlyShellPolicyBlocksSecretReads(t *testing.T) {
 		}
 	}
 }
+
+func TestSensitiveFileShellReadWrapperFlagsDenied(t *testing.T) {
+	t.Parallel()
+	engine := newTestPolicyEngine(t)
+	root := t.TempDir()
+
+	cmds := []string{
+		`env -i cat .env`,
+		`env -u HOME rg SECRET credentials.json`,
+		`sudo -n base64 server.key`,
+		`command -- cat id_ed25519`,
+		`sudo -n env -i -u FOO command -- cat .env`,
+	}
+	phases := []contracts.SDDPhase{contracts.PhaseSpec, contracts.PhaseImplement, contracts.PhaseReview}
+
+	for _, cmd := range cmds {
+		if !hasSensitiveFileShellRead(cmd) {
+			t.Errorf("hasSensitiveFileShellRead(%q) = false, want true", cmd)
+		}
+		for _, phase := range phases {
+			resp := engine.Evaluate(ToolCheckInput{
+				Phase:        phase,
+				WorktreeRoot: root,
+				ToolName:     "run_command",
+				ToolArgs:     map[string]any{"command": cmd},
+			})
+			if resp.Decision != hookwire.DecisionDeny {
+				t.Errorf("Evaluate(phase=%s, cmd=%q) = %s, want deny", phase, cmd, resp.Decision)
+			}
+		}
+	}
+}
+
+func TestSkipShellWrappersBenignCommands(t *testing.T) {
+	t.Parallel()
+	cmds := []string{
+		`env -i cat README.md`,
+		`env -u FOO grep -n main cmd/ctx/main.go`,
+		`command -- ls`,
+	}
+	for _, cmd := range cmds {
+		if hasSensitiveFileShellRead(cmd) {
+			t.Errorf("hasSensitiveFileShellRead(%q) = true, want false", cmd)
+		}
+	}
+}

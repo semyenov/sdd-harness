@@ -3,6 +3,7 @@ package harness
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
@@ -129,4 +130,196 @@ func TestResolveInsideWorktreeSymlinkHardening(t *testing.T) {
 			t.Fatalf("Evaluate(read innocent_alias -> .env) = %s, want deny", resp.Decision)
 		}
 	})
+}
+
+func TestExtractWritePathsAndPolicyMultiFileDeny(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	engine := newTestPolicyEngine(t)
+
+	patchPayload := strings.Join([]string{
+		"*** Begin Patch",
+		"*** Update File: openspec/changes/demo/proposal.md",
+		"@@",
+		"-old",
+		"+new",
+		"*** Update File: internal/harness/policy.go",
+		"@@",
+		"-a",
+		"+b",
+		"*** Add File: internal/harness/new_file.go",
+		"+package harness",
+		"*** Delete File: internal/harness/old_file.go",
+		"*** Update File: internal/harness/src.go",
+		"*** Move to: openspec/specs/auth/spec.md",
+		"*** End Patch",
+	}, "\n")
+
+	gotPaths := extractWritePaths("apply_patch", map[string]any{"input": patchPayload})
+	wantPaths := []string{
+		"openspec/changes/demo/proposal.md",
+		"internal/harness/policy.go",
+		"internal/harness/new_file.go",
+		"internal/harness/old_file.go",
+		"internal/harness/src.go",
+		"openspec/specs/auth/spec.md",
+	}
+	if len(gotPaths) != len(wantPaths) {
+		t.Fatalf("extractWritePaths len = %d (%v), want %d (%v)", len(gotPaths), gotPaths, len(wantPaths), wantPaths)
+	}
+	for i := range wantPaths {
+		if gotPaths[i] != wantPaths[i] {
+			t.Fatalf("extractWritePaths[%d] = %q, want %q (all=%v)", i, gotPaths[i], wantPaths[i], gotPaths)
+		}
+	}
+
+	denyCases := []struct {
+		name       string
+		in         ToolCheckInput
+		wantStatus string
+	}{
+		{
+			name: "spec_phase_apply_patch_disallowed_second_file",
+			in: ToolCheckInput{
+				Phase:        contracts.PhaseSpec,
+				WorktreeRoot: root,
+				ToolName:     "apply_patch",
+				ToolArgs: map[string]any{
+					"input": "*** Begin Patch\n*** Update File: openspec/changes/demo/proposal.md\n@@\n+ok\n*** Update File: internal/harness/policy.go\n@@\n+bad\n*** End Patch\n",
+				},
+			},
+		},
+		{
+			name: "implement_phase_apply_patch_move_to_frozen_spec",
+			in: ToolCheckInput{
+				Phase:        contracts.PhaseImplement,
+				SpecSHA256:   "deadbeef",
+				WorktreeRoot: root,
+				ToolName:     "apply_patch",
+				ToolArgs: map[string]any{
+					"patch": "*** Begin Patch\n*** Update File: internal/harness/policy.go\n*** Move to: openspec/specs/auth/spec.md\n@@\n+bad\n*** End Patch\n",
+				},
+			},
+		},
+		{
+			name: "implement_phase_apply_patch_protected_control_plane_path",
+			in: ToolCheckInput{
+				Phase:        contracts.PhaseImplement,
+				SpecSHA256:   "deadbeef",
+				WorktreeRoot: root,
+				ToolName:     "apply_patch",
+				ToolArgs: map[string]any{
+					"input": "*** Begin Patch\n*** Update File: internal/harness/policy.go\n@@\n+ok\n*** Update File: .agents/skills/ctx/SKILL.md\n@@\n+bad\n*** End Patch\n",
+				},
+			},
+			wantStatus: RuleOversightProtectedPath,
+		},
+		{
+			name: "implement_phase_apply_patch_sensitive_file",
+			in: ToolCheckInput{
+				Phase:        contracts.PhaseImplement,
+				SpecSHA256:   "deadbeef",
+				WorktreeRoot: root,
+				ToolName:     "apply_patch",
+				ToolArgs: map[string]any{
+					"input": "*** Begin Patch\n*** Update File: internal/harness/policy.go\n@@\n+ok\n*** Add File: credentials.json\n+{}\n*** End Patch\n",
+				},
+			},
+		},
+		{
+			name: "implement_phase_partial_merge_conflict_still_denies_non_conflicted_frozen_spec",
+			in: ToolCheckInput{
+				Phase:           contracts.PhaseImplement,
+				SpecSHA256:      "deadbeef",
+				WorktreeRoot:    root,
+				InMergeConflict: true,
+				MergeConflictPaths: map[string]struct{}{
+					"openspec/specs/conflict/spec.md": {},
+				},
+				ToolName: "apply_patch",
+				ToolArgs: map[string]any{
+					"input": "*** Begin Patch\n*** Update File: openspec/specs/conflict/spec.md\n@@\n+ok\n*** Update File: openspec/specs/other/spec.md\n@@\n+bad\n*** End Patch\n",
+				},
+			},
+		},
+	}
+
+	for _, tc := range denyCases {
+		t.Run(tc.name, func(t *testing.T) {
+			resp := engine.Evaluate(tc.in)
+			if resp.Decision != hookwire.DecisionDeny {
+				t.Fatalf("expected DecisionDeny, got %+v", resp)
+			}
+			if tc.wantStatus != "" && resp.Status != tc.wantStatus {
+				t.Fatalf("Status = %q, want %q (reason=%q)", resp.Status, tc.wantStatus, resp.Reason)
+			}
+		})
+	}
+}
+
+func TestMultiFileUnifiedDiffAndSliceGuards(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	engine := newTestPolicyEngine(t)
+
+	escapeDiff := "--- a/internal/harness/policy.go\n+++ b/internal/harness/policy.go\n@@ -1 +1 @@\n-a\n+b\n--- /dev/null\n+++ b/../outside.txt\n@@ -0,0 +1 @@\n+bad\n"
+	respEscape := engine.Evaluate(ToolCheckInput{
+		Phase:             contracts.PhaseImplement,
+		SpecSHA256:        "deadbeef",
+		WorktreeRoot:      root,
+		AllowedWritePaths: []string{"internal/harness"},
+		ToolName:          "patch",
+		ToolArgs:          map[string]any{"diff": escapeDiff},
+	})
+	if respEscape.Decision != hookwire.DecisionDeny {
+		t.Fatalf("expected unified diff worktree escape to be denied, got %+v", respEscape)
+	}
+
+	outOfScopeDiff := "--- a/internal/harness/policy.go\n+++ b/internal/harness/policy.go\n@@ -1 +1 @@\n-a\n+b\n--- a/cmd/ctx/main.go\n+++ b/cmd/ctx/main.go\n@@ -1 +1 @@\n-a\n+b\n"
+	respC3 := engine.Evaluate(ToolCheckInput{
+		Phase:             contracts.PhaseImplement,
+		SpecSHA256:        "deadbeef",
+		WorktreeRoot:      root,
+		AllowedWritePaths: []string{"internal/harness"},
+		ToolName:          "patch",
+		ToolArgs:          map[string]any{"diff": outOfScopeDiff},
+	})
+	if respC3.Decision != hookwire.DecisionDeny || respC3.Status != StatusC3WriteScopeViolation {
+		t.Fatalf("expected unified diff C3 out-of-scope deny, got %+v", respC3)
+	}
+
+	respSlice := engine.Evaluate(ToolCheckInput{
+		Phase:             contracts.PhaseImplement,
+		SpecSHA256:        "deadbeef",
+		WorktreeRoot:      root,
+		AllowedWritePaths: []string{"internal/harness"},
+		ToolName:          "edit_file",
+		ToolArgs:          map[string]any{"paths": []any{"internal/harness/policy.go", "cmd/ctx/main.go"}},
+	})
+	if respSlice.Decision != hookwire.DecisionDeny || respSlice.Status != StatusC3WriteScopeViolation {
+		t.Fatalf("expected slice paths C3 out-of-scope deny, got %+v", respSlice)
+	}
+}
+
+func TestApplyPatchAllowedMultiFilePasses(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	engine := newTestPolicyEngine(t)
+
+	resp := engine.Evaluate(ToolCheckInput{
+		Phase:             contracts.PhaseImplement,
+		SpecSHA256:        "deadbeef",
+		WorktreeRoot:      root,
+		AllowedWritePaths: []string{"internal/harness"},
+		ToolName:          "apply_patch",
+		ToolArgs: map[string]any{
+			"input": "*** Begin Patch\n*** Update File: internal/harness/policy.go\n@@\n+ok\n*** Update File: internal/harness/policy_paths.go\n@@\n+ok\n*** End Patch\n",
+		},
+	})
+	if resp.Decision != hookwire.DecisionAllow {
+		t.Fatalf("expected valid multi-file apply_patch to be allowed, got %+v", resp)
+	}
 }

@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"maps"
-	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -667,9 +666,9 @@ func (e *Engine) Handle(ctx context.Context, req hookwire.Request) hookwire.Resp
 			if resp.Decision == hookwire.DecisionAllow {
 				if _, err := spool.EnqueueEvent(auditEv); err != nil {
 					if markerActionID != "" {
-						// Удалить неиспользованный pre-action маркер, так как действие отклоняется до выполнения.
-						_ = os.Remove(filepath.Join(spool.markersDir, markerActionID+".json"))
-						e.consumePendingAction(sess, req.ToolCallID, req.ToolName)
+						// Remove unused pre-action marker since action is denied before execution.
+						_ = spool.RemovePendingMarker(markerActionID)
+						e.removePendingActionByID(sessID, markerActionID)
 					}
 					resp = hookwire.Response{
 						Decision: hookwire.DecisionDeny,
@@ -841,39 +840,54 @@ func (e *Engine) matchPendingMarkerOnDisk(spool *AuditSpool, sess *SessionBindin
 	return spool.MatchPendingMarkerInSubtree(worktreeRoot, toolCallID, toolName)
 }
 
+func (e *Engine) removePendingActionByID(sessionID, actionID string) {
+	if actionID == "" {
+		return
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.removePendingActionByIDLocked(sessionID, actionID)
+}
+
+func (e *Engine) removePendingActionByIDLocked(sessionID, actionID string) {
+	callPrefix := sessionID + ":call:"
+	for k, id := range e.pendingByCall {
+		if strings.HasPrefix(k, callPrefix) && id == actionID {
+			delete(e.pendingByCall, k)
+		}
+	}
+	toolPrefix := sessionID + ":tool:"
+	for tk, q := range e.pendingByTool {
+		if !strings.HasPrefix(tk, toolPrefix) {
+			continue
+		}
+		filtered := q[:0]
+		for _, qid := range q {
+			if qid != actionID {
+				filtered = append(filtered, qid)
+			}
+		}
+		if len(filtered) == 0 {
+			delete(e.pendingByTool, tk)
+		} else {
+			e.pendingByTool[tk] = filtered
+		}
+	}
+}
+
 func (e *Engine) popPendingForSessionLocked(sessionID, toolCallID, toolName string) string {
 	if toolCallID != "" {
 		k := sessionID + ":call:" + toolCallID
 		if id, ok := e.pendingByCall[k]; ok {
-			delete(e.pendingByCall, k)
-			if toolName != "" {
-				tk := sessionID + ":tool:" + toolName
-				q := e.pendingByTool[tk]
-				for i, qid := range q {
-					if qid == id {
-						q = append(q[:i], q[i+1:]...)
-						break
-					}
-				}
-				if len(q) == 0 {
-					delete(e.pendingByTool, tk)
-				} else {
-					e.pendingByTool[tk] = q
-				}
-			}
+			e.removePendingActionByIDLocked(sessionID, id)
 			return id
 		}
 	}
 	if toolName != "" {
 		tk := sessionID + ":tool:" + toolName
-		q := e.pendingByTool[tk]
-		if len(q) > 0 {
+		if q := e.pendingByTool[tk]; len(q) > 0 {
 			id := q[0]
-			if len(q) == 1 {
-				delete(e.pendingByTool, tk)
-			} else {
-				e.pendingByTool[tk] = q[1:]
-			}
+			e.removePendingActionByIDLocked(sessionID, id)
 			return id
 		}
 	}

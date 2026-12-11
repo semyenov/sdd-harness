@@ -222,6 +222,106 @@ func extractPath(args map[string]any) string {
 	return ""
 }
 
+// extractWritePaths extracts all candidate target paths from write/patch tool arguments
+// in deterministic deduplicated order: single-path keys, slice args (paths/files),
+// apply_patch headers, and unified diff headers.
+func extractWritePaths(toolName string, args map[string]any) []string {
+	if len(args) == 0 {
+		return nil
+	}
+	var out []string
+	seen := make(map[string]struct{})
+	add := func(raw string) {
+		trimmed := strings.TrimSpace(raw)
+		if trimmed == "" || trimmed == "/dev/null" {
+			return
+		}
+		if _, dup := seen[trimmed]; dup {
+			return
+		}
+		seen[trimmed] = struct{}{}
+		out = append(out, trimmed)
+	}
+
+	for _, key := range []string{"path", "Path", "file_path", "TargetFile", "filename", "file"} {
+		if v, ok := args[key].(string); ok {
+			add(v)
+		}
+	}
+	for _, key := range []string{"paths", "files"} {
+		extractStringSliceArg(args[key], add)
+	}
+
+	toolLower := strings.ToLower(strings.TrimSpace(toolName))
+	patchKeys := []string{"patch", "diff", "patch_text"}
+	if strings.Contains(toolLower, "patch") {
+		patchKeys = []string{"patch", "input", "diff", "content", "patch_text", "raw_input"}
+	}
+	for _, key := range patchKeys {
+		if payload, ok := args[key].(string); ok && strings.TrimSpace(payload) != "" {
+			extractPatchPayloadPaths(payload, add)
+		}
+	}
+	return out
+}
+
+func extractStringSliceArg(raw any, add func(string)) {
+	switch vals := raw.(type) {
+	case []string:
+		for _, v := range vals {
+			add(v)
+		}
+	case []any:
+		for _, item := range vals {
+			if s, ok := item.(string); ok {
+				add(s)
+			}
+		}
+	}
+}
+
+func extractPatchPayloadPaths(payload string, add func(string)) {
+	normalized := strings.ReplaceAll(payload, "\r\n", "\n")
+	applyPrefixes := []string{
+		"*** Add File:",
+		"*** Update File:",
+		"*** Delete File:",
+		"*** Move to:",
+	}
+	for line := range strings.SplitSeq(normalized, "\n") {
+		for _, pref := range applyPrefixes {
+			if rest, ok := strings.CutPrefix(line, pref); ok {
+				add(rest)
+				goto nextLine
+			}
+		}
+		if rest, ok := strings.CutPrefix(line, "+++ "); ok {
+			if p := parseUnifiedDiffHeaderPath(rest, "b/"); p != "" {
+				add(p)
+			}
+			continue
+		}
+		if rest, ok := strings.CutPrefix(line, "--- "); ok {
+			if p := parseUnifiedDiffHeaderPath(rest, "a/"); p != "" {
+				add(p)
+			}
+		}
+	nextLine:
+	}
+}
+
+func parseUnifiedDiffHeaderPath(rest, stripPrefix string) string {
+	if tab := strings.IndexByte(rest, '\t'); tab >= 0 {
+		rest = rest[:tab]
+	}
+	rest = strings.TrimSpace(rest)
+	rest = strings.Trim(rest, `"`)
+	if rest == "" || rest == "/dev/null" || strings.HasPrefix(rest, "---") || strings.HasPrefix(rest, "+++") {
+		return ""
+	}
+	return strings.TrimPrefix(rest, stripPrefix)
+}
+
 // isAllowedAgentMetadataRead разрешает инструментам чтения файлов просматривать локальные дескрипторы
 // схем MCP-инструментов CLI, отклоняя запись, выход за границы и доступ к чувствительным файлам.
 func isAllowedAgentMetadataRead(target string) bool {
