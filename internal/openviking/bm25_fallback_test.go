@@ -5,9 +5,11 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestBM25IndexRankingAndFilters(t *testing.T) {
@@ -206,5 +208,36 @@ func TestClientFindWarmsCacheAndFailsOverOnSubsequentOutage(t *testing.T) {
 	}
 	if len(fallbackHits) != 1 || fallbackHits[0].URI != "viking://resources/specs/auth/session.md" || !fallbackHits[0].Degraded {
 		t.Fatalf("expected degraded cached hit, got %+v", fallbackHits)
+	}
+}
+
+func TestBM25SearchIgnoresCosineScoreThresholdAndSummarizeIsUTF8Safe(t *testing.T) {
+	// 1. Small corpus where a common term yields Okapi BM25 score < 0.35 (cosine threshold).
+	idx := NewBM25Index()
+	idx.Upsert(BM25Document{
+		URI:      "viking://resources/specs/single/doc.md",
+		Title:    "Auth Service",
+		Abstract: strings.Repeat("padding ", 40) + "oauth",
+	})
+	hits := idx.Search("oauth", FindOptions{
+		Limit:          5,
+		ScoreThreshold: 0.35,
+	})
+	if len(hits) != 1 || !hits[0].Degraded {
+		t.Fatalf("expected degraded BM25 hit even when BM25 score < cosine threshold 0.35, got %+v", hits)
+	}
+	if hits[0].Score <= 0 {
+		t.Fatalf("expected positive BM25 score, got %f", hits[0].Score)
+	}
+
+	// 2. summarizeForBM25 must preserve valid UTF-8 on multi-byte Cyrillic boundary.
+	// Prefix with 1 ASCII byte so 2-byte Cyrillic runes straddle maxBM25SummaryBytes (2048).
+	raw := "a" + strings.Repeat("Ж", maxBM25SummaryBytes)
+	sum := summarizeForBM25(raw)
+	if len(sum) > maxBM25SummaryBytes {
+		t.Fatalf("summary length %d exceeds maxBM25SummaryBytes %d", len(sum), maxBM25SummaryBytes)
+	}
+	if !utf8.ValidString(sum) {
+		t.Fatalf("summarizeForBM25 produced invalid UTF-8 string (len=%d)", len(sum))
 	}
 }

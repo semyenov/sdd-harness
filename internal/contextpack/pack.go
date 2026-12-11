@@ -105,7 +105,6 @@ func Assemble(ctx context.Context, repo store.Repository, ov openviking.Publishe
 	if err != nil {
 		return nil, err
 	}
-	allByURI := idx.allByURI
 	allByID := idx.allByID
 	byURI := idx.byURI
 	byID := idx.byID
@@ -188,7 +187,7 @@ func Assemble(ctx context.Context, repo store.Repository, ov openviking.Publishe
 		if u == "" {
 			continue
 		}
-		if m, ok := allByURI[u]; ok {
+		if m, ok := byURI[u]; ok {
 			if tryAdd(m, "pinned", 100.0, tierMode, true, false) {
 				relationAnchors = append(relationAnchors, m.VikingURI)
 			}
@@ -196,7 +195,7 @@ func Assemble(ctx context.Context, repo store.Repository, ov openviking.Publishe
 		}
 		prefix := strings.TrimRight(u, "/") + "/"
 		var matched []store.MaterialRecord
-		for _, m := range allByURI {
+		for _, m := range byURI {
 			if strings.HasPrefix(m.VikingURI, prefix) {
 				matched = append(matched, m)
 			}
@@ -351,7 +350,7 @@ func Assemble(ctx context.Context, repo store.Repository, ov openviking.Publishe
 			if uri == "" {
 				continue
 			}
-			if h.Score > 0 && h.Score < scoreThreshold {
+			if !h.Degraded && h.Score > 0 && h.Score < scoreThreshold {
 				continue
 			}
 			if m, ok := byURI[uri]; ok {
@@ -394,7 +393,7 @@ func Assemble(ctx context.Context, repo store.Repository, ov openviking.Publishe
 	}
 
 	// 5. Компактный C4 L1 обзор архитектуры и опциональный 4-слойный бюджет (L0-L3).
-	archOverview := buildC4L1ArchitectureOverview(ctx, repo, repoName)
+	archOverview := buildC4L1ArchitectureOverview(ctx, repo, req.ProjectID, repoName)
 	useLayeredBudget := strings.TrimSpace(req.ProjectID) != "" || strings.TrimSpace(req.Phase) != ""
 	if useLayeredBudget {
 		var l0, l1, l2, l3 []MaterialItem

@@ -243,6 +243,7 @@ func NewRouter(deps Dependencies) (chi.Router, huma.API) {
 			true,
 		)
 		mCtx := sddmcp.WithActor(req.Context(), actor)
+		mCtx = openviking.WithActorIdentity(mCtx, "default", actor.ID, "user")
 		mCtx = store.WithProposalExecutor(mCtx, exec.Kind, exec.AgentKind, exec.SessionID)
 		mcpHandler.ServeHTTP(w, req.WithContext(mCtx))
 	}))

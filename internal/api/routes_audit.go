@@ -65,10 +65,11 @@ func registerAdmissionAndAuditRoutes(api huma.API, deps Dependencies) {
 		Summary:     "Record deterministic Stop gate admission bound to (spec_id, spec_sha256, commit_sha)",
 	}, func(ctx context.Context, in *RecordAdmissionInput) (*AdmissionOutput, error) {
 		a := actorFromCtx(ctx)
-		adm := in.Body
-		if adm.ActorID == "" && a != nil {
-			adm.ActorID = a.ID
+		if a == nil {
+			return nil, huma.Error401Unauthorized("unauthorized")
 		}
+		adm := in.Body
+		adm.ActorID = a.ID
 		saved, err := deps.Repo.RecordAdmission(ctx, adm)
 		if err != nil {
 			return nil, huma.Error500InternalServerError("record admission failed", err)

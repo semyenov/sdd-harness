@@ -188,7 +188,7 @@ func HybridSearch(ctx context.Context, repo store.Repository, ov openviking.Publ
 		}
 	}
 	for rank, h := range semHits {
-		if h.Score > 0 && h.Score < threshold {
+		if !h.Degraded && h.Score > 0 && h.Score < threshold {
 			continue
 		}
 		uri := strings.TrimSpace(h.URI)

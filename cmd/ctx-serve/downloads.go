@@ -3,11 +3,13 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
@@ -16,7 +18,83 @@ import (
 // Version задается при сборке через -ldflags "-X main.Version=...".
 var Version = "dev"
 
-var validDownloadFilePattern = regexp.MustCompile(`^(checksums\.txt|ctx-(darwin|linux)-(amd64|arm64)|ctx-serve-(linux|darwin)-(amd64|arm64))$`)
+var (
+	validDownloadFilePattern = regexp.MustCompile(`^(checksums\.txt|ctx-(darwin|linux)-(amd64|arm64)|ctx-windows-(amd64|arm64)\.exe|ctx-serve-(linux|darwin)-(amd64|arm64)|ctx-serve-windows-amd64\.exe)$`)
+	validHostnamePattern     = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$`)
+)
+
+func validateInstallHost(raw string) (string, bool) {
+	if raw == "" || strings.TrimSpace(raw) != raw || len(raw) > 259 {
+		return "", false
+	}
+	for i := range len(raw) {
+		b := raw[i]
+		if b <= 0x20 || b >= 0x7f {
+			return "", false
+		}
+		if strings.ContainsRune("\"'`$;&|\\/@?#%<>(){}[] \t\r\n", rune(b)) {
+			// '[' and ']' are only valid for bracketed IPv6 literals below.
+			if b != '[' && b != ']' {
+				return "", false
+			}
+		}
+	}
+
+	host := raw
+	portStr := ""
+	if strings.HasPrefix(raw, "[") {
+		if strings.HasSuffix(raw, "]") {
+			host = raw[1 : len(raw)-1]
+		} else {
+			h, p, err := net.SplitHostPort(raw)
+			if err != nil || p == "" {
+				return "", false
+			}
+			host, portStr = h, p
+		}
+		ip := net.ParseIP(host)
+		if ip == nil || ip.To4() != nil || strings.Contains(host, "%") {
+			return "", false
+		}
+	} else if strings.Contains(raw, ":") {
+		h, p, err := net.SplitHostPort(raw)
+		if err != nil || p == "" {
+			return "", false
+		}
+		host, portStr = h, p
+	}
+
+	if portStr != "" {
+		if len(portStr) > 5 {
+			return "", false
+		}
+		for i := range len(portStr) {
+			if portStr[i] < '0' || portStr[i] > '9' {
+				return "", false
+			}
+		}
+		port, err := strconv.Atoi(portStr)
+		if err != nil || port < 1 || port > 65535 {
+			return "", false
+		}
+	}
+
+	if !strings.HasPrefix(raw, "[") {
+		if len(host) == 0 || len(host) > 253 {
+			return "", false
+		}
+		if ip := net.ParseIP(host); ip != nil {
+			if ip.To4() == nil {
+				// Unbracketed IPv6 is invalid in a URL authority.
+				return "", false
+			}
+		} else if !validHostnamePattern.MatchString(host) {
+			return "", false
+		}
+	}
+
+	return raw, true
+}
 
 func registerDistributionRoutes(r chi.Router, downloadsDir string) {
 	dir := strings.TrimSpace(downloadsDir)
@@ -32,11 +110,16 @@ func registerDistributionRoutes(r chi.Router, downloadsDir string) {
 	})
 
 	r.Get("/install.sh", func(w http.ResponseWriter, req *http.Request) {
+		host, ok := validateInstallHost(req.Host)
+		if !ok {
+			http.Error(w, "invalid Host header", http.StatusBadRequest)
+			return
+		}
 		scheme := "http"
 		if req.TLS != nil || strings.EqualFold(req.Header.Get("X-Forwarded-Proto"), "https") {
 			scheme = "https"
 		}
-		origin := fmt.Sprintf("%s://%s", scheme, req.Host)
+		origin := fmt.Sprintf("%s://%s", scheme, host)
 		w.Header().Set("Content-Type", "text/x-shellscript; charset=utf-8")
 		_, _ = w.Write([]byte(renderInstallScript(origin)))
 	})

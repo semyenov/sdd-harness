@@ -152,7 +152,7 @@ func TestRepoRegisterSyncsSpecsAndBlocksSecrets(t *testing.T) {
 	ts := httptest.NewServer(router)
 	defer ts.Close()
 
-	// 1. Valid spec with PII should be redacted, stored under repo_id, and approved.
+	// 1. Valid spec with PII should be redacted, stored under repo_id, and kept in draft (no auto-approve).
 	payload := `{
 		"repo_id": "MyOrg/Demo-Repo",
 		"display_name": "Demo Repo",
@@ -183,8 +183,8 @@ func TestRepoRegisterSyncsSpecsAndBlocksSecrets(t *testing.T) {
 	if sp.RepoName != "myorg/demo-repo" {
 		t.Fatalf("expected repo_name=myorg/demo-repo, got %q", sp.RepoName)
 	}
-	if sp.Status != contracts.SpecApproved {
-		t.Fatalf("expected status=approved, got %q", sp.Status)
+	if sp.Status != contracts.SpecDraft {
+		t.Fatalf("expected status=draft without auto-approval, got %q", sp.Status)
 	}
 	if strings.Contains(sp.BodyText, "ivan.petrov@example.com") {
 		t.Fatalf("expected PII to be redacted in spec body, got: %q", sp.BodyText)

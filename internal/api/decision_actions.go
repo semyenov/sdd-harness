@@ -141,12 +141,41 @@ func approveProposalCore(ctx context.Context, deps Dependencies, actor *store.Ac
 		return nil, http.StatusUnprocessableEntity, "approve blocked: secret detected in proposal body"
 	}
 	shortID := pr.ID[:min(8, len(pr.ID))]
-	vikingURI := fmt.Sprintf("viking://resources/team/decisions/%s-%s.md", openviking.Slugify(sanitizedTitle), shortID)
+	repoName := strings.TrimSpace(pr.RepoName)
+	projectID := strings.TrimSpace(pr.ProjectID)
+	if projectID == "" && repoName != "" {
+		if repoRec, rErr := deps.Repo.GetRepository(ctx, repoName); rErr == nil && repoRec != nil {
+			projectID = strings.TrimSpace(repoRec.ProjectID)
+		}
+	}
+	decisionFile := fmt.Sprintf("%s-%s.md", openviking.Slugify(sanitizedTitle), shortID)
+	var rawVikingURI string
+	switch {
+	case projectID != "" && repoName != "":
+		rawVikingURI = openviking.ProjectPrefixURI(projectID) + "repos/" + strings.Trim(repoName, "/") + "/decisions/" + decisionFile
+	case projectID != "":
+		rawVikingURI = openviking.ProjectPlatformURI(projectID, "decisions/"+decisionFile)
+	case repoName != "":
+		rawVikingURI = fmt.Sprintf("viking://resources/repos/%s/decisions/%s", strings.Trim(repoName, "/"), decisionFile)
+	default:
+		rawVikingURI = "viking://resources/team/decisions/" + decisionFile
+	}
+	vikingURI, uriErr := openviking.ValidateResourceURI(rawVikingURI)
+	if uriErr != nil {
+		return nil, http.StatusUnprocessableEntity, "invalid proposal target URI"
+	}
 	prov := map[string]any{
 		"kind":        "team_proposal",
 		"proposal_id": pr.ID,
 		"author":      pr.AuthorActorID,
 		"approved_by": pr.ReviewedBy,
+	}
+	if repoName != "" {
+		prov["repo_name"] = repoName
+		prov["repo_id"] = repoName
+	}
+	if projectID != "" {
+		prov["project_id"] = projectID
 	}
 	// Публикуем в OpenViking ДО записи активного материала, чтобы ошибка 503/502
 	// никогда не привела к попаданию неутвержденного предложения в поиск Postgres.
@@ -174,12 +203,20 @@ func approveProposalCore(ctx context.Context, deps Dependencies, actor *store.Ac
 		SourceVersion: pr.BlobSHA256[:min(12, len(pr.BlobSHA256))],
 		TOC:           security.ExtractMarkdownTOC(sanitizedBody),
 	}
+	commitEventPayload := map[string]any{"proposal_id": pr.ID, "viking_uri": vikingURI, "sha256": pr.BlobSHA256}
+	if repoName != "" {
+		commitEventPayload["repo_name"] = repoName
+		commitEventPayload["repo_id"] = repoName
+	}
+	if projectID != "" {
+		commitEventPayload["project_id"] = projectID
+	}
 	res, cErr := deps.Repo.CommitSourceVersion(ctx, store.AtomicIngestInput{
 		TransitionKey: "team:proposal:" + pr.ID + ":" + pr.BlobSHA256,
 		Material:      matIn,
 		EventSpecID:   pr.SpecID,
 		EventSummary:  fmt.Sprintf("Approved team %s: %s", pr.Kind, sanitizedTitle),
-		EventPayload:  map[string]any{"proposal_id": pr.ID, "viking_uri": vikingURI, "sha256": pr.BlobSHA256},
+		EventPayload:  commitEventPayload,
 	})
 	if cErr != nil {
 		if errors.Is(cErr, store.ErrOwnershipConflict) {
@@ -225,6 +262,21 @@ func approveProposalCore(ctx context.Context, deps Dependencies, actor *store.Ac
 			if tErr == nil && createdTask != nil {
 				taskID = createdTask.ID
 				linkedTicketKey = createdTask.TicketKey
+				if repoName != "" {
+					if _, gErr := deps.Repo.GetRepository(ctx, repoName); errors.Is(gErr, store.ErrNotFound) {
+						_, _ = deps.Repo.UpsertRepository(ctx, store.RepositoryRecord{
+							RepoID:    repoName,
+							ProjectID: projectID,
+						})
+					}
+					if bindErr := deps.Repo.SetTaskRepositories(ctx, createdTask.ID, []store.TaskRepositoryLink{{
+						TaskID: createdTask.ID,
+						RepoID: repoName,
+						Role:   "primary",
+					}}); bindErr != nil {
+						slog.WarnContext(ctx, "approve proposal: bind auto-created task repository failed", "proposal_id", approved.ID, "task_id", createdTask.ID, "err", bindErr)
+					}
+				}
 				if lErr := deps.Repo.LinkProposalTask(ctx, approved.ID, createdTask.ID); lErr == nil {
 					approved.TaskUUID = createdTask.ID
 				}
@@ -250,21 +302,29 @@ func approveProposalCore(ctx context.Context, deps Dependencies, actor *store.Ac
 	if linkedTicketKey != "" {
 		eventSummary = fmt.Sprintf("Proposal %s approved -> task %s", approved.ID, linkedTicketKey)
 	}
+	approvedPayload := map[string]any{
+		"proposal_id":          approved.ID,
+		"proposal_kind":        string(approved.Kind),
+		"task_id":              approved.TaskUUID,
+		"ticket_key":           linkedTicketKey,
+		"author_actor_id":      approved.AuthorActorID,
+		"reviewed_by":          approved.ReviewedBy,
+		"viking_uri":           vikingURI,
+		"subscriber_addresses": subscriberAddresses,
+	}
+	if repoName != "" {
+		approvedPayload["repo_name"] = repoName
+		approvedPayload["repo_id"] = repoName
+	}
+	if projectID != "" {
+		approvedPayload["project_id"] = projectID
+	}
 	_, _ = deps.Repo.AppendEvent(ctx, contracts.Event{
 		Kind:     contracts.EventProposalApproved,
 		EntityID: approved.ID,
 		SpecID:   approved.SpecID,
 		Summary:  eventSummary,
-		Payload: map[string]any{
-			"proposal_id":          approved.ID,
-			"proposal_kind":        string(approved.Kind),
-			"task_id":              approved.TaskUUID,
-			"ticket_key":           linkedTicketKey,
-			"author_actor_id":      approved.AuthorActorID,
-			"reviewed_by":          approved.ReviewedBy,
-			"viking_uri":           vikingURI,
-			"subscriber_addresses": subscriberAddresses,
-		},
+		Payload:  approvedPayload,
 	})
 
 	if deps.OV != nil {

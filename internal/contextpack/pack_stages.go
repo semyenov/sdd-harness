@@ -89,9 +89,6 @@ func resolveTaskAndSpec(ctx context.Context, repo store.Repository, req *Request
 		var spErr error
 		if repoName != "" {
 			sp, spErr = repo.GetSpecByRepoSlug(ctx, repoName, slug)
-			if spErr != nil {
-				sp, spErr = repo.GetSpecBySlug(ctx, slug)
-			}
 		} else {
 			sp, spErr = repo.GetSpecBySlug(ctx, slug)
 		}
