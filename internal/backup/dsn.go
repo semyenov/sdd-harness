@@ -11,12 +11,16 @@ import (
 // ConnParams содержит разобранные параметры подключения к PostgreSQL
 // для безопасной передачи через переменные окружения PG*.
 type ConnParams struct {
-	Host     string
-	Port     string
-	User     string
-	Password string
-	Database string
-	SSLMode  string
+	Host           string
+	Port           string
+	User           string
+	Password       string
+	Database       string
+	SSLMode        string
+	SSLRootCert    string
+	SSLCert        string
+	SSLKey         string
+	ChannelBinding string
 }
 
 // ParseDSN разбирает postgres:// или postgresql:// DSN в ConnParams.
@@ -51,53 +55,57 @@ func ParseDSN(rawDSN string) (ConnParams, error) {
 		user = u.User.Username()
 		pass, _ = u.User.Password()
 	}
-	sslMode := strings.TrimSpace(u.Query().Get("sslmode"))
+	q := u.Query()
 	return ConnParams{
-		Host:     host,
-		Port:     port,
-		User:     user,
-		Password: pass,
-		Database: dbName,
-		SSLMode:  sslMode,
+		Host:           host,
+		Port:           port,
+		User:           user,
+		Password:       pass,
+		Database:       dbName,
+		SSLMode:        strings.TrimSpace(q.Get("sslmode")),
+		SSLRootCert:    strings.TrimSpace(q.Get("sslrootcert")),
+		SSLCert:        strings.TrimSpace(q.Get("sslcert")),
+		SSLKey:         strings.TrimSpace(q.Get("sslkey")),
+		ChannelBinding: strings.TrimSpace(q.Get("channel_binding")),
 	}, nil
 }
 
-// SafeEnv возвращает срез переменных окружения для pg_dump/pg_restore,
-// наследуя базовое окружение (без прежних PG* переменных) и добавляя разобранные PG*.
-func (p ConnParams) SafeEnv(baseEnv []string) []string {
+// StripPGEnv возвращает копию окружения без каких-либо переменных с префиксом PG.
+func StripPGEnv(baseEnv []string) []string {
 	if baseEnv == nil {
 		baseEnv = os.Environ()
 	}
-	out := make([]string, 0, len(baseEnv)+6)
+	out := make([]string, 0, len(baseEnv))
 	for _, kv := range baseEnv {
 		key, _, ok := strings.Cut(kv, "=")
-		if !ok {
+		if !ok || strings.HasPrefix(key, "PG") {
 			continue
 		}
-		switch key {
-		case "PGHOST", "PGPORT", "PGUSER", "PGPASSWORD", "PGDATABASE", "PGSSLMODE", "PGPASSFILE":
-			continue
-		default:
-			out = append(out, kv)
+		out = append(out, kv)
+	}
+	return out
+}
+
+// SafeEnv возвращает срез переменных окружения для pg_dump/pg_restore,
+// очищая все прежние PG* переменные и добавляя разобранные параметры подключения.
+func (p ConnParams) SafeEnv(baseEnv []string) []string {
+	out := StripPGEnv(baseEnv)
+	pairs := [][2]string{
+		{"PGHOST", p.Host},
+		{"PGPORT", p.Port},
+		{"PGUSER", p.User},
+		{"PGPASSWORD", p.Password},
+		{"PGDATABASE", p.Database},
+		{"PGSSLMODE", p.SSLMode},
+		{"PGSSLROOTCERT", p.SSLRootCert},
+		{"PGSSLCERT", p.SSLCert},
+		{"PGSSLKEY", p.SSLKey},
+		{"PGCHANNELBINDING", p.ChannelBinding},
+	}
+	for _, kv := range pairs {
+		if kv[1] != "" {
+			out = append(out, kv[0]+"="+kv[1])
 		}
-	}
-	if p.Host != "" {
-		out = append(out, "PGHOST="+p.Host)
-	}
-	if p.Port != "" {
-		out = append(out, "PGPORT="+p.Port)
-	}
-	if p.User != "" {
-		out = append(out, "PGUSER="+p.User)
-	}
-	if p.Password != "" {
-		out = append(out, "PGPASSWORD="+p.Password)
-	}
-	if p.Database != "" {
-		out = append(out, "PGDATABASE="+p.Database)
-	}
-	if p.SSLMode != "" {
-		out = append(out, "PGSSLMODE="+p.SSLMode)
 	}
 	return out
 }
