@@ -123,7 +123,9 @@ func handleGetSpecsHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 			repoCounts[rn]++
 		}
 	}
-	if registeredRepos, rErr := deps.Repo.ListRepositories(req.Context()); rErr == nil {
+	var registeredRepos []store.RepositoryRecord
+	if repos, rErr := deps.Repo.ListRepositories(req.Context()); rErr == nil {
+		registeredRepos = repos
 		for _, rr := range registeredRepos {
 			if rn := strings.TrimSpace(rr.RepoID); rn != "" {
 				if _, exists := repoCounts[rn]; !exists {
@@ -145,12 +147,16 @@ func handleGetSpecsHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 	})
 
 	specs := allSpecs
-	if repoFilter != "" {
-		specs, err = deps.Repo.ListSpecsByRepo(req.Context(), repoFilter)
+	scope := parseActiveScope(repoFilter)
+	switch scope.Kind {
+	case "repo":
+		specs, err = deps.Repo.ListSpecsByRepo(req.Context(), scope.Value)
 		if err != nil {
 			http.Error(w, "failed to list specs", http.StatusInternalServerError)
 			return
 		}
+	case "project":
+		specs = filterSpecsByProjectScope(allSpecs, registeredRepos, scope.Value)
 	}
 	sort.Slice(specs, func(i, j int) bool {
 		if specs[i].Slug != specs[j].Slug {
@@ -680,4 +686,31 @@ func nonEmptyPrefix(prefix, val string) string {
 		return ""
 	}
 	return prefix + val
+}
+
+func filterSpecsByProjectScope(allSpecs []store.SpecRecord, repos []store.RepositoryRecord, projectID string) []store.SpecRecord {
+	projectID = strings.ToLower(strings.TrimSpace(projectID))
+	if projectID == "" {
+		return allSpecs
+	}
+	allowed := make(map[string]struct{})
+	for _, r := range repos {
+		if strings.EqualFold(strings.TrimSpace(r.ProjectID), projectID) {
+			if id := strings.ToLower(strings.TrimSpace(r.RepoID)); id != "" {
+				allowed[id] = struct{}{}
+			}
+		}
+	}
+	prefix := projectID + "/"
+	out := make([]store.SpecRecord, 0, len(allSpecs))
+	for _, s := range allSpecs {
+		rn := strings.ToLower(strings.TrimSpace(s.RepoName))
+		if rn == "" {
+			continue
+		}
+		if _, ok := allowed[rn]; ok || strings.HasPrefix(rn, prefix) {
+			out = append(out, s)
+		}
+	}
+	return out
 }
