@@ -3,6 +3,7 @@ package backup
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -24,6 +25,7 @@ const (
 	ManifestFormatVersion = 1
 	ManifestSuffix        = ".manifest.json"
 	DumpSuffix            = ".dump"
+	DefaultCommandTimeout = 10 * time.Minute
 )
 
 // Manifest описывает метаданные одного снимка PostgreSQL.
@@ -101,11 +103,15 @@ type OSRunner struct{}
 
 func (OSRunner) Run(ctx context.Context, name string, args []string, env []string) (string, string, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.WaitDelay = 5 * time.Second
 	cmd.Env = env
 	var stdoutBuf, stderrBuf bytes.Buffer
 	cmd.Stdout = &stdoutBuf
 	cmd.Stderr = &stderrBuf
 	err := cmd.Run()
+	if err != nil && ctx != nil && ctx.Err() != nil {
+		err = fmt.Errorf("%w: %w", ctx.Err(), err)
+	}
 	return stdoutBuf.String(), stderrBuf.String(), err
 }
 
@@ -116,6 +122,7 @@ type CreateOptions struct {
 	SchemaVersion   int64
 	SchemaVersionFn func(ctx context.Context) (int64, error)
 	PGDumpBin       string
+	CommandTimeout  time.Duration
 	Runner          Runner
 	Now             func() time.Time
 }
@@ -124,6 +131,7 @@ type CreateOptions struct {
 type VerifyOptions struct {
 	PGRestoreBin    string
 	SkipArchiveList bool
+	CommandTimeout  time.Duration
 	Runner          Runner
 }
 
@@ -134,6 +142,7 @@ type RestoreOptions struct {
 	DryRun          bool
 	PGRestoreBin    string
 	SkipArchiveList bool
+	CommandTimeout  time.Duration
 	SchemaVersionFn func(ctx context.Context) (int64, error)
 	Runner          Runner
 }
@@ -152,11 +161,114 @@ func defaultNow(fn func() time.Time) time.Time {
 	return time.Now().UTC()
 }
 
-// Create выполняет pg_dump в custom format и атомарно сохраняет .dump и .manifest.json.
-func Create(ctx context.Context, opts CreateOptions) (*Manifest, string, error) {
+func withCommandTimeout(ctx context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	if timeout <= 0 {
+		timeout = DefaultCommandTimeout
+	}
+	return context.WithTimeout(ctx, timeout)
+}
+
+func formatRedactedError(params ConnParams, prefix string, err error) error {
+	if err == nil {
+		return nil
+	}
+	redacted := params.RedactSecret(err.Error())
+	if redacted != err.Error() {
+		return fmt.Errorf("%s: %s", prefix, redacted)
+	}
+	return fmt.Errorf("%s: %w", prefix, err)
+}
+
+func resolveSchemaVersion(ctx context.Context, opts CreateOptions, params ConnParams) (int64, error) {
+	if opts.SchemaVersion > 0 {
+		return opts.SchemaVersion, nil
+	}
+	if opts.SchemaVersionFn != nil {
+		v, err := opts.SchemaVersionFn(ctx)
+		if err != nil {
+			return 0, formatRedactedError(params, "query schema version", err)
+		}
+		return v, nil
+	}
+	v, err := querySchemaVersionFromDSN(ctx, opts.DSN)
+	if err != nil {
+		return 0, formatRedactedError(params, "query schema version", err)
+	}
+	return v, nil
+}
+
+func newBackupID(now time.Time, schemaVer int64) (string, error) {
+	var raw [4]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return "", fmt.Errorf("generate backup id suffix: %w", err)
+	}
+	return fmt.Sprintf("ctx-pg-%s-v%d-%s", now.Format("20060102T150405Z"), schemaVer, hex.EncodeToString(raw[:])), nil
+}
+
+func createTempDumpFile(dir string) (string, error) {
+	f, err := os.CreateTemp(dir, ".ctx-pg-dump-*.tmp")
+	if err != nil {
+		return "", fmt.Errorf("create temp dump file: %w", err)
+	}
+	tmpPath := f.Name()
+	if err := f.Chmod(0o600); err != nil {
+		_ = f.Close()
+		_ = os.Remove(tmpPath)
+		return "", fmt.Errorf("chmod temp dump file: %w", err)
+	}
+	if err := f.Close(); err != nil {
+		_ = os.Remove(tmpPath)
+		return "", fmt.Errorf("close temp dump file: %w", err)
+	}
+	return tmpPath, nil
+}
+
+func runPGDumpToTemp(ctx context.Context, runner Runner, pgDumpBin string, params ConnParams, tmpDumpPath string) (string, error) {
+	env := params.SafeEnv(nil)
+	pgDumpVersion := ""
+	if verOut, _, verErr := runner.Run(ctx, pgDumpBin, []string{"--version"}, env); verErr == nil {
+		pgDumpVersion = strings.TrimSpace(verOut)
+	}
+	args := []string{
+		"--format=custom",
+		"--no-owner",
+		"--no-acl",
+		"--file", tmpDumpPath,
+	}
+	if _, stderr, runErr := runner.Run(ctx, pgDumpBin, args, env); runErr != nil {
+		msg := params.RedactSecret(strings.TrimSpace(stderr))
+		baseErr := formatRedactedError(params, "pg_dump failed", runErr)
+		if msg != "" {
+			return "", fmt.Errorf("%w: %s", baseErr, msg)
+		}
+		return "", baseErr
+	}
+	return pgDumpVersion, nil
+}
+
+func commitBackupArtifacts(dir, tmpDumpPath, dumpPath, tmpManifestPath, manifestPath string) error {
+	if err := os.Rename(tmpDumpPath, dumpPath); err != nil {
+		return fmt.Errorf("commit dump file: %w", err)
+	}
+	if err := syncDir(dir); err != nil {
+		_ = os.Remove(dumpPath)
+		return fmt.Errorf("fsync backup directory after dump rename: %w", err)
+	}
+	if err := os.Rename(tmpManifestPath, manifestPath); err != nil {
+		_ = os.Remove(dumpPath)
+		return fmt.Errorf("commit manifest file: %w", err)
+	}
+	if err := syncDir(dir); err != nil {
+		return fmt.Errorf("fsync backup directory after manifest rename: %w", err)
+	}
+	return nil
+}
+
+// Create выполняет pg_dump в custom format и атомарно сохраняет .dump и .manifest.json.
+func Create(ctx context.Context, opts CreateOptions) (*Manifest, string, error) {
 	params, err := ParseDSN(opts.DSN)
 	if err != nil {
 		return nil, "", err
@@ -169,66 +281,53 @@ func Create(ctx context.Context, opts CreateOptions) (*Manifest, string, error) 
 		return nil, "", fmt.Errorf("create backup directory: %w", err)
 	}
 
+	opCtx, cancel := withCommandTimeout(ctx, opts.CommandTimeout)
+	defer cancel()
+
+	schemaVer, err := resolveSchemaVersion(opCtx, opts, params)
+	if err != nil {
+		return nil, "", err
+	}
+
+	now := defaultNow(opts.Now)
+	backupID, err := newBackupID(now, schemaVer)
+	if err != nil {
+		return nil, "", err
+	}
+	dumpName := backupID + DumpSuffix
+	manifestName := backupID + ManifestSuffix
+	dumpPath := filepath.Join(dir, dumpName)
+	manifestPath := filepath.Join(dir, manifestName)
+
+	tmpDumpPath, err := createTempDumpFile(dir)
+	if err != nil {
+		return nil, "", err
+	}
+	var tmpManifestPath string
+	cleanupTmp := func() {
+		if tmpDumpPath != "" {
+			_ = os.Remove(tmpDumpPath)
+		}
+		if tmpManifestPath != "" {
+			_ = os.Remove(tmpManifestPath)
+		}
+	}
+
 	runner := defaultRunner(opts.Runner)
 	pgDumpBin := strings.TrimSpace(opts.PGDumpBin)
 	if pgDumpBin == "" {
 		pgDumpBin = "pg_dump"
 	}
 
-	schemaVer := opts.SchemaVersion
-	if schemaVer == 0 && opts.SchemaVersionFn != nil {
-		if v, vErr := opts.SchemaVersionFn(ctx); vErr == nil {
-			schemaVer = v
-		}
-	}
-	if schemaVer == 0 && opts.SchemaVersionFn == nil {
-		if v, vErr := querySchemaVersionFromDSN(ctx, opts.DSN); vErr == nil {
-			schemaVer = v
-		}
-	}
-
-	now := defaultNow(opts.Now)
-	backupID := fmt.Sprintf("ctx-pg-%s-v%d", now.Format("20060102T150405Z"), schemaVer)
-	dumpName := backupID + DumpSuffix
-	manifestName := backupID + ManifestSuffix
-	dumpPath := filepath.Join(dir, dumpName)
-	manifestPath := filepath.Join(dir, manifestName)
-	tmpDumpPath := dumpPath + ".tmp"
-	tmpManifestPath := manifestPath + ".tmp"
-
-	cleanupTmp := func() {
-		_ = os.Remove(tmpDumpPath)
-		_ = os.Remove(tmpManifestPath)
-	}
-
-	// Создаем временный файл с правами 0600 заранее, чтобы pg_dump писал в защищенный файл.
-	f, err := os.OpenFile(tmpDumpPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	pgDumpVersion, err := runPGDumpToTemp(opCtx, runner, pgDumpBin, params, tmpDumpPath)
 	if err != nil {
-		return nil, "", fmt.Errorf("create temp dump file: %w", err)
-	}
-	_ = f.Close()
-
-	env := params.SafeEnv(nil)
-	pgDumpVersion := ""
-	if verOut, _, verErr := runner.Run(ctx, pgDumpBin, []string{"--version"}, env); verErr == nil {
-		pgDumpVersion = strings.TrimSpace(verOut)
-	}
-
-	args := []string{
-		"--format=custom",
-		"--no-owner",
-		"--no-acl",
-		"--file", tmpDumpPath,
-	}
-	if _, stderr, runErr := runner.Run(ctx, pgDumpBin, args, env); runErr != nil {
 		cleanupTmp()
-		msg := params.RedactSecret(strings.TrimSpace(stderr))
-		if msg != "" {
-			return nil, "", fmt.Errorf("pg_dump failed: %w: %s", runErr, msg)
-		}
-		return nil, "", fmt.Errorf("pg_dump failed: %w", runErr)
+		return nil, "", err
 	}
-
+	if _, err := validateContainedRegularFile(dir, tmpDumpPath); err != nil {
+		cleanupTmp()
+		return nil, "", fmt.Errorf("verify temp dump file: %w", err)
+	}
 	if err := os.Chmod(tmpDumpPath, 0o600); err != nil {
 		cleanupTmp()
 		return nil, "", fmt.Errorf("chmod temp dump: %w", err)
@@ -258,19 +357,15 @@ func Create(ctx context.Context, opts CreateOptions) (*Manifest, string, error) 
 	}
 	rawManifest = append(rawManifest, '\n')
 
-	if err := writeFileSync(tmpManifestPath, rawManifest, 0o600); err != nil {
+	tmpManifestPath, err = writeTempFileSync(dir, ".ctx-pg-manifest-*.tmp", rawManifest, 0o600)
+	if err != nil {
 		cleanupTmp()
 		return nil, "", fmt.Errorf("write temp manifest: %w", err)
 	}
 
-	if err := os.Rename(tmpDumpPath, dumpPath); err != nil {
+	if err := commitBackupArtifacts(dir, tmpDumpPath, dumpPath, tmpManifestPath, manifestPath); err != nil {
 		cleanupTmp()
-		return nil, "", fmt.Errorf("commit dump file: %w", err)
-	}
-	if err := os.Rename(tmpManifestPath, manifestPath); err != nil {
-		_ = os.Remove(dumpPath)
-		cleanupTmp()
-		return nil, "", fmt.Errorf("commit manifest file: %w", err)
+		return nil, "", err
 	}
 	return manifest, manifestPath, nil
 }
@@ -296,6 +391,12 @@ func List(dir string) ([]BackupEntry, error) {
 		}
 		mPath := filepath.Join(dir, de.Name())
 		entry := BackupEntry{ManifestPath: mPath}
+		if _, err := validateContainedRegularFile(dir, mPath); err != nil {
+			entry.Valid = false
+			entry.Error = err.Error()
+			out = append(out, entry)
+			continue
+		}
 		m, err := ReadManifest(mPath)
 		if err != nil {
 			entry.Valid = false
@@ -305,9 +406,13 @@ func List(dir string) ([]BackupEntry, error) {
 		}
 		entry.Manifest = m
 		entry.DumpPath = filepath.Join(dir, m.DumpFile)
-		if _, statErr := os.Stat(entry.DumpPath); statErr != nil {
+		if _, statErr := validateContainedRegularFile(dir, entry.DumpPath); statErr != nil {
 			entry.Valid = false
-			entry.Error = "missing dump file " + m.DumpFile
+			if errors.Is(statErr, os.ErrNotExist) {
+				entry.Error = "missing dump file " + m.DumpFile
+			} else {
+				entry.Error = statErr.Error()
+			}
 		} else {
 			entry.Valid = true
 		}
@@ -330,8 +435,59 @@ func List(dir string) ([]BackupEntry, error) {
 	return out, nil
 }
 
+func validateRegularFile(path string) (os.FileInfo, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return nil, fmt.Errorf("symlink rejected: %s", filepath.Base(path))
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("non-regular file rejected: %s", filepath.Base(path))
+	}
+	return info, nil
+}
+
+func validateContainedRegularFile(baseDir, targetPath string) (os.FileInfo, error) {
+	cleanBase := filepath.Clean(baseDir)
+	cleanTarget := filepath.Clean(targetPath)
+	rel, err := filepath.Rel(cleanBase, cleanTarget)
+	if err != nil || rel == "." || rel == ".." || strings.Contains(rel, "/") || strings.Contains(rel, "\\") || filepath.Dir(cleanTarget) != cleanBase {
+		return nil, fmt.Errorf("path escapes backup directory: %s", targetPath)
+	}
+	return validateRegularFile(cleanTarget)
+}
+
+func validateDumpFilename(name string) error {
+	if name == "" || strings.TrimSpace(name) != name || name == "." || name == ".." || strings.HasPrefix(name, "-") {
+		return errors.New("invalid dump_file in manifest")
+	}
+	if strings.ContainsAny(name, "/\\\x00") {
+		return errors.New("invalid dump_file in manifest")
+	}
+	if filepath.Clean(name) != name || filepath.Base(name) != name {
+		return errors.New("invalid dump_file in manifest")
+	}
+	return nil
+}
+
+func validateSHA256Hex(sum string) error {
+	if strings.TrimSpace(sum) != sum || len(sum) != 64 {
+		return errors.New("invalid sha256 in manifest")
+	}
+	decoded, err := hex.DecodeString(sum)
+	if err != nil || len(decoded) != sha256.Size {
+		return errors.New("invalid sha256 in manifest")
+	}
+	return nil
+}
+
 // ReadManifest читает и валидирует JSON-манифест.
 func ReadManifest(manifestPath string) (*Manifest, error) {
+	if _, err := validateRegularFile(manifestPath); err != nil {
+		return nil, fmt.Errorf("validate manifest path: %w", err)
+	}
 	raw, err := os.ReadFile(manifestPath)
 	if err != nil {
 		return nil, fmt.Errorf("read manifest: %w", err)
@@ -343,25 +499,29 @@ func ReadManifest(manifestPath string) (*Manifest, error) {
 	if m.FormatVersion != ManifestFormatVersion {
 		return nil, fmt.Errorf("unsupported manifest format_version %d", m.FormatVersion)
 	}
-	if strings.TrimSpace(m.DumpFile) == "" || strings.Contains(m.DumpFile, "/") || strings.Contains(m.DumpFile, "\\") {
-		return nil, errors.New("invalid dump_file in manifest")
+	if err := validateDumpFilename(m.DumpFile); err != nil {
+		return nil, err
 	}
-	if len(strings.TrimSpace(m.SHA256)) != 64 {
-		return nil, errors.New("invalid sha256 in manifest")
+	if err := validateSHA256Hex(m.SHA256); err != nil {
+		return nil, err
 	}
 	return &m, nil
 }
 
 // Verify выполняет fail-closed проверку SHA-256 и структурную проверку pg_restore --list.
 func Verify(ctx context.Context, manifestPath string, opts VerifyOptions) (*VerifyResult, error) {
-	if ctx == nil {
-		ctx = context.Background()
-	}
+	opCtx, cancel := withCommandTimeout(ctx, opts.CommandTimeout)
+	defer cancel()
+
 	m, err := ReadManifest(manifestPath)
 	if err != nil {
 		return nil, err
 	}
-	dumpPath := filepath.Join(filepath.Dir(manifestPath), m.DumpFile)
+	baseDir := filepath.Dir(manifestPath)
+	dumpPath := filepath.Join(baseDir, m.DumpFile)
+	if _, err := validateContainedRegularFile(baseDir, dumpPath); err != nil {
+		return nil, fmt.Errorf("validate dump file: %w", err)
+	}
 	actualSHA, sizeBytes, err := hashFile(dumpPath)
 	if err != nil {
 		return nil, fmt.Errorf("read dump file: %w", err)
@@ -388,7 +548,7 @@ func Verify(ctx context.Context, manifestPath string, opts VerifyOptions) (*Veri
 		if pgRestoreBin == "" {
 			pgRestoreBin = "pg_restore"
 		}
-		if _, stderr, runErr := runner.Run(ctx, pgRestoreBin, []string{"--list", dumpPath}, os.Environ()); runErr != nil {
+		if _, stderr, runErr := runner.Run(opCtx, pgRestoreBin, []string{"--list", dumpPath}, StripPGEnv(nil)); runErr != nil {
 			msg := strings.TrimSpace(stderr)
 			if msg != "" {
 				return res, fmt.Errorf("pg_restore --list failed: %w: %s", runErr, msg)
@@ -414,15 +574,19 @@ func Restore(ctx context.Context, manifestPath string, opts RestoreOptions) (*Re
 	vRes, err := Verify(ctx, manifestPath, VerifyOptions{
 		PGRestoreBin:    opts.PGRestoreBin,
 		SkipArchiveList: opts.SkipArchiveList,
+		CommandTimeout:  opts.CommandTimeout,
 		Runner:          opts.Runner,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("backup verification failed: %w", err)
 	}
 
+	opCtx, cancel := withCommandTimeout(ctx, opts.CommandTimeout)
+	defer cancel()
+
 	var curSchema int64
 	if opts.SchemaVersionFn != nil {
-		if v, vErr := opts.SchemaVersionFn(ctx); vErr == nil {
+		if v, vErr := opts.SchemaVersionFn(opCtx); vErr == nil {
 			curSchema = v
 		}
 	}
@@ -459,19 +623,55 @@ func Restore(ctx context.Context, manifestPath string, opts RestoreOptions) (*Re
 		"--dbname", params.Database,
 		vRes.DumpPath,
 	}
-	if _, stderr, runErr := runner.Run(ctx, pgRestoreBin, args, params.SafeEnv(nil)); runErr != nil {
+	if _, stderr, runErr := runner.Run(opCtx, pgRestoreBin, args, params.SafeEnv(nil)); runErr != nil {
 		msg := params.RedactSecret(strings.TrimSpace(stderr))
+		baseErr := formatRedactedError(params, "pg_restore failed", runErr)
 		if msg != "" {
-			return plan, fmt.Errorf("pg_restore failed: %w: %s", runErr, msg)
+			return plan, fmt.Errorf("%w: %s", baseErr, msg)
 		}
-		return plan, fmt.Errorf("pg_restore failed: %w", runErr)
+		return plan, baseErr
 	}
 	plan.Restored = true
 	return plan, nil
 }
 
+var removeFileFn = os.Remove
+
+func removeBackupPair(dir, dumpPath, manifestPath string) error {
+	dumpExists := false
+	if _, err := validateContainedRegularFile(dir, dumpPath); err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	} else {
+		dumpExists = true
+	}
+
+	manifestExists := false
+	if _, err := validateContainedRegularFile(dir, manifestPath); err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	} else {
+		manifestExists = true
+	}
+
+	if dumpExists {
+		if err := removeFileFn(dumpPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	if manifestExists {
+		if err := removeFileFn(manifestPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
+}
+
 // Prune удаляет устаревшие пары .dump и .manifest.json согласно политике хранения.
 func Prune(dir string, policy PrunePolicy) (*PruneResult, error) {
+	dir = strings.TrimSpace(dir)
 	entries, err := List(dir)
 	if err != nil {
 		return nil, err
@@ -487,6 +687,7 @@ func Prune(dir string, policy PrunePolicy) (*PruneResult, error) {
 		Deleted: make([]string, 0),
 	}
 
+	var removeErrs []error
 	validSeen := 0
 	for _, entry := range entries {
 		if !entry.Valid || entry.Manifest == nil {
@@ -500,12 +701,14 @@ func Prune(dir string, policy PrunePolicy) (*PruneResult, error) {
 			continue
 		}
 		if !policy.DryRun {
-			_ = os.Remove(entry.DumpPath)
-			_ = os.Remove(entry.ManifestPath)
+			if err := removeBackupPair(dir, entry.DumpPath, entry.ManifestPath); err != nil {
+				removeErrs = append(removeErrs, fmt.Errorf("prune %s: %w", entry.Manifest.BackupID, err))
+				continue
+			}
 		}
 		res.Deleted = append(res.Deleted, entry.Manifest.BackupID)
 	}
-	return res, nil
+	return res, errors.Join(removeErrs...)
 }
 
 func hashAndSyncFile(path string) (string, int64, error) {
@@ -542,20 +745,44 @@ func hashFile(path string) (string, int64, error) {
 	return hex.EncodeToString(h.Sum(nil)), n, nil
 }
 
-func writeFileSync(path string, data []byte, perm os.FileMode) error {
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, perm)
+func writeTempFileSync(dir, pattern string, data []byte, perm os.FileMode) (string, error) {
+	f, err := os.CreateTemp(dir, pattern)
+	if err != nil {
+		return "", err
+	}
+	tmpPath := f.Name()
+	cleanup := func(retErr error) (string, error) {
+		_ = f.Close()
+		_ = os.Remove(tmpPath)
+		return "", retErr
+	}
+	if err := f.Chmod(perm); err != nil {
+		return cleanup(err)
+	}
+	if _, err := f.Write(data); err != nil {
+		return cleanup(err)
+	}
+	if err := f.Sync(); err != nil {
+		return cleanup(err)
+	}
+	if err := f.Close(); err != nil {
+		_ = os.Remove(tmpPath)
+		return "", err
+	}
+	return tmpPath, nil
+}
+
+func syncDir(dir string) error {
+	d, err := os.Open(dir)
 	if err != nil {
 		return err
 	}
-	if _, err := f.Write(data); err != nil {
-		_ = f.Close()
-		return err
+	syncErr := d.Sync()
+	closeErr := d.Close()
+	if syncErr != nil {
+		return syncErr
 	}
-	if err := f.Sync(); err != nil {
-		_ = f.Close()
-		return err
-	}
-	return f.Close()
+	return closeErr
 }
 
 func querySchemaVersionFromDSN(ctx context.Context, dsn string) (int64, error) {

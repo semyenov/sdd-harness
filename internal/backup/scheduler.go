@@ -21,6 +21,7 @@ type ManagerConfig struct {
 	DSN             string
 	Dir             string
 	Interval        time.Duration
+	CommandTimeout  time.Duration
 	KeepLast        int
 	RetentionDays   int
 	SchemaVersionFn func(ctx context.Context) (int64, error)
@@ -45,6 +46,9 @@ type Manager struct {
 func NewManager(cfg ManagerConfig) *Manager {
 	if cfg.Interval <= 0 {
 		cfg.Interval = 24 * time.Hour
+	}
+	if cfg.CommandTimeout <= 0 {
+		cfg.CommandTimeout = DefaultCommandTimeout
 	}
 	if cfg.KeepLast <= 0 {
 		cfg.KeepLast = 7
@@ -82,9 +86,16 @@ func (m *Manager) CreateNow(ctx context.Context) (*Manifest, string, error) {
 	m.opMu.Lock()
 	defer m.opMu.Unlock()
 
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return nil, "", err
+		}
+	}
+
 	manifest, manifestPath, err := Create(ctx, CreateOptions{
 		DSN:             m.cfg.DSN,
 		Dir:             m.cfg.Dir,
+		CommandTimeout:  m.cfg.CommandTimeout,
 		SchemaVersionFn: m.cfg.SchemaVersionFn,
 		Runner:          m.cfg.Runner,
 		Now:             m.cfg.Now,
