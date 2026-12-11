@@ -67,7 +67,10 @@ ALTER TABLE materials
 
 CREATE TABLE specs (
     id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL DEFAULT 'default',
+    repo_id TEXT NOT NULL DEFAULT '',
     repo_name TEXT NOT NULL DEFAULT '',
+    trust_level TEXT NOT NULL DEFAULT 'canonical' CHECK (trust_level IN ('canonical', 'task_evidence', 'external_evidence')),
     spec_kind TEXT NOT NULL DEFAULT 'internal' CHECK (spec_kind IN ('internal', 'contract')),
     slug TEXT NOT NULL,
     title TEXT NOT NULL,
@@ -83,6 +86,24 @@ CREATE TABLE specs (
 );
 
 CREATE INDEX idx_specs_repo_name ON specs (repo_name, updated_at DESC);
+CREATE INDEX idx_specs_project_repo ON specs (project_id, repo_id);
+CREATE INDEX idx_specs_project_trust ON specs (project_id, trust_level);
+
+CREATE TABLE spec_revisions (
+    id TEXT PRIMARY KEY,
+    spec_id TEXT NOT NULL REFERENCES specs(id) ON DELETE CASCADE,
+    revision BIGINT NOT NULL CHECK (revision >= 1),
+    status TEXT NOT NULL CHECK (status IN ('draft', 'approved', 'superseded')),
+    content_sha256 TEXT NOT NULL DEFAULT '',
+    material_version_id TEXT NULL REFERENCES material_versions(id) ON DELETE SET NULL,
+    body_markdown TEXT NOT NULL DEFAULT '',
+    approved_at TIMESTAMPTZ NULL,
+    approved_by TEXT NULL REFERENCES actors(id) ON DELETE SET NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_spec_revisions_spec_revision UNIQUE (spec_id, revision)
+);
+
+CREATE INDEX idx_spec_revisions_spec_rev ON spec_revisions (spec_id, revision DESC);
 
 CREATE TABLE proposals (
     id TEXT PRIMARY KEY,
@@ -200,7 +221,7 @@ CREATE INDEX idx_tasks_assignee ON tasks (assignee_actor_id) WHERE assignee_acto
 CREATE INDEX idx_tasks_spec ON tasks (spec_id) WHERE spec_id IS NOT NULL;
 CREATE INDEX idx_tasks_ticket_lower ON tasks (LOWER(ticket_key)) WHERE ticket_key <> '';
 CREATE INDEX idx_tasks_change_slug ON tasks (change_slug) WHERE change_slug <> '';
-CREATE UNIQUE INDEX uq_tasks_project_ticket_key ON tasks (project_key, ticket_key) WHERE ticket_key <> '';
+CREATE UNIQUE INDEX uq_tasks_project_ticket_key ON tasks (LOWER(project_key), LOWER(ticket_key)) WHERE ticket_key <> '';
 ALTER TABLE task_material_pins
     ADD CONSTRAINT fk_task_material_pins_task FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE;
 ALTER TABLE proposals
@@ -548,6 +569,7 @@ CREATE UNIQUE INDEX idx_task_handoffs_idempotency ON task_handoffs (task_id, fro
 CREATE TABLE repositories (
     repo_id TEXT PRIMARY KEY,
     project_id TEXT NOT NULL DEFAULT 'default' CHECK (project_id <> ''),
+    repo_slug TEXT NOT NULL CHECK (repo_slug <> ''),
     display_name TEXT NOT NULL DEFAULT '',
     default_branch TEXT NOT NULL DEFAULT 'main',
     kind TEXT NOT NULL DEFAULT 'service',
@@ -559,6 +581,7 @@ CREATE TABLE repositories (
 );
 
 CREATE INDEX idx_repositories_project_id ON repositories (project_id);
+CREATE UNIQUE INDEX uq_repositories_project_slug ON repositories (project_id, repo_slug);
 
 CREATE TABLE repo_dependencies (
     consumer_repo_id TEXT NOT NULL REFERENCES repositories(repo_id) ON DELETE CASCADE,

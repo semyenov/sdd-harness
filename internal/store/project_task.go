@@ -21,8 +21,16 @@ func (k ProjectTaskKey) normalized() ProjectTaskKey {
 func (m *MemoryStore) LookupProjectTask(_ context.Context, k ProjectTaskKey) (string, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	if id, ok := m.projectTasks[k.normalized()]; ok {
+	kn := k.normalized()
+	if id, ok := m.projectTasks[kn]; ok {
 		return id, nil
+	}
+	for id, t := range m.tasks {
+		if t.TicketKey != "" &&
+			strings.EqualFold(t.ProjectKey, kn.Project) &&
+			strings.EqualFold(t.TicketKey, kn.Ticket) {
+			return id, nil
+		}
 	}
 	return "", ErrNotFound
 }
@@ -55,11 +63,17 @@ func (m *MemoryStore) ResolveProjectTask(_ context.Context, k ProjectTaskKey, ti
 		}
 	}
 	if existing, ok := m.tasks[localID]; ok {
+		if existing.ProjectKey != "" && !strings.EqualFold(existing.ProjectKey, k.Project) {
+			return "", ErrConflict
+		}
 		if !strings.EqualFold(existing.TicketKey, k.Ticket) {
 			return "", ErrConflict
 		}
+		existing.ProjectKey = k.Project
+		existing.TicketKey = k.Ticket
+		m.tasks[localID] = existing
 	} else {
-		task, err := m.createTaskLocked(CreateTaskInput{ID: localID, Title: title, TicketKey: k.Ticket, CreatedBy: actor})
+		task, err := m.createTaskLocked(CreateTaskInput{ID: localID, ProjectKey: k.Project, Title: title, TicketKey: k.Ticket, CreatedBy: actor})
 		if err != nil {
 			return "", err
 		}
@@ -75,7 +89,7 @@ func (m *MemoryStore) ResolveProjectTask(_ context.Context, k ProjectTaskKey, ti
 func (s *PGStore) LookupProjectTask(ctx context.Context, k ProjectTaskKey) (string, error) {
 	k = k.normalized()
 	var id string
-	err := s.pool.QueryRow(ctx, "SELECT id::text FROM tasks WHERE project_key=$1 AND ticket_key=$2", k.Project, k.Ticket).Scan(&id)
+	err := s.pool.QueryRow(ctx, "SELECT id::text FROM tasks WHERE LOWER(project_key)=LOWER($1) AND LOWER(ticket_key)=LOWER($2)", k.Project, k.Ticket).Scan(&id)
 	if err != nil {
 		return "", missing(err)
 	}
@@ -94,7 +108,7 @@ func (s *PGStore) ResolveProjectTask(ctx context.Context, k ProjectTaskKey, titl
 		return "", err
 	}
 	var id string
-	err = tx.QueryRow(ctx, "SELECT id::text FROM tasks WHERE project_key=$1 AND ticket_key=$2", k.Project, k.Ticket).Scan(&id)
+	err = tx.QueryRow(ctx, "SELECT id::text FROM tasks WHERE LOWER(project_key)=LOWER($1) AND LOWER(ticket_key)=LOWER($2)", k.Project, k.Ticket).Scan(&id)
 	if err == nil {
 		if localID != "" && localID != id {
 			return "", ErrConflict

@@ -15,21 +15,22 @@ import (
 
 // MemoryStore реализует Repository в памяти для быстрых детерминированных модульных и контрактных тестов.
 type MemoryStore struct {
-	projectTasks map[ProjectTaskKey]string
-	workflows    map[string][]byte
-	pins         map[string]map[string]PinnedMaterial
-	mu           sync.RWMutex
-	actors       map[string]Actor
-	sources      map[string]Source
-	materials    map[string]MaterialRecord
-	specs        map[string]SpecRecord // ключ -- slug
-	proposals    map[string]ProposalRecord
-	admissions   []contracts.Admission
-	events       []contracts.Event
-	auditEvents  []contracts.AuditEvent
-	nextSeq      int64
-	subs         map[int]chan int64
-	nextSubID    int
+	projectTasks  map[ProjectTaskKey]string
+	workflows     map[string][]byte
+	pins          map[string]map[string]PinnedMaterial
+	mu            sync.RWMutex
+	actors        map[string]Actor
+	sources       map[string]Source
+	materials     map[string]MaterialRecord
+	specs         map[string]SpecRecord // ключ -- slug
+	specRevisions map[string][]SpecRevisionRecord
+	proposals     map[string]ProposalRecord
+	admissions    []contracts.Admission
+	events        []contracts.Event
+	auditEvents   []contracts.AuditEvent
+	nextSeq       int64
+	subs          map[int]chan int64
+	nextSubID     int
 
 	// Состояние надежности (срезы 1-3)
 	nowFn            func() time.Time
@@ -81,6 +82,7 @@ func NewMemoryStore() *MemoryStore {
 		sources:               make(map[string]Source),
 		materials:             make(map[string]MaterialRecord),
 		specs:                 make(map[string]SpecRecord),
+		specRevisions:         make(map[string][]SpecRevisionRecord),
 		proposals:             make(map[string]ProposalRecord),
 		subs:                  make(map[int]chan int64),
 		ownership:             make(map[string]URIOwnership),

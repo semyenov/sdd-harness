@@ -105,12 +105,37 @@ func (m *MemoryStore) createTaskLocked(in CreateTaskInput) (*contracts.Task, err
 	uris := make([]string, len(in.PinnedURIs))
 	copy(uris, in.PinnedURIs)
 
+	projectKey := strings.ToLower(strings.TrimSpace(in.ProjectKey))
+	if projectKey == "" {
+		if primaryRepo := strings.ToLower(strings.TrimSpace(in.PrimaryRepoID)); primaryRepo != "" {
+			repoRec, ok := m.repositories[primaryRepo]
+			if !ok {
+				return nil, fmt.Errorf("primary repo %q: %w", primaryRepo, ErrNotFound)
+			}
+			projectKey = strings.ToLower(strings.TrimSpace(repoRec.ProjectID))
+		}
+	}
+	if projectKey != "" {
+		if err := contracts.ValidateProjectSegment(projectKey); err != nil {
+			return nil, err
+		}
+	}
+
 	ticketKey := strings.TrimSpace(in.TicketKey)
 	if ticketKey == "" {
 		ticketKey = extractTicketKeyFromSlug(in.ChangeSlug)
 	}
 	if ticketKey == "" {
-		ticketKey = m.nextAutoTicketKeyLocked()
+		ticketKey = m.nextAutoTicketKeyLocked(projectKey)
+	}
+	if ticketKey != "" {
+		for _, existing := range m.tasks {
+			if existing.TicketKey != "" &&
+				strings.EqualFold(existing.ProjectKey, projectKey) &&
+				strings.EqualFold(existing.TicketKey, ticketKey) {
+				return nil, ErrConflict
+			}
+		}
 	}
 
 	sourceProposalID := strings.TrimSpace(in.SourceProposalID)
@@ -127,6 +152,7 @@ func (m *MemoryStore) createTaskLocked(in CreateTaskInput) (*contracts.Task, err
 
 	task := contracts.Task{
 		ID:               id,
+		ProjectKey:       projectKey,
 		TicketKey:        ticketKey,
 		ChangeSlug:       strings.TrimSpace(in.ChangeSlug),
 		Title:            strings.TrimSpace(in.Title),
@@ -148,13 +174,13 @@ func (m *MemoryStore) createTaskLocked(in CreateTaskInput) (*contracts.Task, err
 	return &enriched, nil
 }
 
-func (m *MemoryStore) nextAutoTicketKeyLocked() string {
+func (m *MemoryStore) nextAutoTicketKeyLocked(projectKey string) string {
 	for {
 		m.nextTicketNum++
 		cand := formatDefaultTicketKey(m.nextTicketNum)
 		taken := false
 		for _, existing := range m.tasks {
-			if strings.EqualFold(existing.TicketKey, cand) {
+			if strings.EqualFold(existing.ProjectKey, projectKey) && strings.EqualFold(existing.TicketKey, cand) {
 				taken = true
 				break
 			}
@@ -178,6 +204,25 @@ func (m *MemoryStore) GetTask(_ context.Context, id string) (*contracts.Task, er
 	}
 	enriched := m.enrichTaskLocked(t)
 	return &enriched, nil
+}
+
+func (m *MemoryStore) GetTaskByProjectTicket(_ context.Context, projectKey, ticketKey string) (*contracts.Task, error) {
+	proj := strings.ToLower(strings.TrimSpace(projectKey))
+	ticket := strings.TrimSpace(ticketKey)
+	if ticket == "" {
+		return nil, ErrNotFound
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	for _, t := range m.tasks {
+		if t.TicketKey != "" &&
+			strings.EqualFold(t.ProjectKey, proj) &&
+			strings.EqualFold(t.TicketKey, ticket) {
+			enriched := m.enrichTaskLocked(t)
+			return &enriched, nil
+		}
+	}
+	return nil, ErrNotFound
 }
 
 func (m *MemoryStore) ListTasks(_ context.Context, filter TaskFilter) ([]contracts.Task, error) {
@@ -212,6 +257,9 @@ func (m *MemoryStore) ListTasks(_ context.Context, filter TaskFilter) ([]contrac
 			continue
 		}
 		if filter.SpecID != "" && t.SpecID != filter.SpecID {
+			continue
+		}
+		if pk := strings.ToLower(strings.TrimSpace(filter.ProjectKey)); pk != "" && !strings.EqualFold(t.ProjectKey, pk) {
 			continue
 		}
 		if repoID := strings.TrimSpace(filter.RepoID); repoID != "" {
@@ -324,12 +372,26 @@ func (m *MemoryStore) UpdateTask(_ context.Context, id string, in UpdateTaskInpu
 	}
 
 	if in.TicketKey != nil {
+		nextTicket := strings.TrimSpace(*in.TicketKey)
+		if t.ProjectKey != "" && !strings.EqualFold(t.TicketKey, nextTicket) {
+			return nil, ErrConflict
+		}
 		for key, linked := range m.projectTasks {
-			if linked == normID && !strings.EqualFold(key.Ticket, strings.TrimSpace(*in.TicketKey)) {
+			if linked == normID && !strings.EqualFold(key.Ticket, nextTicket) {
 				return nil, ErrConflict
 			}
 		}
-		t.TicketKey = strings.TrimSpace(*in.TicketKey)
+		if nextTicket != "" {
+			for otherID, other := range m.tasks {
+				if otherID != normID &&
+					other.TicketKey != "" &&
+					strings.EqualFold(other.ProjectKey, t.ProjectKey) &&
+					strings.EqualFold(other.TicketKey, nextTicket) {
+					return nil, ErrConflict
+				}
+			}
+		}
+		t.TicketKey = nextTicket
 	}
 	if in.ChangeSlug != nil {
 		t.ChangeSlug = strings.TrimSpace(*in.ChangeSlug)

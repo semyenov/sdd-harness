@@ -44,9 +44,9 @@ func (q *Queries) ApproveSpec(ctx context.Context, arg ApproveSpecParams) (int64
 }
 
 const getSpecBySlug = `-- name: GetSpecBySlug :one
-SELECT sp.id, sp.repo_name, sp.spec_kind, sp.slug, sp.title, sp.source_material_id, sp.current_sha256, sp.status,
+SELECT sp.id, sp.project_id, sp.repo_id, sp.repo_name, sp.spec_kind, sp.slug, sp.title, sp.source_material_id, sp.current_sha256, sp.status,
        sp.approved_sha256, sp.approved_by, sp.approved_at, sp.revision, sp.updated_at,
-       b.body_text
+       m.current_version_id, b.body_text
 FROM specs sp
 LEFT JOIN materials m ON m.id = sp.source_material_id
 LEFT JOIN material_versions v ON v.id = m.current_version_id
@@ -61,6 +61,8 @@ type GetSpecBySlugParams struct {
 
 type GetSpecBySlugRow struct {
 	ID               string     `json:"id"`
+	ProjectID        string     `json:"project_id"`
+	RepoID           string     `json:"repo_id"`
 	RepoName         string     `json:"repo_name"`
 	SpecKind         string     `json:"spec_kind"`
 	Slug             string     `json:"slug"`
@@ -73,6 +75,7 @@ type GetSpecBySlugRow struct {
 	ApprovedAt       *time.Time `json:"approved_at"`
 	Revision         int64      `json:"revision"`
 	UpdatedAt        time.Time  `json:"updated_at"`
+	CurrentVersionID *string    `json:"current_version_id"`
 	BodyText         *string    `json:"body_text"`
 }
 
@@ -81,6 +84,8 @@ func (q *Queries) GetSpecBySlug(ctx context.Context, arg GetSpecBySlugParams) (G
 	var i GetSpecBySlugRow
 	err := row.Scan(
 		&i.ID,
+		&i.ProjectID,
+		&i.RepoID,
 		&i.RepoName,
 		&i.SpecKind,
 		&i.Slug,
@@ -93,13 +98,14 @@ func (q *Queries) GetSpecBySlug(ctx context.Context, arg GetSpecBySlugParams) (G
 		&i.ApprovedAt,
 		&i.Revision,
 		&i.UpdatedAt,
+		&i.CurrentVersionID,
 		&i.BodyText,
 	)
 	return i, err
 }
 
 const getSpecIdentity = `-- name: GetSpecIdentity :one
-SELECT id, current_sha256, spec_kind
+SELECT id, project_id, repo_id, title, current_sha256, spec_kind
 FROM specs
 WHERE repo_name = $1 AND slug = $2
 `
@@ -111,6 +117,9 @@ type GetSpecIdentityParams struct {
 
 type GetSpecIdentityRow struct {
 	ID            string `json:"id"`
+	ProjectID     string `json:"project_id"`
+	RepoID        string `json:"repo_id"`
+	Title         string `json:"title"`
 	CurrentSha256 string `json:"current_sha256"`
 	SpecKind      string `json:"spec_kind"`
 }
@@ -118,17 +127,55 @@ type GetSpecIdentityRow struct {
 func (q *Queries) GetSpecIdentity(ctx context.Context, arg GetSpecIdentityParams) (GetSpecIdentityRow, error) {
 	row := q.db.QueryRow(ctx, getSpecIdentity, arg.RepoName, arg.Slug)
 	var i GetSpecIdentityRow
-	err := row.Scan(&i.ID, &i.CurrentSha256, &i.SpecKind)
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.RepoID,
+		&i.Title,
+		&i.CurrentSha256,
+		&i.SpecKind,
+	)
+	return i, err
+}
+
+const getSpecRevision = `-- name: GetSpecRevision :one
+SELECT id, spec_id, revision, status, content_sha256, material_version_id, body_markdown, approved_at, approved_by, created_at
+FROM spec_revisions
+WHERE spec_id = $1 AND revision = $2
+`
+
+type GetSpecRevisionParams struct {
+	SpecID   string `json:"spec_id"`
+	Revision int64  `json:"revision"`
+}
+
+func (q *Queries) GetSpecRevision(ctx context.Context, arg GetSpecRevisionParams) (SpecRevision, error) {
+	row := q.db.QueryRow(ctx, getSpecRevision, arg.SpecID, arg.Revision)
+	var i SpecRevision
+	err := row.Scan(
+		&i.ID,
+		&i.SpecID,
+		&i.Revision,
+		&i.Status,
+		&i.ContentSha256,
+		&i.MaterialVersionID,
+		&i.BodyMarkdown,
+		&i.ApprovedAt,
+		&i.ApprovedBy,
+		&i.CreatedAt,
+	)
 	return i, err
 }
 
 const insertSpec = `-- name: InsertSpec :exec
-INSERT INTO specs (id, repo_name, spec_kind, slug, title, source_material_id, current_sha256, status, revision)
-VALUES ($1, $2, $3, $4, $5, $6, $7, 'draft', 1)
+INSERT INTO specs (id, project_id, repo_id, repo_name, spec_kind, slug, title, source_material_id, current_sha256, status, revision)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'draft', 1)
 `
 
 type InsertSpecParams struct {
 	ID               string  `json:"id"`
+	ProjectID        string  `json:"project_id"`
+	RepoID           string  `json:"repo_id"`
 	RepoName         string  `json:"repo_name"`
 	SpecKind         string  `json:"spec_kind"`
 	Slug             string  `json:"slug"`
@@ -140,6 +187,8 @@ type InsertSpecParams struct {
 func (q *Queries) InsertSpec(ctx context.Context, arg InsertSpecParams) error {
 	_, err := q.db.Exec(ctx, insertSpec,
 		arg.ID,
+		arg.ProjectID,
+		arg.RepoID,
 		arg.RepoName,
 		arg.SpecKind,
 		arg.Slug,
@@ -150,8 +199,81 @@ func (q *Queries) InsertSpec(ctx context.Context, arg InsertSpecParams) error {
 	return err
 }
 
+const insertSpecRevision = `-- name: InsertSpecRevision :exec
+INSERT INTO spec_revisions (
+    id, spec_id, revision, status, content_sha256,
+    material_version_id, body_markdown, approved_at, approved_by, created_at
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW())
+ON CONFLICT (spec_id, revision) DO NOTHING
+`
+
+type InsertSpecRevisionParams struct {
+	ID                string     `json:"id"`
+	SpecID            string     `json:"spec_id"`
+	Revision          int64      `json:"revision"`
+	Status            string     `json:"status"`
+	ContentSha256     string     `json:"content_sha256"`
+	MaterialVersionID *string    `json:"material_version_id"`
+	BodyMarkdown      string     `json:"body_markdown"`
+	ApprovedAt        *time.Time `json:"approved_at"`
+	ApprovedBy        *string    `json:"approved_by"`
+}
+
+func (q *Queries) InsertSpecRevision(ctx context.Context, arg InsertSpecRevisionParams) error {
+	_, err := q.db.Exec(ctx, insertSpecRevision,
+		arg.ID,
+		arg.SpecID,
+		arg.Revision,
+		arg.Status,
+		arg.ContentSha256,
+		arg.MaterialVersionID,
+		arg.BodyMarkdown,
+		arg.ApprovedAt,
+		arg.ApprovedBy,
+	)
+	return err
+}
+
+const listSpecRevisions = `-- name: ListSpecRevisions :many
+SELECT id, spec_id, revision, status, content_sha256, material_version_id, body_markdown, approved_at, approved_by, created_at
+FROM spec_revisions
+WHERE spec_id = $1
+ORDER BY revision DESC
+`
+
+func (q *Queries) ListSpecRevisions(ctx context.Context, specID string) ([]SpecRevision, error) {
+	rows, err := q.db.Query(ctx, listSpecRevisions, specID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SpecRevision{}
+	for rows.Next() {
+		var i SpecRevision
+		if err := rows.Scan(
+			&i.ID,
+			&i.SpecID,
+			&i.Revision,
+			&i.Status,
+			&i.ContentSha256,
+			&i.MaterialVersionID,
+			&i.BodyMarkdown,
+			&i.ApprovedAt,
+			&i.ApprovedBy,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSpecs = `-- name: ListSpecs :many
-SELECT id, repo_name, spec_kind, slug, title, source_material_id, current_sha256, status,
+SELECT id, project_id, repo_id, repo_name, trust_level, spec_kind, slug, title, source_material_id, current_sha256, status,
        approved_sha256, approved_by, approved_at, revision, updated_at
 FROM specs
 ORDER BY updated_at DESC
@@ -168,7 +290,10 @@ func (q *Queries) ListSpecs(ctx context.Context) ([]Spec, error) {
 		var i Spec
 		if err := rows.Scan(
 			&i.ID,
+			&i.ProjectID,
+			&i.RepoID,
 			&i.RepoName,
+			&i.TrustLevel,
 			&i.SpecKind,
 			&i.Slug,
 			&i.Title,
@@ -192,7 +317,7 @@ func (q *Queries) ListSpecs(ctx context.Context) ([]Spec, error) {
 }
 
 const listSpecsByRepo = `-- name: ListSpecsByRepo :many
-SELECT id, repo_name, spec_kind, slug, title, source_material_id, current_sha256, status,
+SELECT id, project_id, repo_id, repo_name, trust_level, spec_kind, slug, title, source_material_id, current_sha256, status,
        approved_sha256, approved_by, approved_at, revision, updated_at
 FROM specs
 WHERE repo_name = $1
@@ -210,7 +335,10 @@ func (q *Queries) ListSpecsByRepo(ctx context.Context, repoName string) ([]Spec,
 		var i Spec
 		if err := rows.Scan(
 			&i.ID,
+			&i.ProjectID,
+			&i.RepoID,
 			&i.RepoName,
+			&i.TrustLevel,
 			&i.SpecKind,
 			&i.Slug,
 			&i.Title,
@@ -235,19 +363,23 @@ func (q *Queries) ListSpecsByRepo(ctx context.Context, repoName string) ([]Spec,
 
 const updateSpec = `-- name: UpdateSpec :exec
 UPDATE specs
-SET title = $3,
-    source_material_id = COALESCE($4, source_material_id),
-    spec_kind = $6,
-    status = CASE WHEN status = 'approved' AND COALESCE(approved_sha256, '') <> $5 THEN 'draft' ELSE status END,
-    current_sha256 = $5,
+SET project_id = $3,
+    repo_id = $4,
+    title = $5,
+    source_material_id = COALESCE($6, source_material_id),
+    spec_kind = $8,
+    status = CASE WHEN status = 'approved' AND COALESCE(approved_sha256, '') <> $7 THEN 'draft' ELSE status END,
+    current_sha256 = $7,
     revision = revision + 1,
     updated_at = NOW()
-WHERE repo_name = $1 AND slug = $2 AND (current_sha256 <> $5 OR title <> $3 OR spec_kind <> $6)
+WHERE repo_name = $1 AND slug = $2 AND (current_sha256 <> $7 OR title <> $5 OR spec_kind <> $8 OR project_id <> $3 OR repo_id <> $4)
 `
 
 type UpdateSpecParams struct {
 	RepoName         string  `json:"repo_name"`
 	Slug             string  `json:"slug"`
+	ProjectID        string  `json:"project_id"`
+	RepoID           string  `json:"repo_id"`
 	Title            string  `json:"title"`
 	SourceMaterialID *string `json:"source_material_id"`
 	CurrentSha256    string  `json:"current_sha256"`
@@ -258,6 +390,8 @@ func (q *Queries) UpdateSpec(ctx context.Context, arg UpdateSpecParams) error {
 	_, err := q.db.Exec(ctx, updateSpec,
 		arg.RepoName,
 		arg.Slug,
+		arg.ProjectID,
+		arg.RepoID,
 		arg.Title,
 		arg.SourceMaterialID,
 		arg.CurrentSha256,

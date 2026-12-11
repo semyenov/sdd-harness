@@ -877,6 +877,7 @@ type CreateTaskRequestInputBody struct {
 	Description     *string   `json:"description,omitempty"`
 	Phase           *string   `json:"phase,omitempty"`
 	PinnedUris      *[]string `json:"pinned_uris"`
+	ProjectKey      *string   `json:"project_key,omitempty"`
 	RepoId          *string   `json:"repo_id,omitempty"`
 	RepoIds         *[]string `json:"repo_ids"`
 	SpecId          *string   `json:"spec_id,omitempty"`
@@ -1705,8 +1706,10 @@ type RegisterRepoInputBody struct {
 	Dependencies       *[]RepoDependencyInput `json:"dependencies"`
 	DisplayName        *string                `json:"display_name,omitempty"`
 	Kind               *string                `json:"kind,omitempty"`
+	ProjectId          *string                `json:"project_id,omitempty"`
 	RemoteUrls         *[]string              `json:"remote_urls"`
 	RepoId             string                 `json:"repo_id"`
+	RepoSlug           *string                `json:"repo_slug,omitempty"`
 	Specs              *[]RepoSpecInput       `json:"specs"`
 	Stack              *string                `json:"stack,omitempty"`
 }
@@ -1785,6 +1788,7 @@ type RepositoryRecord struct {
 	ProjectId          *string   `json:"project_id,omitempty"`
 	RemoteUrls         *[]string `json:"remote_urls"`
 	RepoId             string    `json:"repo_id"`
+	RepoSlug           *string   `json:"repo_slug,omitempty"`
 	Stack              string    `json:"stack"`
 	UpdatedAt          time.Time `json:"updated_at"`
 }
@@ -1938,6 +1942,8 @@ type SpecRecord struct {
 	CurrentSha256    string     `json:"current_sha256"`
 	Id               string     `json:"id"`
 	OverviewL1       *string    `json:"overview_l1,omitempty"`
+	ProjectId        *string    `json:"project_id,omitempty"`
+	RepoId           *string    `json:"repo_id,omitempty"`
 	RepoName         *string    `json:"repo_name,omitempty"`
 	Revision         int64      `json:"revision"`
 	Slug             string     `json:"slug"`
@@ -2023,6 +2029,7 @@ type Task struct {
 	Phase            string    `json:"phase"`
 	PinnedUris       *[]string `json:"pinned_uris"`
 	PinsCount        int64     `json:"pins_count"`
+	ProjectKey       *string   `json:"project_key,omitempty"`
 	ProposalsCount   int64     `json:"proposals_count"`
 	Revision         int64     `json:"revision"`
 	SourceProposalId *string   `json:"source_proposal_id,omitempty"`

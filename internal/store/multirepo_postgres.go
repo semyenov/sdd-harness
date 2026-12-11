@@ -16,51 +16,132 @@ func (s *PGStore) UpsertSpecForRepo(ctx context.Context, repoName, slug, title, 
 	repoName = strings.TrimSpace(repoName)
 	slug = strings.TrimSpace(slug)
 	specKind = normalizeSpecKind(specKind)
+	repoID := repoName
 	var matPtr *string
 	if materialID != "" {
 		matPtr = &materialID
 	}
 
-	ident, err := s.q.GetSpecIdentity(ctx, dbgen.GetSpecIdentityParams{
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	qtx := s.q.WithTx(tx)
+
+	registeredProjectID := ""
+	if repoID != "" {
+		if repoRow, rErr := qtx.GetRepository(ctx, strings.ToLower(repoID)); rErr == nil {
+			registeredProjectID = repoRow.ProjectID
+		} else if !errors.Is(rErr, pgx.ErrNoRows) {
+			return nil, false, rErr
+		}
+	}
+	projectID := deriveSpecProjectID(repoID, registeredProjectID)
+
+	ident, err := qtx.GetSpecIdentity(ctx, dbgen.GetSpecIdentityParams{
 		RepoName: repoName,
 		Slug:     slug,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
-		err = s.q.InsertSpec(ctx, dbgen.InsertSpecParams{
-			ID:               uuid.NewString(),
+		specID := uuid.NewString()
+		if err := qtx.InsertSpec(ctx, dbgen.InsertSpecParams{
+			ID:               specID,
+			ProjectID:        projectID,
+			RepoID:           repoID,
 			RepoName:         repoName,
 			SpecKind:         specKind,
 			Slug:             slug,
 			Title:            title,
 			SourceMaterialID: matPtr,
 			CurrentSha256:    sha256Hex,
-		})
-		if err != nil {
+		}); err != nil {
 			return nil, false, err
 		}
-		rec, err := s.GetSpecByRepoSlug(ctx, repoName, slug)
-		return rec, true, err
+		row, err := qtx.GetSpecBySlug(ctx, dbgen.GetSpecBySlugParams{
+			RepoName: repoName,
+			Slug:     slug,
+		})
+		if err != nil {
+			return nil, false, missing(err)
+		}
+		if err := recordSpecRevisionTx(ctx, qtx, row); err != nil {
+			return nil, false, err
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return nil, false, err
+		}
+		rec := specRecordFromBySlugRow(row)
+		return &rec, true, nil
 	}
 	if err != nil {
 		return nil, false, err
 	}
 
-	changed := ident.CurrentSha256 != sha256Hex || ident.SpecKind != specKind
+	changed := ident.CurrentSha256 != sha256Hex ||
+		ident.SpecKind != specKind ||
+		ident.Title != title ||
+		ident.ProjectID != projectID ||
+		ident.RepoID != repoID
 	if changed {
-		err = s.q.UpdateSpec(ctx, dbgen.UpdateSpecParams{
+		if err := qtx.UpdateSpec(ctx, dbgen.UpdateSpecParams{
 			RepoName:         repoName,
 			Slug:             slug,
+			ProjectID:        projectID,
+			RepoID:           repoID,
 			Title:            title,
 			SourceMaterialID: matPtr,
 			CurrentSha256:    sha256Hex,
 			SpecKind:         specKind,
-		})
-		if err != nil {
+		}); err != nil {
 			return nil, false, err
 		}
 	}
-	rec, err := s.GetSpecByRepoSlug(ctx, repoName, slug)
-	return rec, changed, err
+	row, err := qtx.GetSpecBySlug(ctx, dbgen.GetSpecBySlugParams{
+		RepoName: repoName,
+		Slug:     slug,
+	})
+	if err != nil {
+		return nil, false, missing(err)
+	}
+	if changed {
+		if err := recordSpecRevisionTx(ctx, qtx, row); err != nil {
+			return nil, false, err
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, false, err
+	}
+	rec := specRecordFromBySlugRow(row)
+	return &rec, changed, nil
+}
+
+func recordSpecRevisionTx(ctx context.Context, qtx *dbgen.Queries, row dbgen.GetSpecBySlugRow) error {
+	body := ""
+	if row.BodyText != nil {
+		body = *row.BodyText
+	}
+	sha := row.CurrentSha256
+	if row.Status == string(contracts.SpecApproved) && row.ApprovedSha256 != nil && *row.ApprovedSha256 != "" {
+		sha = *row.ApprovedSha256
+	}
+	var approvedAt = row.ApprovedAt
+	var approvedBy = row.ApprovedBy
+	if row.Status != string(contracts.SpecApproved) {
+		approvedAt = nil
+		approvedBy = nil
+	}
+	return qtx.InsertSpecRevision(ctx, dbgen.InsertSpecRevisionParams{
+		ID:                uuid.NewString(),
+		SpecID:            row.ID,
+		Revision:          row.Revision,
+		Status:            row.Status,
+		ContentSha256:     sha,
+		MaterialVersionID: row.CurrentVersionID,
+		BodyMarkdown:      body,
+		ApprovedAt:        approvedAt,
+		ApprovedBy:        approvedBy,
+	})
 }
 
 func (s *PGStore) GetSpecByRepoSlug(ctx context.Context, repoName, slug string) (*SpecRecord, error) {
@@ -108,7 +189,15 @@ func (s *PGStore) ApproveSpecForRepo(ctx context.Context, repoName, slug, expect
 	if approverID != "" {
 		approvedBy = &approverID
 	}
-	affected, err := s.q.ApproveSpec(ctx, dbgen.ApproveSpecParams{
+
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	qtx := s.q.WithTx(tx)
+
+	affected, err := qtx.ApproveSpec(ctx, dbgen.ApproveSpecParams{
 		RepoName:      repoName,
 		Slug:          slug,
 		CurrentSha256: expectedSHA256,
@@ -119,12 +208,56 @@ func (s *PGStore) ApproveSpecForRepo(ctx context.Context, repoName, slug, expect
 		return nil, err
 	}
 	if affected == 0 {
-		if _, err := s.GetSpecByRepoSlug(ctx, repoName, slug); errors.Is(err, ErrNotFound) {
+		if _, err := qtx.GetSpecBySlug(ctx, dbgen.GetSpecBySlugParams{
+			RepoName: repoName,
+			Slug:     slug,
+		}); errors.Is(err, pgx.ErrNoRows) {
 			return nil, ErrNotFound
 		}
 		return nil, ErrConflict
 	}
-	return s.GetSpecByRepoSlug(ctx, repoName, slug)
+	row, err := qtx.GetSpecBySlug(ctx, dbgen.GetSpecBySlugParams{
+		RepoName: repoName,
+		Slug:     slug,
+	})
+	if err != nil {
+		return nil, missing(err)
+	}
+	if err := recordSpecRevisionTx(ctx, qtx, row); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	rec := specRecordFromBySlugRow(row)
+	return &rec, nil
+}
+
+func (s *PGStore) GetSpecRevision(ctx context.Context, specID string, revision int64) (*SpecRevisionRecord, error) {
+	if revision < 1 {
+		return nil, ErrNotFound
+	}
+	row, err := s.q.GetSpecRevision(ctx, dbgen.GetSpecRevisionParams{
+		SpecID:   strings.TrimSpace(specID),
+		Revision: revision,
+	})
+	if err != nil {
+		return nil, missing(err)
+	}
+	rec := specRevisionFromDB(row)
+	return &rec, nil
+}
+
+func (s *PGStore) ListSpecRevisions(ctx context.Context, specID string) ([]SpecRevisionRecord, error) {
+	rows, err := s.q.ListSpecRevisions(ctx, strings.TrimSpace(specID))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]SpecRevisionRecord, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, specRevisionFromDB(row))
+	}
+	return out, nil
 }
 
 func (s *PGStore) UpsertRepository(ctx context.Context, rec RepositoryRecord) (*RepositoryRecord, error) {
@@ -132,6 +265,13 @@ func (s *PGStore) UpsertRepository(ctx context.Context, rec RepositoryRecord) (*
 	if rec.RepoID == "" {
 		return nil, ErrConflict
 	}
+	projectID, repoSlug, err := resolveRepositoryProjectAndSlug(rec)
+	if err != nil {
+		return nil, err
+	}
+	rec.ProjectID = projectID
+	rec.RepoSlug = repoSlug
+
 	if strings.TrimSpace(rec.DefaultBranch) == "" {
 		rec.DefaultBranch = "main"
 	}
@@ -152,6 +292,8 @@ func (s *PGStore) UpsertRepository(ctx context.Context, rec RepositoryRecord) (*
 	}
 	row, err := s.q.UpsertRepository(ctx, dbgen.UpsertRepositoryParams{
 		RepoID:             rec.RepoID,
+		ProjectID:          rec.ProjectID,
+		RepoSlug:           rec.RepoSlug,
 		DisplayName:        rec.DisplayName,
 		DefaultBranch:      rec.DefaultBranch,
 		Kind:               rec.Kind,
@@ -161,6 +303,9 @@ func (s *PGStore) UpsertRepository(ctx context.Context, rec RepositoryRecord) (*
 		ArchitectureSha256: rec.ArchitectureSHA256,
 	})
 	if err != nil {
+		if isUniqueViolation(err) {
+			return nil, ErrConflict
+		}
 		return nil, err
 	}
 	out := repositoryFromDB(row)
@@ -174,6 +319,30 @@ func (s *PGStore) GetRepository(ctx context.Context, repoID string) (*Repository
 	}
 	out := repositoryFromDB(row)
 	return &out, nil
+}
+
+func (s *PGStore) GetRepositoryByProjectSlug(ctx context.Context, projectID, repoSlug string) (*RepositoryRecord, error) {
+	row, err := s.q.GetRepositoryByProjectSlug(ctx, dbgen.GetRepositoryByProjectSlugParams{
+		ProjectID: strings.ToLower(strings.TrimSpace(projectID)),
+		RepoSlug:  strings.ToLower(strings.TrimSpace(repoSlug)),
+	})
+	if err != nil {
+		return nil, missing(err)
+	}
+	out := repositoryFromDB(row)
+	return &out, nil
+}
+
+func (s *PGStore) ListRepositoriesByProject(ctx context.Context, projectID string) ([]RepositoryRecord, error) {
+	rows, err := s.q.ListRepositoriesByProject(ctx, strings.ToLower(strings.TrimSpace(projectID)))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]RepositoryRecord, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, repositoryFromDB(row))
+	}
+	return out, nil
 }
 
 func (s *PGStore) ResolveRepositoryByRemote(ctx context.Context, remoteURL string) (*RepositoryRecord, error) {
@@ -332,6 +501,7 @@ func (s *PGStore) SetTaskRepositories(ctx context.Context, taskID string, links 
 	}
 	seen := make(map[string]struct{}, len(links))
 	primaryCount := 0
+	primaryRepoID := ""
 	deduped := make([]TaskRepositoryLink, 0, len(links))
 	for _, l := range links {
 		repoID := strings.ToLower(strings.TrimSpace(l.RepoID))
@@ -348,6 +518,7 @@ func (s *PGStore) SetTaskRepositories(ctx context.Context, taskID string, links 
 			if primaryCount > 1 {
 				return ErrConflict
 			}
+			primaryRepoID = repoID
 		}
 		deduped = append(deduped, TaskRepositoryLink{
 			TaskID: taskID,
@@ -372,6 +543,23 @@ func (s *PGStore) SetTaskRepositories(ctx context.Context, taskID string, links 
 				return ErrNotFound
 			}
 			return err
+		}
+	}
+	if primaryRepoID != "" {
+		repoRow, err := qtx.GetRepository(ctx, primaryRepoID)
+		if err != nil {
+			return missing(err)
+		}
+		if repoRow.ProjectID != "" {
+			if err := qtx.BackfillTaskProjectKeyIfEmpty(ctx, dbgen.BackfillTaskProjectKeyIfEmptyParams{
+				ID:         parsedTaskID,
+				ProjectKey: repoRow.ProjectID,
+			}); err != nil {
+				if isUniqueViolation(err) {
+					return ErrConflict
+				}
+				return err
+			}
 		}
 	}
 	return tx.Commit(ctx)
@@ -401,6 +589,8 @@ func (s *PGStore) ListTaskRepositories(ctx context.Context, taskID string) ([]Ta
 func specRecordFromBySlugRow(row dbgen.GetSpecBySlugRow) SpecRecord {
 	rec := SpecRecord{
 		ID:            row.ID,
+		ProjectID:     row.ProjectID,
+		RepoID:        row.RepoID,
 		RepoName:      row.RepoName,
 		SpecKind:      row.SpecKind,
 		Slug:          row.Slug,
@@ -429,6 +619,8 @@ func specRecordFromBySlugRow(row dbgen.GetSpecBySlugRow) SpecRecord {
 func specRecordFromDB(row dbgen.Spec) SpecRecord {
 	rec := SpecRecord{
 		ID:            row.ID,
+		ProjectID:     row.ProjectID,
+		RepoID:        row.RepoID,
 		RepoName:      row.RepoName,
 		SpecKind:      row.SpecKind,
 		Slug:          row.Slug,
@@ -451,9 +643,31 @@ func specRecordFromDB(row dbgen.Spec) SpecRecord {
 	return rec
 }
 
+func specRevisionFromDB(row dbgen.SpecRevision) SpecRevisionRecord {
+	rec := SpecRevisionRecord{
+		ID:            row.ID,
+		SpecID:        row.SpecID,
+		Revision:      row.Revision,
+		Status:        contracts.SpecStatus(row.Status),
+		ContentSHA256: row.ContentSha256,
+		BodyMarkdown:  row.BodyMarkdown,
+		ApprovedAt:    row.ApprovedAt,
+		CreatedAt:     row.CreatedAt,
+	}
+	if row.MaterialVersionID != nil {
+		rec.MaterialVersionID = *row.MaterialVersionID
+	}
+	if row.ApprovedBy != nil {
+		rec.ApprovedBy = *row.ApprovedBy
+	}
+	return rec
+}
+
 func repositoryFromDB(row dbgen.Repository) RepositoryRecord {
 	out := RepositoryRecord{
 		RepoID:             row.RepoID,
+		ProjectID:          row.ProjectID,
+		RepoSlug:           row.RepoSlug,
 		DisplayName:        row.DisplayName,
 		DefaultBranch:      row.DefaultBranch,
 		Kind:               row.Kind,

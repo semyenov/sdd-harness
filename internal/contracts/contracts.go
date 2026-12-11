@@ -234,6 +234,7 @@ type PublicActor struct {
 // Task представляет командную задачу в control-plane.
 type Task struct {
 	ID               string     `json:"id"`
+	ProjectKey       string     `json:"project_key,omitempty"`
 	TicketKey        string     `json:"ticket_key,omitempty"`
 	ChangeSlug       string     `json:"change_slug,omitempty"`
 	Title            string     `json:"title"`
