@@ -131,6 +131,7 @@ func registerRepoRoutes(_ chi.Router, api huma.API, deps Dependencies) {
 			if deps.Scanner == nil {
 				return nil, huma.Error503ServiceUnavailable("secret scanner unavailable")
 			}
+			exposedContracts := extractExposedContractSlugs(in.Body.ArchitectureJSON)
 			for _, spIn := range in.Body.Specs {
 				slug := strings.TrimSpace(spIn.Slug)
 				rawMD := spIn.Markdown
@@ -173,7 +174,11 @@ func registerRepoRoutes(_ chi.Router, api huma.API, deps Dependencies) {
 				if mErr != nil {
 					return nil, huma.Error500InternalServerError("upsert synced spec material failed", mErr)
 				}
-				if _, _, sErr := deps.Repo.UpsertSpecForRepo(ctx, stored.RepoID, slug, cleanTitle, mat.ID, mat.BlobSHA256, "internal"); sErr != nil {
+				specKind := "internal"
+				if exposedContracts[strings.ToLower(slug)] {
+					specKind = "contract"
+				}
+				if _, _, sErr := deps.Repo.UpsertSpecForRepo(ctx, stored.RepoID, slug, cleanTitle, mat.ID, mat.BlobSHA256, specKind); sErr != nil {
 					return nil, huma.Error500InternalServerError("upsert synced spec failed", sErr)
 				}
 			}
@@ -318,6 +323,39 @@ func registerRepoRoutes(_ chi.Router, api huma.API, deps Dependencies) {
 		out.Body.Mermaid = buildArchitectureMermaid(repos, edges)
 		return out, nil
 	})
+}
+
+func extractExposedContractSlugs(raw json.RawMessage) map[string]bool {
+	if len(raw) == 0 {
+		return nil
+	}
+	var manifest struct {
+		Exposes []struct {
+			Slug string `json:"slug"`
+		} `json:"exposes"`
+		Containers []struct {
+			Exposes []struct {
+				Slug string `json:"slug"`
+			} `json:"exposes"`
+		} `json:"containers"`
+	}
+	if err := json.Unmarshal(raw, &manifest); err != nil {
+		return nil
+	}
+	out := make(map[string]bool)
+	for _, ex := range manifest.Exposes {
+		if slug := strings.ToLower(strings.TrimSpace(ex.Slug)); slug != "" {
+			out[slug] = true
+		}
+	}
+	for _, c := range manifest.Containers {
+		for _, ex := range c.Exposes {
+			if slug := strings.ToLower(strings.TrimSpace(ex.Slug)); slug != "" {
+				out[slug] = true
+			}
+		}
+	}
+	return out
 }
 
 func buildArchitectureMermaid(repos []store.RepositoryRecord, edges []store.RepoDependency) string {

@@ -116,7 +116,7 @@ func TestArchitectureSVGViewsAndSecurity(t *testing.T) {
 		`developer`,
 		`control-plane`,
 		`postgres-17`,
-		`href="/specs/action-pages"`,
+		`href="/semyenov/sdd-harness/specs/action-pages"`,
 		`x-data="sidebarNav"`,
 		`Экспорт диаграммы (Mermaid)`,
 	} {
@@ -175,7 +175,7 @@ func TestArchitectureSVGViewsAndSecurity(t *testing.T) {
 	for _, want := range []string{
 		`<svg class="ctx-arch-svg"`,
 		`ctx-svg-edge is-drift`,
-		`href="/specs/payments-api"`,
+		`href="/semyenov/sdd-harness/specs/payments-api"`,
 		`DRIFT: payments-api`,
 		`&lt;script&gt;alert(1)&lt;/script&gt;`,
 	} {
@@ -221,7 +221,7 @@ func TestRenderC2SVGWrapsLongContainerDescription(t *testing.T) {
 		},
 	}
 
-	svg := renderC2SVG(repo, manifest)
+	svg := renderC2SVG(repo, manifest, []store.RepositoryRecord{repo})
 
 	descRe := regexp.MustCompile(`<text class="ctx-svg-desc" x="\d+" y="(\d+)">(.*?)</text>`)
 	tspanRe := regexp.MustCompile(`<tspan x="\d+" dy="(\d+)">(.*?)</tspan>`)

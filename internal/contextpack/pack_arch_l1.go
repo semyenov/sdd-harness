@@ -49,8 +49,10 @@ type archPinL1DTO struct {
 
 type archComponentL1DTO struct {
 	ID             string   `json:"id"`
+	ContainerID    string   `json:"container_id"`
 	Description    string   `json:"description"`
 	Packages       []string `json:"packages"`
+	Specs          []string `json:"specs"`
 	AllowedImports []string `json:"allowed_imports"`
 	StdlibOnly     bool     `json:"stdlib_only"`
 }
@@ -220,7 +222,15 @@ func buildC4L1ArchitectureOverview(ctx context.Context, repo store.Repository, p
 				}
 				pkgs := sortedUniqueArchStrings(c3.Packages)
 				allowed := sortedUniqueArchStrings(c3.AllowedImports)
-				fmt.Fprintf(&b, "\n- %s: pkgs=[%s] allowed=[%s]", id, strings.Join(pkgs, ", "), strings.Join(allowed, ", "))
+				specs := sortedUniqueArchStrings(c3.Specs)
+				fmt.Fprintf(&b, "\n- %s:", id)
+				if cid := strings.TrimSpace(c3.ContainerID); cid != "" {
+					fmt.Fprintf(&b, " container=%s", cid)
+				}
+				fmt.Fprintf(&b, " pkgs=[%s] allowed=[%s]", strings.Join(pkgs, ", "), strings.Join(allowed, ", "))
+				if len(specs) > 0 {
+					fmt.Fprintf(&b, " specs=[%s]", strings.Join(specs, ", "))
+				}
 				if c3.StdlibOnly {
 					b.WriteString(" stdlib_only")
 				}
