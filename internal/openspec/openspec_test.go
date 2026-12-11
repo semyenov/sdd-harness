@@ -577,6 +577,8 @@ func TestValidateChangeName_RejectsTraversalAndReserved(t *testing.T) {
 	badNames := []string{
 		"../specs",
 		"archive",
+		"Archive",
+		"ARCHIVE",
 		".",
 		"..",
 		"nested/change",
@@ -614,6 +616,7 @@ func TestValidateChangeName_RejectsEmptyAndControlChars(t *testing.T) {
 		"bad\tname",
 		"bad\x1fname",
 		"bad\x7fname",
+		"bad\u0085name",
 	}
 	for _, name := range badNames {
 		issues := openspec.ValidateChange(root, name)
@@ -653,5 +656,45 @@ func TestValidateChangeName_AcceptsValidNames(t *testing.T) {
 	body, sum, ok := openspec.ChangeSpecBundle(root, "feat-valid-1")
 	if !ok || body == "" || len(sum) != 64 {
 		t.Fatalf("ChangeSpecBundle(feat-valid-1) = (len=%d, sum=%q, ok=%v), want valid bundle", len(body), sum, ok)
+	}
+}
+
+func TestValidateChangeDir_RejectsSymlink(t *testing.T) {
+	root := t.TempDir()
+	escapeDir := filepath.Join(root, "openspec", "specs")
+	if err := os.MkdirAll(filepath.Join(escapeDir, "specs", "demo"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(escapeDir, "proposal.md"), []byte("# Escape\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(escapeDir, "tasks.md"), []byte("- [ ] task\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	spec := "## ADDED Requirements\n\n### Requirement: Escape\nThe system SHALL reject symlinks.\n\n#### Scenario: Symlink\n- **GIVEN** a symlink\n- **WHEN** read\n- **THEN** fail\n"
+	if err := os.WriteFile(filepath.Join(escapeDir, "specs", "demo", "spec.md"), []byte(spec), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	changesDir := filepath.Join(root, "openspec", "changes")
+	if err := os.MkdirAll(changesDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join("..", "specs"), filepath.Join(changesDir, "evil")); err != nil {
+		t.Fatalf("create symlink: %v", err)
+	}
+
+	issues := openspec.ValidateChange(root, "evil")
+	if len(issues) == 0 || !strings.Contains(strings.ToLower(issues[0].Message), "symlink") {
+		t.Fatalf("ValidateChange(evil symlink) = %+v, want symlink rejection", issues)
+	}
+	if _, err := openspec.ArchiveChange(root, "evil"); err == nil || !strings.Contains(strings.ToLower(err.Error()), "symlink") {
+		t.Fatalf("ArchiveChange(evil symlink) err = %v, want symlink rejection", err)
+	}
+	if _, _, ok := openspec.ChangeSpecBundle(root, "evil"); ok {
+		t.Fatal("ChangeSpecBundle(evil symlink) returned ok=true, want false")
+	}
+	if _, err := os.Stat(filepath.Join(escapeDir, "proposal.md")); err != nil {
+		t.Fatalf("symlink target was mutated: %v", err)
 	}
 }

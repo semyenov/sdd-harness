@@ -46,6 +46,11 @@ All changes stay strictly inside two existing pure-Go C3 components defined in `
 
 <!-- Append-only: record per-pass triage counts (intent_gap, bad_spec, patch, defer, reject) and addressed findings. -->
 
+- **Pass 1 (2026-12-11)**: `intent_gap=0, bad_spec=0, patch=3 (2 high, 6 medium grouped, 1 low/tests), defer=0, reject=0`
+  - Patched `validateChangeName` (`strings.EqualFold` for `"archive"`, `unicode.IsControl` for C0/C1 controls), added `validateChangeDirNoSymlink` (`os.Lstat`) across `ValidateChange`/`ArchiveChange`/`ChangeSpecBundle`, and stripped UTF-8 BOM in `tasks_registry.go` and `invariant_spec.go`.
+  - Patched `internal/adrparser/parser.go`: empty frontmatter falls through to Tier 2 without `malformed_frontmatter`, allowed trailing horizontal whitespace and `...` closing delimiter, returned BOM-stripped body on non-frontmatter/unclosed paths, made `extractH1` fence-aware, and fixed `seenScope` ordering to set only on valid `ADRScope`.
+  - Replaced false-green tests and added regression coverage for flush-left `---foo`/`----`, pre-header/tilde fences, empty frontmatter + Tier 2, BOM-prefixed docs, fenced H1s, `| Scope | Details |` headers, column-0 inline backticks, case-variant `"Archive"`, and symlinked change directories.
+
 ## Verification Strategy
 
 All tests MUST be hermetic (using `t.TempDir()`, never reading host `~/.ctx` or active `.worktrees/`).

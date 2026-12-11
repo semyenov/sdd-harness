@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // Issue описывает структурную или семантическую ошибку валидации OpenSpec.
@@ -35,8 +36,8 @@ var (
 
 // validateChangeName rejects empty, reserved, path-separating, or control-character change names.
 func validateChangeName(name string) error {
-	for i := range len(name) {
-		if name[i] < 0x20 || name[i] == 0x7f {
+	for _, r := range name {
+		if unicode.IsControl(r) {
 			return fmt.Errorf("invalid change name %q: control characters are not allowed", name)
 		}
 	}
@@ -47,11 +48,27 @@ func validateChangeName(name string) error {
 	if trimmed != name {
 		return fmt.Errorf("invalid change name %q: leading or trailing whitespace is not allowed", name)
 	}
-	if trimmed == "archive" || trimmed == "." || trimmed == ".." {
+	if strings.EqualFold(trimmed, "archive") || trimmed == "." || trimmed == ".." {
 		return fmt.Errorf("invalid change name %q: reserved name", name)
 	}
 	if strings.ContainsAny(trimmed, `/\`) {
 		return fmt.Errorf("invalid change name %q: path separators are not allowed", name)
+	}
+	return nil
+}
+
+// validateChangeDirNoSymlink rejects change directories that are symlinks.
+// Non-existent paths return nil so callers handle missing directories normally.
+func validateChangeDirNoSymlink(changeDir string) error {
+	info, err := os.Lstat(changeDir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("invalid change directory %q: symlinks are not allowed", filepath.Base(changeDir))
 	}
 	return nil
 }
@@ -62,6 +79,9 @@ func ValidateChange(repoRoot, changeName string) []Issue {
 		return []Issue{{Path: "openspec/changes", Message: err.Error()}}
 	}
 	changeDir := filepath.Join(repoRoot, "openspec", "changes", changeName)
+	if err := validateChangeDirNoSymlink(changeDir); err != nil {
+		return []Issue{{Path: relOr(repoRoot, changeDir), Message: err.Error()}}
+	}
 	var issues []Issue
 	allowNewCap := false
 
@@ -341,6 +361,10 @@ func ArchiveChange(repoRoot, changeName string) (string, error) {
 	if err := validateChangeName(changeName); err != nil {
 		return "", err
 	}
+	changeDir := filepath.Join(repoRoot, "openspec", "changes", changeName)
+	if err := validateChangeDirNoSymlink(changeDir); err != nil {
+		return "", err
+	}
 	if issues := ValidateChange(repoRoot, changeName); len(issues) > 0 {
 		var msgs []string
 		for _, is := range issues {
@@ -349,7 +373,6 @@ func ArchiveChange(repoRoot, changeName string) (string, error) {
 		return "", fmt.Errorf("validation failed before archive:\n%s", strings.Join(msgs, "\n"))
 	}
 
-	changeDir := filepath.Join(repoRoot, "openspec", "changes", changeName)
 	deltaRoot := filepath.Join(changeDir, "specs")
 	entries, err := os.ReadDir(deltaRoot)
 	if err != nil {
@@ -711,7 +734,11 @@ func ChangeSpecBundle(repoRoot, changeName string) (body string, sha256Hex strin
 	if err := validateChangeName(changeName); err != nil {
 		return "", "", false
 	}
-	specsDir := filepath.Join(repoRoot, "openspec", "changes", changeName, "specs")
+	changeDir := filepath.Join(repoRoot, "openspec", "changes", changeName)
+	if err := validateChangeDirNoSymlink(changeDir); err != nil {
+		return "", "", false
+	}
+	specsDir := filepath.Join(changeDir, "specs")
 	caps, err := os.ReadDir(specsDir)
 	if err != nil {
 		return "", "", false

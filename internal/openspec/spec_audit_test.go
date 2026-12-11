@@ -148,9 +148,13 @@ func TestAuditSpecs_IgnoresNestedFourBacktickFences(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	spec := "# Capability: openspec-governance\n\n" +
+	spec := "\uFEFF```markdown\n" +
+		"### Requirement: Fake BOM fenced requirement\n" +
+		"#### Scenario: Fake BOM fenced scenario\n" +
+		"```\n\n" +
+		"# Capability: openspec-governance\n\n" +
 		"## Requirements\n\n" +
-		"Inline ```code``` span must not open a fence.\n\n" +
+		"```code```\n\n" +
 		"### Requirement: Real requirement\n" +
 		"The system SHALL count accurately.\n\n" +
 		"#### Scenario: Real scenario\n" +

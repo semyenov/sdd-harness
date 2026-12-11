@@ -131,10 +131,13 @@ func TestDiscover_ConfigurableGlobs(t *testing.T) {
 }
 
 func TestParseBytes_FrontmatterEmptyAndDelimiterExactness(t *testing.T) {
-	emptyFM := "---\n---\n# ADR-0001: Empty FM\n\nBody text.\n"
+	emptyFM := "---\n---\n# ADR-0001: Empty FM\n\n| Field | Value |\n| --- | --- |\n| Status | Accepted |\n"
 	gotEmpty := ParseBytes("docs/adr/0001-empty.md", []byte(emptyFM), Config{})
 	if gotEmpty.Title != "ADR-0001: Empty FM" {
 		t.Fatalf("empty FM title = %q, want ADR-0001: Empty FM", gotEmpty.Title)
+	}
+	if gotEmpty.Status != contracts.ADRStatusAccepted {
+		t.Fatalf("empty FM status = %q, want accepted via Tier 2 fallback", gotEmpty.Status)
 	}
 	for _, w := range gotEmpty.ParseWarnings {
 		if w.Code == "malformed_frontmatter" {
@@ -142,7 +145,8 @@ func TestParseBytes_FrontmatterEmptyAndDelimiterExactness(t *testing.T) {
 		}
 	}
 
-	nonDelim := "---\ntitle: Keep Scanning\ndescription: |\n  ---foo\nstatus: accepted\n---\n# ADR-0002: Keep Scanning\n"
+	// Flush-left "---foo" and "----" inside frontmatter plus trailing whitespace and "..." closing delimiter.
+	nonDelim := "---  \t\ntitle: Keep Scanning\nnote: \"line1\n---foo\n----\nline4\"\nstatus: accepted\n...  \n# ADR-0002: Keep Scanning\n"
 	gotNonDelim := ParseBytes("docs/adr/0002-keep.md", []byte(nonDelim), Config{})
 	if gotNonDelim.Status != contracts.ADRStatusAccepted {
 		t.Fatalf("non-delimiter FM status = %q, want accepted (warnings=%+v)", gotNonDelim.Status, gotNonDelim.ParseWarnings)
@@ -155,27 +159,45 @@ func TestParseBytes_FrontmatterEmptyAndDelimiterExactness(t *testing.T) {
 			t.Fatalf("unexpected malformed_frontmatter warning: %+v", gotNonDelim.ParseWarnings)
 		}
 	}
+
+	// BOM-prefixed ADR without frontmatter must still parse H1 and Tier 2 metadata.
+	bomMD := "\ufeff# ADR-0008: BOM Heading\n\n| Status | Accepted |\n"
+	gotBOM := ParseBytes("docs/adr/0008-bom.md", []byte(bomMD), Config{})
+	if gotBOM.Title != "ADR-0008: BOM Heading" {
+		t.Fatalf("BOM title = %q, want ADR-0008: BOM Heading", gotBOM.Title)
+	}
+	if gotBOM.Status != contracts.ADRStatusAccepted {
+		t.Fatalf("BOM status = %q, want accepted", gotBOM.Status)
+	}
 }
 
 func TestParseBytes_SkipsFencedMetadataAndLinks(t *testing.T) {
-	md := "# ADR-0003: Fenced Examples\n\n" +
-		"| Field | Value |\n" +
-		"| --- | --- |\n" +
-		"| Status | Accepted |\n\n" +
-		"```markdown\n" +
+	md := "```markdown\n" +
+		"# ADR-0999: Fake Fenced Heading\n" +
 		"- Status: rejected\n" +
 		"[Fake Jira](https://jira.example.local/browse/FAKE-1)\n" +
 		"[Fake Diagram](./fake.mmd)\n" +
 		"```\n\n" +
+		"~~~markdown\n" +
+		"- Status: deprecated\n" +
+		"[Tilde Jira](https://jira.example.local/browse/TILDE-2)\n" +
+		"[Tilde Diagram](./tilde.puml)\n" +
+		"~~~\n\n" +
+		"# ADR-0003: Fenced Examples\n\n" +
+		"| Field | Value |\n" +
+		"| --- | --- |\n" +
+		"| Status | Accepted |\n\n" +
 		"````markdown\n" +
 		"```\n" +
-		"inner\n" +
-		"```\n" +
-		"- Status: deprecated\n" +
+		"- Status: rejected\n" +
 		"[Nested Fake](https://confluence.example.local/wiki/FAKE)\n" +
 		"[Nested Diag](./nested.puml)\n" +
+		"```\n" +
 		"````\n"
 	got := ParseBytes("docs/adr/0003-fences.md", []byte(md), Config{})
+	if got.Title != "ADR-0003: Fenced Examples" {
+		t.Fatalf("title = %q, want ADR-0003: Fenced Examples", got.Title)
+	}
 	if got.Status != contracts.ADRStatusAccepted {
 		t.Fatalf("status = %q, want accepted", got.Status)
 	}
@@ -185,12 +207,17 @@ func TestParseBytes_SkipsFencedMetadataAndLinks(t *testing.T) {
 	if len(got.DiagramRefs) != 0 {
 		t.Fatalf("diagram_refs = %+v, want empty", got.DiagramRefs)
 	}
+	for _, w := range got.ParseWarnings {
+		if w.Code == "number_drift" {
+			t.Fatalf("unexpected number_drift from fenced heading: %+v", got.ParseWarnings)
+		}
+	}
 }
 
 func TestParseBytes_Tier2FirstSeenPreserved(t *testing.T) {
 	md := `# ADR-0004: First Seen Wins
 
-| Field | Value |
+| Scope | Details |
 | --- | --- |
 | Status | Accepted |
 | Scope | platform |

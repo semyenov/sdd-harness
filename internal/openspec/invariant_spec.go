@@ -46,7 +46,7 @@ func ParseSpecInvariants(specMarkdown string) []SpecInvariant {
 		return nil
 	}
 
-	normalized := strings.ReplaceAll(specMarkdown, "\r\n", "\n")
+	normalized := strings.TrimPrefix(strings.ReplaceAll(specMarkdown, "\r\n", "\n"), "\uFEFF")
 	lines := strings.Split(normalized, "\n")
 
 	var (

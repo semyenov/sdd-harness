@@ -145,8 +145,13 @@ func TestUnitNormalization(t *testing.T) {}
 }
 
 func TestParseSpecInvariants_IgnoresNestedFourBacktickFences(t *testing.T) {
-	md := "# Example Spec\n\n" +
-		"Inline ```code``` span must not swallow invariants.\n\n" +
+	md := "\uFEFF```markdown\n" +
+		"#### Invariant: Fake BOM fenced invariant\n" +
+		"- FORALL z\n" +
+		"- HOLDS false\n" +
+		"```\n\n" +
+		"# Example Spec\n\n" +
+		"```code```\n\n" +
 		"#### Invariant: Real invariant\n" +
 		"- FORALL x\n" +
 		"- HOLDS f(x) == f(f(x))\n\n" +

@@ -232,24 +232,28 @@ func parseFrontmatter(text string, cfg Config, res *ParsedADR) (bool, string, []
 	trimmed := strings.TrimPrefix(text, "\ufeff")
 	normalized := strings.ReplaceAll(trimmed, "\r\n", "\n")
 	lines := strings.Split(normalized, "\n")
-	if len(lines) == 0 || lines[0] != "---" {
-		return false, text, nil
+	if len(lines) == 0 || strings.TrimRight(lines[0], " \t") != "---" {
+		return false, trimmed, nil
 	}
 	endLine := -1
 	for i := 1; i < len(lines); i++ {
-		if lines[i] == "---" {
+		delim := strings.TrimRight(lines[i], " \t")
+		if delim == "---" || delim == "..." {
 			endLine = i
 			break
 		}
 	}
 	if endLine < 0 {
-		return false, text, []contracts.ADRParseWarning{{
+		return false, trimmed, []contracts.ADRParseWarning{{
 			Code:    "malformed_frontmatter",
 			Message: "unclosed YAML frontmatter block",
 		}}
 	}
 	yamlBlock := strings.Join(lines[1:endLine], "\n")
 	body := strings.TrimLeft(strings.Join(lines[endLine+1:], "\n"), "\n")
+	if strings.TrimSpace(yamlBlock) == "" {
+		return false, body, nil
+	}
 
 	var doc frontmatterDoc
 	if err := yaml.Unmarshal([]byte(yamlBlock), &doc); err != nil {
@@ -405,9 +409,9 @@ func parseKeyValueMetadata(body string, cfg Config, res *ParsedADR) bool {
 			if seenScope {
 				continue
 			}
-			seenScope = true
-			found = true
 			if sc := contracts.ADRScope(strings.ToLower(vClean)); contracts.ValidADRScope(sc) {
+				seenScope = true
+				found = true
 				res.Scope = sc
 			}
 		case "ticket", "тикет", "ticket_key":
@@ -460,8 +464,15 @@ func stripHTML(s string) string {
 }
 
 func extractH1(body string) string {
-	if m := reH1Line.FindStringSubmatch(body); len(m) == 2 {
-		return stripHTML(m[1])
+	var fences adrFenceTracker
+	normalized := strings.ReplaceAll(body, "\r\n", "\n")
+	for rawLine := range strings.SplitSeq(normalized, "\n") {
+		if fences.step(strings.TrimSpace(rawLine)) {
+			continue
+		}
+		if m := reH1Line.FindStringSubmatch(rawLine); len(m) == 2 {
+			return stripHTML(m[1])
+		}
 	}
 	return ""
 }

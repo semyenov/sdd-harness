@@ -226,8 +226,12 @@ func TestGenerateTaskRegistryFromSpecs_IgnoresFencedScenarios(t *testing.T) {
 	if err := os.MkdirAll(capDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	spec := "# Capability: openspec-governance\n\n" +
+	spec := "\uFEFF```markdown\n" +
+		"#### Scenario: Fake BOM fenced scenario\n" +
+		"```\n\n" +
+		"# Capability: openspec-governance\n\n" +
 		"## ADDED Requirements\n\n" +
+		"```code```\n\n" +
 		"### Requirement: Fence parity\n" +
 		"The system SHALL ignore fenced scenarios.\n\n" +
 		"#### Scenario: Real scenario\n" +
@@ -242,9 +246,8 @@ func TestGenerateTaskRegistryFromSpecs_IgnoresFencedScenarios(t *testing.T) {
 		"~~~\n\n" +
 		"````markdown\n" +
 		"```markdown\n" +
-		"inner\n" +
-		"```\n" +
 		"#### Scenario: Fake scenario in nested 4-backtick fence\n" +
+		"```\n" +
 		"````\n"
 	if err := os.WriteFile(filepath.Join(capDir, "spec.md"), []byte(spec), 0o644); err != nil {
 		t.Fatal(err)
