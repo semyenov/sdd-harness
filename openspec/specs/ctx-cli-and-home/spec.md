@@ -503,48 +503,48 @@ CLI-команды `ctx pack`, `ctx search`, `ctx agent propose`, `ctx agent pag
 - **THEN** `PendingProposals`, `OpenInboxCount` и `ActiveLeases` заполняются точно
 - **AND** суммарное время post-health запросов существенно меньше суммы всех трех последовательных задержек
 
-### Requirement: Read-only merge-tree conflict precheck before OpenSpec archive in FinishChange
+### Requirement: Read-only предпроверка конфликтов merge-tree до архивации OpenSpec в FinishChange
 
-When `FinishChange` (`internal/ctxclient/agent_ops.go`) is called with `opts.Merge == true` and the feature worktree `HEAD` is not already an ancestor of the resolved target base branch (`AlreadyMerged`), `FinishChange` MUST execute a read-only `git merge-tree --write-tree` conflict precheck (`preflightFinishMergeConflicts` in `internal/ctxclient/agent_finish_paths.go`, <= 120 LOC) comparing the target base branch in `mainRoot` against the current worktree `HEAD` BEFORE calling `ArchiveChange` or creating any commit.
+Когда `FinishChange` (`internal/ctxclient/agent_ops.go`) вызывается с `opts.Merge == true` и `HEAD` worktree фичи еще не является предком целевой базовой ветки (`AlreadyMerged`), `FinishChange` MUST выполнить read-only предпроверку конфликтов `git merge-tree --write-tree` (`preflightFinishMergeConflicts` в `internal/ctxclient/agent_finish_paths.go`, <= 120 LOC), сравнивая целевую базовую ветку в `mainRoot` с текущим `HEAD` worktree ДО вызова `ArchiveChange` и создания каких-либо коммитов.
 
-If `merge-tree` detects a conflict that cannot be cleanly resolved by semantic 3-way OpenSpec spec merging (`tryResolveSemanticSpecMergeForRefs`), or if `git merge-tree` returns an unexpected execution error, `FinishChange` MUST fail fast immediately before archiving. On fail-fast rejection, `FinishChange` MUST leave `openspec/changes/<slug>/`, `openspec/specs/`, `.ctx/session.json` (`phase`, `spec_slug`, and `spec_sha256`), the feature branch `HEAD`, and `mainRoot` completely untouched, and MUST return an actionable error listing the conflicting file paths and instructing the user or agent to run `ctx agent merge-sync --dir <worktree>`.
+Если `merge-tree` обнаруживает конфликт, который невозможно чисто разрешить семантическим 3-way слиянием спецификаций OpenSpec (`tryResolveSemanticSpecMergeForRefs`), либо `git merge-tree` завершается неожиданной ошибкой выполнения, `FinishChange` MUST немедленно завершиться fail-fast до архивации. При fail-fast отклонении `FinishChange` MUST оставить `openspec/changes/<slug>/`, `openspec/specs/`, `.ctx/session.json` (`phase`, `spec_slug` и `spec_sha256`), `HEAD` ветки фичи и `mainRoot` полностью нетронутыми и MUST вернуть понятную ошибку со списком конфликтующих путей и инструкцией выполнить `ctx agent merge-sync --dir <worktree>`.
 
-When `opts.Merge == false`, `FinishChange` MUST NOT run `preflightFinishMergeConflicts`. When `opts.Merge == true` and the precheck passes, `FinishChange` MUST retain the post-commit `GitMergeTreeCheckRefs` check inside the merge lock prior to `git merge` as defense-in-depth.
+При `opts.Merge == false` функция `FinishChange` MUST NOT выполнять `preflightFinishMergeConflicts`. При `opts.Merge == true` и успешной предпроверке `FinishChange` MUST сохранять проверку `GitMergeTreeCheckRefs` после коммита внутри блокировки слияния перед `git merge` в качестве дополнительной линии защиты.
 
-#### Scenario: Production file conflict aborts FinishChange before archive and preserves session
-- **GIVEN** a linked feature worktree on `feat/<slug>` in `phase=implement` or `phase=review` with active `openspec/changes/<slug>/`, a pinned `.ctx/session.json`, and a committed edit to a production file (e.g. `internal/app.go`) that conflicts with a newer commit on the target base branch `main`
-- **WHEN** `FinishChange` is invoked with `Merge: true`
-- **THEN** `preflightFinishMergeConflicts` detects the conflict via read-only `git merge-tree --write-tree` and fails fast BEFORE `ArchiveChange` runs
-- **AND** `openspec/changes/<slug>/` remains unarchived, `.ctx/session.json` retains its original `phase`, `spec_slug`, and `spec_sha256`, feature `HEAD` and `main` remain completely clean and unchanged (no `MERGE_HEAD`), and the returned error lists `internal/app.go` and instructs `ctx agent merge-sync --dir <worktree>`
+#### Scenario: Конфликт production-файла прерывает FinishChange до архивации и сохраняет сессию
+- **GIVEN** связанный worktree фичи на `feat/<slug>` в `phase=implement` или `phase=review` с активным `openspec/changes/<slug>/`, закрепленным `.ctx/session.json` и закоммиченной правкой production-файла (например, `internal/app.go`), конфликтующей с более новым коммитом на целевой базовой ветке `main`
+- **WHEN** `FinishChange` вызывается с `Merge: true`
+- **THEN** `preflightFinishMergeConflicts` обнаруживает конфликт через read-only `git merge-tree --write-tree` и завершается fail-fast ДО запуска `ArchiveChange`
+- **AND** `openspec/changes/<slug>/` остается неархивированным, `.ctx/session.json` сохраняет исходные `phase`, `spec_slug` и `spec_sha256`, `HEAD` ветки фичи и `main` остаются чистыми и неизменными (без `MERGE_HEAD`), а ошибка перечисляет `internal/app.go` и указывает выполнить `ctx agent merge-sync --dir <worktree>`
 
-#### Scenario: Clean diverged feature branch passes precheck and merges cleanly
-- **GIVEN** a linked feature worktree on `feat/<slug>` with a committed non-conflicting change diverged from `main` and an active valid `openspec/changes/<slug>/`
-- **WHEN** `FinishChange` is invoked with `CommitMessage` and `Merge: true`
-- **THEN** `preflightFinishMergeConflicts` succeeds without modifying `main` or the feature worktree
-- **AND** `FinishChange` archives OpenSpec, commits the archive, and merges `feat/<slug>` into `main` cleanly (`Merged == true`)
+#### Scenario: Чистая разошедшаяся ветка фичи проходит предпроверку и сливается чисто
+- **GIVEN** связанный worktree фичи на `feat/<slug>` с закоммиченным неконфликтующим изменением, разошедшимся с `main`, и активным валидным `openspec/changes/<slug>/`
+- **WHEN** `FinishChange` вызывается с `CommitMessage` и `Merge: true`
+- **THEN** `preflightFinishMergeConflicts` завершается успешно без изменения `main` или worktree фичи
+- **AND** `FinishChange` архивирует OpenSpec, коммитит архив и чисто сливает `feat/<slug>` в `main` (`Merged == true`)
 
-#### Scenario: Already-merged branch skips precheck failure and completes idempotently
-- **GIVEN** a linked feature worktree whose `HEAD` is already an ancestor of `main` and whose change is already archived
-- **WHEN** `FinishChange` is invoked with `Merge: true`
-- **THEN** `preflightFinishMergeConflicts` recognizes the ancestor relationship and returns `nil`
-- **AND** `FinishChange` completes idempotently with `Merged == true` and `AlreadyMerged == true`
+#### Scenario: Уже слитая ветка пропускает отказ предпроверки и завершается идемпотентно
+- **GIVEN** связанный worktree фичи, чей `HEAD` уже является предком `main` и чье изменение уже архивировано
+- **WHEN** `FinishChange` вызывается с `Merge: true`
+- **THEN** `preflightFinishMergeConflicts` распознает отношение предка и возвращает `nil`
+- **AND** `FinishChange` завершается идемпотентно с `Merged == true` и `AlreadyMerged == true`
 
-#### Scenario: Semantic spec-only conflicts allow clean merge while true spec conflicts fail before archive
-- **GIVEN** a linked feature worktree whose committed `HEAD` conflicts with `main` exclusively in `openspec/specs/<cap>/spec.md`
-- **WHEN** `FinishChange` is invoked with `Merge: true` for (a) non-overlapping requirements that resolve cleanly via `tryResolveSemanticSpecMergeForRefs` and (b) overlapping edits to the same requirement that fail semantic 3-way merge
-- **THEN** case (a) passes `preflightFinishMergeConflicts` and completes semantic merge cleanly
-- **AND** case (b) fails fast before `ArchiveChange`, leaving `openspec/changes/<slug>/` and `.ctx/session.json` untouched with an error citing the conflicting requirement and `ctx agent merge-sync --dir <worktree>`
+#### Scenario: Семантически разрешимые конфликты спецификаций допускают слияние, а реальные конфликты спецификаций отклоняются до архивации
+- **GIVEN** связанный worktree фичи, чей закоммиченный `HEAD` конфликтует с `main` исключительно в `openspec/specs/<cap>/spec.md`
+- **WHEN** `FinishChange` вызывается с `Merge: true` для (a) непересекающихся требований, чисто разрешаемых через `tryResolveSemanticSpecMergeForRefs`, и (b) пересекающихся правок одного требования, не проходящих семантическое 3-way слияние
+- **THEN** случай (a) проходит `preflightFinishMergeConflicts` и чисто завершает семантическое слияние
+- **AND** случай (b) завершается fail-fast до `ArchiveChange`, оставляя `openspec/changes/<slug>/` и `.ctx/session.json` нетронутыми с ошибкой, указывающей конфликтующее требование и `ctx agent merge-sync --dir <worktree>`
 
-#### Scenario: FinishChange without Merge skips merge-tree precheck
-- **GIVEN** a linked feature worktree with a committed production file conflicting with `main` and an active `openspec/changes/<slug>/`
-- **WHEN** `FinishChange` is invoked with `CommitMessage` and `Merge: false`
-- **THEN** `preflightFinishMergeConflicts` is skipped and `FinishChange` archives and commits on the feature branch without a merge-conflict error
+#### Scenario: FinishChange без Merge пропускает предпроверку merge-tree
+- **GIVEN** связанный worktree фичи с закоммиченным production-файлом, конфликтующим с `main`, и активным `openspec/changes/<slug>/`
+- **WHEN** `FinishChange` вызывается с `CommitMessage` и `Merge: false`
+- **THEN** `preflightFinishMergeConflicts` пропускается, а `FinishChange` архивирует и коммитит изменение в ветке фичи без ошибки конфликта слияния
 
-#### Scenario: Post-commit merge-tree check still guards archive-induced or uncommitted conflicts
-- **GIVEN** a linked feature worktree whose `HEAD` is clean relative to `main`, but whose archive commit or newly committed working-tree edit introduces a conflict with `main`
-- **WHEN** `FinishChange` is invoked with `CommitMessage` and `Merge: true`
-- **THEN** the post-commit `GitMergeTreeCheckRefs` check inside `sdd-merge.lock` catches the conflict before `git merge`
-- **AND** `FinishChange` returns a merge conflict error instructing `ctx agent merge-sync --dir <worktree>` while leaving `main` completely clean and at its previous `HEAD`
+#### Scenario: Проверка merge-tree после коммита продолжает защищать от конфликтов архивации или незакоммиченных правок
+- **GIVEN** связанный worktree фичи, чей `HEAD` чист относительно `main`, но коммит архивации или новая правка рабочей копии вносит конфликт с `main`
+- **WHEN** `FinishChange` вызывается с `CommitMessage` и `Merge: true`
+- **THEN** проверка `GitMergeTreeCheckRefs` после коммита внутри `sdd-merge.lock` перехватывает конфликт перед `git merge`
+- **AND** `FinishChange` возвращает ошибку конфликта слияния с инструкцией `ctx agent merge-sync --dir <worktree>`, оставляя `main` чистым на прежнем `HEAD`
 
 ### Requirement: Выбор языка спецификаций при инициализации репозитория (ctx init --lang)
 Команда `ctx init` SHALL поддерживать необязательный флаг `--lang` (алиас `--language`) со значениями `ru` или `en`. При указании флага команда MUST валидировать значение до внесения изменений на диск и записывать `language: <lang>` в `openspec/config.yaml` как при создании нового файла, так и при обновлении существующего `openspec/config.yaml` без перезаписи остальных секций.

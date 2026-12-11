@@ -501,23 +501,23 @@ MCP-сервер (`internal/mcp/server.go`) MUST ограничивать лим
 - **WHEN** `ctx agent arch check --dir .` оценивает бюджеты эрозии по числу строк в функциях
 - **THEN** `NewHandler` и любая другая не-тестовая функция в `internal/mcp/server.go` содержат не более 120 строк кода, а все существующие MCP-инструменты остаются зарегистрированными и работоспособными
 
-### Requirement: Full-depth Tree scan and extended scan timeout in OpenViking client
-`openviking.Client.Tree` SHALL pass explicit `TreeOptions` with deep traversal limits (`LevelLimit >= 16`, `NodeLimit >= 10000`, `IncludeAbstract = false`, `IncludeOverview = false`) and use `scanTimeout()` (at least `writeTimeout`, default `30s`) instead of the short `2s` `readTimeout`. `openviking.Client.CheckConsistency` SHALL also use `scanTimeout()`.
+### Requirement: Полноглубинное сканирование Tree и расширенный таймаут сканирования в клиенте OpenViking
+`openviking.Client.Tree` SHALL передавать явные `TreeOptions` с расширенными лимитами обхода (`LevelLimit >= 16`, `NodeLimit >= 10000`, `IncludeAbstract = false`, `IncludeOverview = false`) и использовать `scanTimeout()` (не менее `writeTimeout`, по умолчанию `30s`) вместо короткого `2s` `readTimeout`. `openviking.Client.CheckConsistency` SHALL также использовать `scanTimeout()`.
 
-#### Scenario: Deep resources and consistency checks do not fail on 2s read timeout or depth-3 limit
-- **GIVEN** an OpenViking client configured with default timeouts (`readTimeout = 2s`, `writeTimeout = 30s`) and resources nested 5-6 levels under `viking://resources/`
-- **WHEN** `Client.Tree` or `Client.CheckConsistency` is invoked
-- **THEN** `Client.Tree` requests deep traversal (`level_limit >= 16`, `node_limit >= 10000`) and both `Tree` and `CheckConsistency` use `scanTimeout()` instead of failing at `2s`
+#### Scenario: Глубоко вложенные ресурсы и проверки консистентности не падают по 2s readTimeout или лимиту глубины 3
+- **GIVEN** клиент OpenViking с таймаутами по умолчанию (`readTimeout = 2s`, `writeTimeout = 30s`) и ресурсы, вложенные на 5-6 уровней под `viking://resources/`
+- **WHEN** вызывается `Client.Tree` или `Client.CheckConsistency`
+- **THEN** `Client.Tree` запрашивает глубокий обход (`level_limit >= 16`, `node_limit >= 10000`), а оба метода `Tree` и `CheckConsistency` используют `scanTimeout()` вместо падения на `2s`
 
-### Requirement: Truncated-Tree Guard in OpenViking Watchdog
-`Watchdog.findMissingMaterials` SHALL normalize resource URIs (trimming trailing slashes) and MUST NOT trigger a blind mass republish of all materials when `Browser.Tree` returns directory entries (`dirCount > 0`) with zero leaf file entries. In that case, `findMissingMaterials` SHALL attempt `Browser.Glob` and probe via `Browser.Stat`; if a probed material already exists in OpenViking while no leaf entries were listed, `findMissingMaterials` MUST return an inspection error instead of classifying all materials as missing.
+### Requirement: Защита от усеченного дерева (Truncated-Tree Guard) в OpenViking Watchdog
+`Watchdog.findMissingMaterials` SHALL нормализовать URI ресурсов (обрезая завершающие слэши) и MUST NOT запускать слепую массовую перепубликацию всех материалов, если `Browser.Tree` возвращает только записи каталогов (`dirCount > 0`) при нуле листовых файлов. В этом случае `findMissingMaterials` SHALL попытаться вызвать `Browser.Glob` и выполнить зондирование через `Browser.Stat`; если проверенный материал уже существует в OpenViking, хотя листовые записи не были перечислены, `findMissingMaterials` MUST вернуть ошибку инспекции вместо пометки всех материалов как отсутствующих.
 
-#### Scenario: Truncated directory-only Tree does not trigger mass republish when resources exist
-- **GIVEN** 3 active PostgreSQL materials that already exist in OpenViking (`Stat` succeeds), while `Browser.Tree` returns only directory entries (0 leaf files) and `Browser.Glob` returns empty
-- **WHEN** `Watchdog.RunOnce` runs
-- **THEN** `Watchdog` records a `degraded` inspection error and publishes `0` resources instead of mass-republishing all materials
+#### Scenario: Усеченное дерево только из каталогов не вызывает массовую перепубликацию при наличии ресурсов
+- **GIVEN** 3 активных материала в PostgreSQL, которые уже существуют в OpenViking (`Stat` успешен), при этом `Browser.Tree` возвращает только записи каталогов (0 листовых файлов), а `Browser.Glob` возвращает пустой список
+- **WHEN** выполняется `Watchdog.RunOnce`
+- **THEN** `Watchdog` фиксирует ошибку инспекции `degraded` и публикует `0` ресурсов вместо массовой перепубликации всех материалов
 
-#### Scenario: Truly empty OpenViking still heals normally
-- **GIVEN** active PostgreSQL materials where `Browser.Tree` returns empty (or only empty directories), `Browser.Glob` returns empty, and `Browser.Stat` returns `ErrNotFound`
-- **WHEN** `Watchdog.RunOnce` runs
-- **THEN** `Watchdog` identifies the materials as missing and republishes them normally
+#### Scenario: Действительно пустой OpenViking продолжает нормально восстанавливаться
+- **GIVEN** активные материалы в PostgreSQL, для которых `Browser.Tree` возвращает пусто (или только пустые каталоги), `Browser.Glob` возвращает пусто, а `Browser.Stat` возвращает `ErrNotFound`
+- **WHEN** выполняется `Watchdog.RunOnce`
+- **THEN** `Watchdog` корректно определяет материалы как отсутствующие и перепубликует их в штатном режиме
