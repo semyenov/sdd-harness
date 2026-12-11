@@ -18,9 +18,29 @@
   }
   window.__sddDesktopPushActive = isDesktopPushActive;
 
+  let notifDocClickHandler = null;
+  let notifDocKeydownHandler = null;
+
+  function cleanupNotificationCenterListeners() {
+    if (notifDocClickHandler) {
+      document.removeEventListener("click", notifDocClickHandler);
+      notifDocClickHandler = null;
+    }
+    if (notifDocKeydownHandler) {
+      document.removeEventListener("keydown", notifDocKeydownHandler);
+      notifDocKeydownHandler = null;
+    }
+  }
+
   function initNotificationCenter() {
     const rootEl = document.getElementById("ctx-notif-center");
-    if (!rootEl || rootEl.dataset.notifBound === "1") return;
+    if (!rootEl) {
+      cleanupNotificationCenterListeners();
+      window.__sddOnSSENotification = null;
+      return;
+    }
+    if (rootEl.dataset.notifBound === "1") return;
+    cleanupNotificationCenterListeners();
     rootEl.dataset.notifBound = "1";
 
     const btn = document.getElementById("ctx-notif-btn");
@@ -267,21 +287,24 @@
       });
     }
 
-    document.addEventListener("click", (ev) => {
+    notifDocClickHandler = (ev) => {
       if (isOpen && !rootEl.contains(ev.target)) {
         setOpen(false);
       }
-    });
+    };
+    document.addEventListener("click", notifDocClickHandler);
 
-    document.addEventListener("keydown", (ev) => {
+    notifDocKeydownHandler = (ev) => {
       if (isOpen && ev.key === "Escape") {
         setOpen(false);
       }
-    });
+    };
+    document.addEventListener("keydown", notifDocKeydownHandler);
 
     syncPushToggleUI();
 
     window.__sddOnSSENotification = function(info) {
+      if (!rootEl.isConnected) return;
       if (!info || info.silent) return;
       fetchNotifications();
       if (document.hidden === true && isDesktopPushActive()) {

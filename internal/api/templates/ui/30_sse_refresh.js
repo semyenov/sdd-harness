@@ -1,8 +1,13 @@
   // Live SSE Update Stream & Soft HTMX List Refresh:
   // - Single leader per browser via Web Locks API + BroadcastChannel (avoids HTTP/1.1 & pgxpool starvation)
   // - Continuous stream (does not abort after the first event); pauses on hidden/pagehide and stops on 401/403/409
-  const mainEl = document.querySelector("main[data-stream-epoch]");
-  const toast = document.getElementById("ctx-sse-toast");
+  function getStreamMainEl() {
+    return document.querySelector("main[data-stream-epoch]");
+  }
+
+  function getSSEToastEl() {
+    return document.getElementById("ctx-sse-toast");
+  }
 
   const SOFT_REFRESH_TARGETS = {
     "/inbox": "#inbox-list-wrap",
@@ -277,12 +282,15 @@
     }
   }
 
-  if (mainEl && toast && typeof fetch === "function" && typeof ReadableStream !== "undefined") {
-    const epoch = mainEl.getAttribute("data-stream-epoch") || "";
-    let cursor = parseInt(mainEl.getAttribute("data-stream-cursor") || "0", 10);
-    if (Number.isNaN(cursor) || cursor < 0) cursor = 0;
+  if (typeof fetch === "function" && typeof ReadableStream !== "undefined") {
+    let epoch = "";
+    let cursor = 0;
+    let activeScope = "";
+    let scopeKey = "all";
+    let initialized = false;
+    let streamGeneration = 0;
 
-    function resolveActiveScope() {
+    function resolveActiveScope(liveMain) {
       let raw = "";
       try {
         const params = new URLSearchParams(window.location.search || "");
@@ -291,12 +299,11 @@
           return raw === "all" ? "" : raw;
         }
       } catch (_) {}
-      raw = (mainEl.getAttribute("data-active-scope") || "").trim().toLowerCase();
+      const mainNode = liveMain || getStreamMainEl();
+      if (!mainNode) return "";
+      raw = (mainNode.getAttribute("data-active-scope") || "").trim().toLowerCase();
       return raw === "all" ? "" : raw;
     }
-
-    const activeScope = resolveActiveScope();
-    const scopeKey = activeScope || "all";
 
     let backoffMs = 2000;
     let streamHalted = false;
@@ -305,8 +312,7 @@
     let activeCtrl = null;
     let retryTimer = null;
     let streamRunning = false;
-
-    const bc = typeof BroadcastChannel === "function" ? new BroadcastChannel("sdd-sse-v1:" + scopeKey) : null;
+    let bc = null;
 
     function abortStream() {
       if (retryTimer) {
@@ -320,10 +326,17 @@
       streamRunning = false;
     }
 
+    function closeBroadcastChannel() {
+      if (bc) {
+        try { bc.close(); } catch (_) {}
+        bc = null;
+      }
+    }
+
     function showToast(info) {
       const label = (info && info.label) ? info.label : "Появились новые обновления";
       const href = (info && info.href) ? info.href : "";
-      const liveToast = document.getElementById("ctx-sse-toast");
+      const liveToast = getSSEToastEl();
       const liveText = document.getElementById("ctx-sse-text");
       const liveOpen = document.getElementById("ctx-sse-open");
       if (liveText) liveText.textContent = label;
@@ -378,7 +391,7 @@
         return;
       }
       if (target && canAutoSoftRefresh(target)) {
-        const liveToast = document.getElementById("ctx-sse-toast");
+        const liveToast = getSSEToastEl();
         if (liveToast) liveToast.classList.remove("is-visible");
         scheduleSoftRefresh(target, { label: label, href: href, taskID: eventTaskID, silent: false }, showToast);
         return;
@@ -386,25 +399,13 @@
       showToast({ label: label, href: href });
     }
 
-    document.addEventListener("click", (ev) => {
-      if (ev.target && ev.target.id === "ctx-sse-reload") {
-        const liveToast = document.getElementById("ctx-sse-toast");
-        const target = getSoftRefreshTarget();
-        if (!epochMismatch && target && softRefreshList(target)) {
-          if (liveToast) liveToast.classList.remove("is-visible");
-          return;
-        }
-        window.location.reload();
-        return;
-      }
-      if (ev.target && ev.target.id === "ctx-sse-dismiss") {
-        const liveToast = document.getElementById("ctx-sse-toast");
-        if (liveToast) liveToast.classList.remove("is-visible");
-      }
-    });
-
-    if (bc) {
-      bc.addEventListener("message", (ev) => {
+    function openBroadcastChannel() {
+      closeBroadcastChannel();
+      if (typeof BroadcastChannel !== "function") return;
+      const channel = new BroadcastChannel("sdd-sse-v1:" + scopeKey);
+      const boundGen = streamGeneration;
+      channel.addEventListener("message", (ev) => {
+        if (boundGen !== streamGeneration || bc !== channel) return;
         const msg = ev.data;
         if (!msg || msg.type !== "update") return;
         if (msg.scope && msg.scope !== scopeKey) return;
@@ -418,12 +419,31 @@
           notifyUpdate(msg.cursor, info, true, false);
         }
       });
+      bc = channel;
     }
 
-    async function runStreamOnce() {
-      if (paused || streamHalted || !epoch || streamRunning) return;
+    document.addEventListener("click", (ev) => {
+      if (ev.target && ev.target.id === "ctx-sse-reload") {
+        const liveToast = getSSEToastEl();
+        const target = getSoftRefreshTarget();
+        if (!epochMismatch && target && softRefreshList(target)) {
+          if (liveToast) liveToast.classList.remove("is-visible");
+          return;
+        }
+        window.location.reload();
+        return;
+      }
+      if (ev.target && ev.target.id === "ctx-sse-dismiss") {
+        const liveToast = getSSEToastEl();
+        if (liveToast) liveToast.classList.remove("is-visible");
+      }
+    });
+
+    async function runStreamOnce(gen) {
+      if (gen !== streamGeneration || paused || streamHalted || !epoch || streamRunning) return;
       streamRunning = true;
-      activeCtrl = new AbortController();
+      const ctrl = new AbortController();
+      activeCtrl = ctrl;
       try {
         const eventsURL = activeScope ? ("/api/v1/events?repo=" + encodeURIComponent(activeScope)) : "/api/v1/events";
         const res = await fetch(eventsURL, {
@@ -435,8 +455,9 @@
             "Stream-Epoch": epoch,
             "Last-Event-ID": String(cursor)
           },
-          signal: activeCtrl.signal
+          signal: ctrl.signal
         });
+        if (gen !== streamGeneration) return;
         if (res.status === 401 || res.status === 403) {
           streamHalted = true;
           return;
@@ -456,7 +477,9 @@
         let dataLines = [];
 
         function processLines(lines) {
+          if (gen !== streamGeneration) return;
           for (const line of lines) {
+            if (gen !== streamGeneration) return;
             if (line === "") {
               if (dataLines.length > 0) {
                 const isNew = curID === null || curID > cursor;
@@ -483,8 +506,9 @@
           }
         }
 
-        while (!paused && !streamHalted) {
+        while (!paused && !streamHalted && gen === streamGeneration) {
           const { value, done } = await reader.read();
+          if (gen !== streamGeneration) break;
           if (done) {
             buf += decoder.decode();
             if (buf) processLines(buf.split(/\r?\n/).concat(""));
@@ -498,40 +522,99 @@
       } catch (_) {
         // Silent retry with capped backoff
       } finally {
-        activeCtrl = null;
-        streamRunning = false;
+        if (activeCtrl === ctrl) {
+          activeCtrl = null;
+        }
+        if (gen === streamGeneration) {
+          streamRunning = false;
+        }
       }
-      if (!paused && !streamHalted) {
+      if (gen === streamGeneration && !paused && !streamHalted) {
         const wait = backoffMs;
         backoffMs = Math.min(backoffMs * 2, 30000);
-        scheduleStart(wait);
+        scheduleStart(wait, gen);
       }
     }
 
-    function startAsLeader() {
-      if (paused || streamHalted || !epoch || streamRunning) return;
+    function startAsLeader(gen) {
+      const targetGen = typeof gen === "number" ? gen : streamGeneration;
+      if (targetGen !== streamGeneration || paused || streamHalted || !epoch || streamRunning) return;
       if (navigator.locks && typeof navigator.locks.request === "function") {
         navigator.locks.request("sdd-sse-stream:" + scopeKey, { ifAvailable: true }, async (lock) => {
+          if (targetGen !== streamGeneration) return;
           if (!lock) {
             // Another visible tab already holds the single browser SSE stream.
-            if (!paused && !streamHalted) scheduleStart(8000);
+            if (!paused && !streamHalted) scheduleStart(8000, targetGen);
             return;
           }
-          await runStreamOnce();
+          await runStreamOnce(targetGen);
         }).catch(() => {});
       } else {
-        runStreamOnce();
+        runStreamOnce(targetGen);
       }
     }
 
-    function scheduleStart(delayMs) {
-      if (paused || streamHalted || !epoch) return;
+    function scheduleStart(delayMs, gen) {
+      const targetGen = typeof gen === "number" ? gen : streamGeneration;
+      if (targetGen !== streamGeneration || paused || streamHalted || !epoch) return;
       if (retryTimer) window.clearTimeout(retryTimer);
       retryTimer = window.setTimeout(() => {
         retryTimer = null;
-        startAsLeader();
+        if (targetGen !== streamGeneration) return;
+        startAsLeader(targetGen);
       }, delayMs);
     }
+
+    function syncSSEStreamFromDOM() {
+      const liveMain = getStreamMainEl();
+      const liveToast = getSSEToastEl();
+      if (!liveMain || !liveToast) {
+        streamGeneration += 1;
+        abortStream();
+        closeBroadcastChannel();
+        epoch = "";
+        cursor = 0;
+        activeScope = "";
+        scopeKey = "all";
+        initialized = false;
+        return;
+      }
+
+      const nextEpoch = liveMain.getAttribute("data-stream-epoch") || "";
+      let nextCursor = parseInt(liveMain.getAttribute("data-stream-cursor") || "0", 10);
+      if (Number.isNaN(nextCursor) || nextCursor < 0) nextCursor = 0;
+      const nextScope = resolveActiveScope(liveMain);
+      const nextScopeKey = nextScope || "all";
+
+      if (initialized && nextScopeKey === scopeKey && nextEpoch === epoch) {
+        if (nextCursor > cursor) {
+          cursor = nextCursor;
+        }
+        if (!paused && !streamHalted && epoch && !streamRunning && !retryTimer) {
+          scheduleStart(150, streamGeneration);
+        }
+        return;
+      }
+
+      streamGeneration += 1;
+      abortStream();
+      closeBroadcastChannel();
+      activeScope = nextScope;
+      scopeKey = nextScopeKey;
+      epoch = nextEpoch;
+      cursor = nextCursor;
+      backoffMs = 2000;
+      epochMismatch = false;
+      streamHalted = false;
+      initialized = true;
+      if (epoch) {
+        openBroadcastChannel();
+        if (!paused) scheduleStart(150, streamGeneration);
+      }
+    }
+
+    document.addEventListener("htmx:afterSwap", syncSSEStreamFromDOM);
+    document.addEventListener("htmx:historyRestore", syncSSEStreamFromDOM);
 
     document.addEventListener("visibilitychange", () => {
       const keepAlive = typeof window.__sddDesktopPushActive === "function" && window.__sddDesktopPushActive();
@@ -540,7 +623,7 @@
         abortStream();
       } else {
         paused = false;
-        if (!streamHalted && !streamRunning) scheduleStart(250);
+        if (!streamHalted && !streamRunning && epoch) scheduleStart(250, streamGeneration);
       }
     });
 
@@ -552,10 +635,10 @@
     window.addEventListener("pageshow", (ev) => {
       if (ev.persisted) {
         paused = document.visibilityState === "hidden";
-        if (!paused && !streamHalted) scheduleStart(300);
+        if (!paused && !streamHalted && epoch) scheduleStart(300, streamGeneration);
       }
     });
 
-    if (!paused) scheduleStart(350);
+    syncSSEStreamFromDOM();
   }
 

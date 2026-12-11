@@ -1,6 +1,11 @@
-  document.body.addEventListener("htmx:afterSwap", initArchPanZoom);
-  document.body.addEventListener("htmx:afterSwap", initCodeCopyButtons);
-  document.body.addEventListener("htmx:afterSwap", initNotificationCenter);
+  function reinitBootWidgets() {
+    initArchPanZoom();
+    initCodeCopyButtons();
+    initNotificationCenter();
+  }
+
+  document.addEventListener("htmx:afterSwap", reinitBootWidgets);
+  document.addEventListener("htmx:historyRestore", reinitBootWidgets);
   initTooltips();
   initCodeCopyButtons();
   initArchPanZoom();
