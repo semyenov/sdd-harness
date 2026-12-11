@@ -286,11 +286,24 @@ func (a *packAssembler) expandRelations() {
 	}
 }
 
-func (a *packAssembler) effectiveTargetURIs() []string {
-	if strings.TrimSpace(a.req.ProjectID) != "" {
-		return ProjectScopedTargetURIs(a.req.ProjectID, a.req.TargetURIs)
+func hasNonEmptyTargetURIs(uris []string) bool {
+	for _, u := range uris {
+		if strings.Trim(u, " ") != "" {
+			return true
+		}
 	}
-	return a.req.TargetURIs
+	return false
+}
+
+func (a *packAssembler) effectiveTargetURIs() ([]string, []string) {
+	findTargets := a.req.TargetURIs
+	if strings.TrimSpace(a.req.ProjectID) != "" {
+		findTargets = ProjectScopedTargetURIs(a.req.ProjectID, a.req.TargetURIs)
+	}
+	if !hasNonEmptyTargetURIs(a.req.TargetURIs) {
+		return findTargets, nil
+	}
+	return findTargets, findTargets
 }
 
 func (a *packAssembler) fetchRetrievalHits(query string, targetURIs []string) ([]store.SearchHit, []openviking.SemanticHit, bool) {
@@ -343,15 +356,15 @@ func (a *packAssembler) addHybridSearchMaterials(query string) {
 	if query == "" || len(a.out.Materials) >= a.opts.limit {
 		return
 	}
-	effectiveTargets := a.effectiveTargetURIs()
-	ftsHits, semHits, semOK := a.fetchRetrievalHits(query, effectiveTargets)
+	findTargets, filterTargets := a.effectiveTargetURIs()
+	ftsHits, semHits, semOK := a.fetchRetrievalHits(query, findTargets)
 	if semOK {
 		a.out.SemanticUsed = true
 	}
 
 	candidates := make(map[string]*rrfCandidate)
 	addCandidate := func(m store.MaterialRecord, rank int, isSem bool) {
-		if !matchesTargetURIs(m.VikingURI, effectiveTargets) {
+		if !matchesTargetURIs(m.VikingURI, filterTargets) {
 			return
 		}
 		c, exists := candidates[m.VikingURI]

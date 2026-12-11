@@ -616,3 +616,127 @@ func TestAssembleAndHybridSearchFallbackWhenTargetURIsOnlyTraversal(t *testing.T
 		t.Fatalf("expected safe project hit to survive fallback filtering in HybridSearch, got %+v", hits)
 	}
 }
+
+func TestHybridSearchRejectsTrailingControlCharInTargetURI(t *testing.T) {
+	ctx := context.Background()
+	mem := store.NewMemoryStore()
+
+	safeURI := "viking://resources/projects/proj-safe/repos/org/api/docs/spec.md"
+	otherURI := "viking://resources/projects/proj-other/repos/org/api/docs/secret.md"
+
+	_, _, _ = mem.UpsertMaterial(ctx, store.UpsertMaterialInput{
+		ExternalKey: "git:org/api:docs/spec.md",
+		Zone:        contracts.ZoneConfirmed,
+		VikingURI:   safeURI,
+		Title:       "Safe Project Spec",
+		BodyText:    "Idempotent settlement gateway rules.",
+	})
+	_, _, _ = mem.UpsertMaterial(ctx, store.UpsertMaterialInput{
+		ExternalKey: "git:org/other:docs/secret.md",
+		Zone:        contracts.ZoneConfirmed,
+		VikingURI:   otherURI,
+		Title:       "Other Project Secret",
+		BodyText:    "Idempotent settlement gateway secret.",
+	})
+
+	ov := &recordingScopedOV{
+		hits: []openviking.SemanticHit{
+			{URI: safeURI, Score: 0.90},
+			{URI: otherURI, Score: 0.95},
+		},
+	}
+
+	hits, semUsed, err := contextpack.HybridSearch(ctx, mem, ov, contextpack.SearchOptions{
+		ProjectID: "proj-safe",
+		Query:     "idempotent settlement",
+		TargetURI: safeURI + "\t",
+		Limit:     10,
+	})
+	if err != nil {
+		t.Fatalf("HybridSearch: %v", err)
+	}
+	if !semUsed {
+		t.Fatalf("expected semUsed=true")
+	}
+	wantPrefix := "viking://resources/projects/proj-safe/"
+	if len(ov.capturedURIs) != 1 || ov.capturedURIs[0] != wantPrefix {
+		t.Fatalf("HybridSearch FindScoped TargetURIs = %+v, want fallback [%s] for trailing tab", ov.capturedURIs, wantPrefix)
+	}
+	if len(hits) != 1 || hits[0].VikingURI != safeURI {
+		t.Fatalf("expected safe project hit to survive trailing-tab fallback, got %+v", hits)
+	}
+}
+
+func TestAssembleAndHybridSearchPreserveLegacyURIWithProjectProvenance(t *testing.T) {
+	ctx := context.Background()
+	mem := store.NewMemoryStore()
+
+	legacyURI := "viking://resources/git/legacy-pay/settlement.md"
+	otherLegacyURI := "viking://resources/git/other-proj/settlement.md"
+
+	_, _, err := mem.UpsertMaterial(ctx, store.UpsertMaterialInput{
+		ExternalKey: "git:org/legacy-pay:docs/settlement.md",
+		Zone:        contracts.ZoneConfirmed,
+		VikingURI:   legacyURI,
+		Title:       "Legacy Project Settlement",
+		BodyText:    "Legacy URI settlement architecture matched via provenance project_id.",
+		Provenance:  map[string]any{"project_id": "proj-legacy"},
+	})
+	if err != nil {
+		t.Fatalf("upsert legacy: %v", err)
+	}
+	_, _, err = mem.UpsertMaterial(ctx, store.UpsertMaterialInput{
+		ExternalKey: "git:org/other:docs/settlement.md",
+		Zone:        contracts.ZoneConfirmed,
+		VikingURI:   otherLegacyURI,
+		Title:       "Other Project Legacy Settlement",
+		BodyText:    "Other project settlement architecture.",
+		Provenance:  map[string]any{"project_id": "proj-other"},
+	})
+	if err != nil {
+		t.Fatalf("upsert other legacy: %v", err)
+	}
+
+	ov := &recordingScopedOV{
+		hits: []openviking.SemanticHit{
+			{URI: legacyURI, Score: 0.88},
+			{URI: otherLegacyURI, Score: 0.95},
+		},
+	}
+
+	resp, err := contextpack.Assemble(ctx, mem, ov, contextpack.Request{
+		ProjectID: "proj-legacy",
+		Query:     "settlement architecture",
+		Limit:     8,
+		MaxBytes:  4096,
+	})
+	if err != nil {
+		t.Fatalf("Assemble: %v", err)
+	}
+	wantPrefix := "viking://resources/projects/proj-legacy/"
+	if len(ov.capturedURIs) != 1 || ov.capturedURIs[0] != wantPrefix {
+		t.Fatalf("Assemble FindScoped TargetURIs = %+v, want [%s]", ov.capturedURIs, wantPrefix)
+	}
+	if len(resp.Materials) != 1 || resp.Materials[0].VikingURI != legacyURI {
+		t.Fatalf("expected legacy-URI proj-legacy material preserved in Assemble, got %+v", resp.Materials)
+	}
+
+	ov.capturedURIs = nil
+	hits, semUsed, err := contextpack.HybridSearch(ctx, mem, ov, contextpack.SearchOptions{
+		ProjectID: "proj-legacy",
+		Query:     "settlement architecture",
+		Limit:     10,
+	})
+	if err != nil {
+		t.Fatalf("HybridSearch: %v", err)
+	}
+	if !semUsed {
+		t.Fatalf("expected semUsed=true")
+	}
+	if len(ov.capturedURIs) != 1 || ov.capturedURIs[0] != wantPrefix {
+		t.Fatalf("HybridSearch FindScoped TargetURIs = %+v, want [%s]", ov.capturedURIs, wantPrefix)
+	}
+	if len(hits) != 1 || hits[0].VikingURI != legacyURI {
+		t.Fatalf("expected legacy-URI proj-legacy hit preserved in HybridSearch, got %+v", hits)
+	}
+}

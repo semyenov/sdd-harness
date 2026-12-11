@@ -81,9 +81,9 @@ func hasASCIIControl(s string) bool {
 // ProjectScopedTargetURIs validates every TargetURI via openviking.ValidateResourceURI
 // and ensures it is strictly scoped under viking://resources/projects/<project_id>/.
 func ProjectScopedTargetURIs(projectID string, requested []string) []string {
-	trimmedProj := strings.Trim(strings.TrimSpace(projectID), "/")
+	trimmedProj := strings.Trim(strings.Trim(projectID, " "), "/")
 	prefix := openviking.ProjectPrefixURI(projectID)
-	if strings.Contains(trimmedProj, "/") || hasASCIIControl(trimmedProj) {
+	if strings.Contains(trimmedProj, "/") || hasASCIIControl(projectID) {
 		prefix = openviking.ProjectPrefixURI("default")
 	} else if _, err := openviking.ValidateResourceURI(prefix); err != nil {
 		prefix = openviking.ProjectPrefixURI("default")

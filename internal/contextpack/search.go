@@ -26,16 +26,17 @@ type SearchOptions struct {
 }
 
 type normalizedSearchOpts struct {
-	query      string
-	projectID  string
-	repoName   string
-	zone       contracts.ContextZone
-	sourceKind string
-	mode       string
-	targets    []string
-	zones      []contracts.ContextZone
-	threshold  float64
-	limit      int
+	query         string
+	projectID     string
+	repoName      string
+	zone          contracts.ContextZone
+	sourceKind    string
+	mode          string
+	findTargets   []string
+	filterTargets []string
+	zones         []contracts.ContextZone
+	threshold     float64
+	limit         int
 }
 
 type searchMaterialIndex struct {
@@ -83,28 +84,39 @@ func normalizeSearchOptions(opts SearchOptions) normalizedSearchOpts {
 	if threshold <= 0 {
 		threshold = DefaultScoreThreshold
 	}
-	var targets []string
-	if t := strings.TrimSpace(opts.TargetURI); t != "" {
-		targets = []string{t}
+	hasProject := strings.TrimSpace(opts.ProjectID) != ""
+	var rawTargets []string
+	if hasProject {
+		if t := strings.Trim(opts.TargetURI, " "); t != "" {
+			rawTargets = []string{t}
+		}
+	} else if t := strings.TrimSpace(opts.TargetURI); t != "" {
+		rawTargets = []string{t}
 	}
-	if strings.TrimSpace(opts.ProjectID) != "" {
-		targets = ProjectScopedTargetURIs(opts.ProjectID, targets)
+	findTargets := rawTargets
+	if hasProject {
+		findTargets = ProjectScopedTargetURIs(opts.ProjectID, rawTargets)
+	}
+	var filterTargets []string
+	if len(rawTargets) > 0 {
+		filterTargets = findTargets
 	}
 	zones := []contracts.ContextZone{contracts.ZoneConfirmed, contracts.ZoneTeam}
 	if opts.Zone == contracts.ZoneConfirmed || opts.Zone == contracts.ZoneTeam {
 		zones = []contracts.ContextZone{opts.Zone}
 	}
 	return normalizedSearchOpts{
-		query:      strings.TrimSpace(opts.Query),
-		projectID:  opts.ProjectID,
-		repoName:   strings.TrimSpace(opts.RepoName),
-		zone:       opts.Zone,
-		sourceKind: opts.SourceKind,
-		mode:       mode,
-		targets:    targets,
-		zones:      zones,
-		threshold:  threshold,
-		limit:      limit,
+		query:         strings.TrimSpace(opts.Query),
+		projectID:     opts.ProjectID,
+		repoName:      strings.TrimSpace(opts.RepoName),
+		zone:          opts.Zone,
+		sourceKind:    opts.SourceKind,
+		mode:          mode,
+		findTargets:   findTargets,
+		filterTargets: filterTargets,
+		zones:         zones,
+		threshold:     threshold,
+		limit:         limit,
 	}
 }
 
@@ -167,7 +179,7 @@ func fetchHybridSearchHits(
 				semCtx, cancel := context.WithTimeout(ctx, semanticTimeout)
 				defer cancel()
 				if hits, err := scoped.FindScoped(semCtx, cfg.query, openviking.FindOptions{
-					TargetURIs:     cfg.targets,
+					TargetURIs:     cfg.findTargets,
 					Limit:          cfg.limit * 2,
 					ScoreThreshold: cfg.threshold,
 				}); err == nil {
@@ -198,7 +210,7 @@ func mergeAndRankSearchHits(
 ) []store.SearchHit {
 	byKey := make(map[string]*mergedSearchHit)
 	upsert := func(m store.MaterialRecord, snippet string, rank int, isSem bool) {
-		if !matchesTargetURIs(m.VikingURI, cfg.targets) {
+		if !matchesTargetURIs(m.VikingURI, cfg.filterTargets) {
 			return
 		}
 		entry, ok := byKey[m.VikingURI]

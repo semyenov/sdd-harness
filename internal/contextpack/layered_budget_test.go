@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/sdd-harness/sdd-harness/internal/store"
 )
 
 func TestLayeredBudgetQuotasAndArchOverviewReservation(t *testing.T) {
@@ -272,12 +274,37 @@ func TestProjectScopedTargetURIsRejectsTraversalAndMalformed(t *testing.T) {
 		t.Fatalf("expected safe fallback prefix, got %+v", onlyBad)
 	}
 
-	for _, badProjID := range []string{"../evil", "payments/other", "payments/a/b", "pay\x07ments", "pay\tments"} {
+	for _, badProjID := range []string{
+		"../evil",
+		"payments/other",
+		"payments/a/b",
+		"pay\x07ments",
+		"pay\tments",
+		"payments\t",
+		"\npayments",
+		"payments\r",
+		"\tpayments",
+	} {
 		got := ProjectScopedTargetURIs(badProjID, []string{
 			"viking://resources/projects/" + badProjID + "/secret.md",
 		})
 		if len(got) != 1 || got[0] != "viking://resources/projects/default/" {
 			t.Fatalf("ProjectScopedTargetURIs(%q) = %+v, want default fallback prefix", badProjID, got)
 		}
+	}
+}
+
+func TestRepoMatchesProjectRejectsEmptyProjectIDMismatch(t *testing.T) {
+	if repoMatchesProject(store.RepositoryRecord{RepoID: "org/payments", ProjectID: ""}, "proj-pay") {
+		t.Fatalf("expected legacy empty-ProjectID repo org/payments to be rejected for proj-pay")
+	}
+	if !repoMatchesProject(store.RepositoryRecord{RepoID: "proj-pay/payments", ProjectID: ""}, "proj-pay") {
+		t.Fatalf("expected empty-ProjectID repo matching namespace prefix proj-pay/ to be allowed")
+	}
+	if !repoMatchesProject(store.RepositoryRecord{RepoID: "org/payments", ProjectID: "proj-pay"}, "proj-pay") {
+		t.Fatalf("expected explicit ProjectID=proj-pay to match proj-pay")
+	}
+	if repoMatchesProject(store.RepositoryRecord{RepoID: "org/payments", ProjectID: "org"}, "proj-pay") {
+		t.Fatalf("expected mismatched explicit ProjectID=org to be rejected for proj-pay")
 	}
 }

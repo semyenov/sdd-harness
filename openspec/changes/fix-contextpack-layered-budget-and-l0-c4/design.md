@@ -78,6 +78,7 @@ In `pack.go`, `applyArchitectureAndBudget` recomputes `Response.TotalBytes = len
 ## Review Triage Log
 
 <!-- Append-only: record per-pass triage counts (intent_gap, bad_spec, patch, defer, reject) and addressed findings. -->
+- Pass 1 (2026-12-11): `intent_gap=0, bad_spec=0, patch=3 (2 medium, 1 low), defer=0, reject=0`. Addressed: (1) preserved legacy-URI materials matched via `Provenance["project_id"]` when `TargetURIs`/`TargetURI` is empty by passing `ProjectScopedTargetURIs` to `FindScoped` while passing `nil` to post-retrieval `matchesTargetURIs` unless caller supplied explicit target URIs (`pack.go`, `search.go`); (2) checked `hasASCIIControl(projectID)` before trimming in `ProjectScopedTargetURIs` (`layered_budget.go`) and trimmed only ASCII spaces on `opts.TargetURI` when `ProjectID != ""` in `normalizeSearchOptions` (`search.go`) so leading/trailing `\t`/`\n`/`\r` trigger safe fallback; (3) added regression tests for leading/trailing control chars in `projectID`/`TargetURI`, legacy-URI `Provenance["project_id"]` preservation, and empty-`ProjectID` `repoMatchesProject` rejection (`layered_budget_test.go`, `layered_wiring_test.go`).
 
 ## Verification Strategy
 
