@@ -155,3 +155,75 @@ func TestReadOnlyShellPolicyPreservesDestructiveAndCredGuards(t *testing.T) {
 		}
 	}
 }
+
+func TestReadOnlyShellPolicyFailClosedAllowlist(t *testing.T) {
+	t.Parallel()
+	engine := newTestPolicyEngine(t)
+	root := t.TempDir()
+
+	// Commands that do NOT match reMutatingCmd yet MUST be denied fail-closed in PhaseSpec and PhaseReview.
+	cmds := []string{
+		`python3 -c "open('x','w').write('1')"`,
+		`gofmt -w internal/harness/policy.go`,
+		`curl -s https://example.com`,
+		`echo pwn>out.txt`,
+		`unlink internal/harness/policy.go`,
+		`truncate -s 0 internal/harness/policy.go`,
+		`grep "foo a.go`,
+	}
+	phases := []contracts.SDDPhase{contracts.PhaseSpec, contracts.PhaseReview}
+
+	for _, cmd := range cmds {
+		if isReadOnlyShellCommand(cmd) {
+			t.Errorf("isReadOnlyShellCommand(%q) = true, want false", cmd)
+		}
+		for _, phase := range phases {
+			resp := engine.Evaluate(ToolCheckInput{
+				Phase:        phase,
+				WorktreeRoot: root,
+				ToolName:     "run_command",
+				ToolArgs:     map[string]any{"command": cmd},
+			})
+			if resp.Decision != hookwire.DecisionDeny {
+				t.Errorf("Evaluate(phase=%s, cmd=%q) = %s, want deny (fail-closed allowlist)", phase, cmd, resp.Decision)
+			}
+		}
+	}
+}
+
+func TestReadOnlyShellPolicyBlocksSecretReads(t *testing.T) {
+	t.Parallel()
+	engine := newTestPolicyEngine(t)
+	root := t.TempDir()
+
+	cmds := []string{
+		`rg SECRET .env`,
+		`cut -d= -f2 .env`,
+		`awk '{print}' credentials.json`,
+		`base64 server.key`,
+		`strings tls.key`,
+		`cat "cre""dentials.json"`,
+		`jq . credentials.json`,
+		`head certs/app.key`,
+		`<.env cat`,
+		`< credentials.json base64`,
+	}
+	phases := []contracts.SDDPhase{contracts.PhaseSpec, contracts.PhaseImplement, contracts.PhaseReview}
+
+	for _, cmd := range cmds {
+		if isReadOnlyShellCommand(cmd) {
+			t.Errorf("isReadOnlyShellCommand(%q) = true, want false", cmd)
+		}
+		for _, phase := range phases {
+			resp := engine.Evaluate(ToolCheckInput{
+				Phase:        phase,
+				WorktreeRoot: root,
+				ToolName:     "run_command",
+				ToolArgs:     map[string]any{"command": cmd},
+			})
+			if resp.Decision != hookwire.DecisionDeny {
+				t.Errorf("Evaluate(phase=%s, cmd=%q) = %s, want deny", phase, cmd, resp.Decision)
+			}
+		}
+	}
+}

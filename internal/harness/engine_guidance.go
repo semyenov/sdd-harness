@@ -15,22 +15,24 @@ import (
 )
 
 func (e *Engine) handleSessionStart(ctx context.Context, sess *SessionBinding) hookwire.Response {
-	if sess.Phase == contracts.PhaseImplement && (!sess.SpecApproved || sess.SpecSlug == "" || sess.SpecSHA256 == "") {
+	snap := e.snapshotSession(sess)
+	if snap.Phase == contracts.PhaseImplement && (!snap.SpecApproved || snap.SpecSlug == "" || snap.SpecSHA256 == "") {
 		return hookwire.Response{
 			Decision: hookwire.DecisionDeny,
 			Reason:   "SDD implement phase requires an approved spec_id and spec_sha256 binding; run `ctx agent phase implement --dir . --spec <change>`",
 		}
 	}
 	hubDelta, hubSummary := e.checkHubUpdates(ctx, sess)
-	activeChanges := listActiveOpenSpecChanges(sess.WorktreeRoot)
-	localSpec := detectLocalSpecChange(sess)
-	openTasks := readOpenTasksSummary(sess.WorktreeRoot, 6)
-	fp := guidanceFingerprint(sess, activeChanges, localSpec, len(openTasks) > 0)
+	snap = e.snapshotSession(sess)
+	activeChanges := listActiveOpenSpecChanges(snap.WorktreeRoot)
+	localSpec := detectLocalSpecChange(snap)
+	openTasks := readOpenTasksSummary(snap.WorktreeRoot, 6)
+	fp := guidanceFingerprint(snap, activeChanges, localSpec, len(openTasks) > 0)
 	e.mu.Lock()
 	sess.LastGuidedFingerprint = fp
 	e.mu.Unlock()
 
-	msg := e.buildGuidanceBlock(ctx, sess, activeChanges, openTasks, localSpec, hubSummary)
+	msg := e.buildGuidanceBlock(ctx, snap, activeChanges, openTasks, localSpec, hubSummary)
 	e.seedCoEditBaseline(ctx, sess)
 	if mainNotice := e.detectMainBranchAdvance(sess); mainNotice != "" {
 		msg += "\n" + mainNotice
@@ -53,6 +55,14 @@ func (e *Engine) checkHubUpdates(ctx context.Context, sess *SessionBinding) (del
 	}
 	e.mu.Lock()
 	sessCopy := *sess
+	// Clear reference fields so callbacks cannot race on Engine-owned maps or slices.
+	sessCopy.LastHubSpecs = nil
+	sessCopy.LastHubProposals = nil
+	sessCopy.PendingNotices = nil
+	sessCopy.PendingPageDecisions = nil
+	sessCopy.AgentWrittenHashes = nil
+	sessCopy.ObservedFileHashes = nil
+	sessCopy.AgentWriteSeqs = nil
 	e.mu.Unlock()
 
 	checkCtx, cancel := context.WithTimeout(ctx, 1200*time.Millisecond)
@@ -135,7 +145,8 @@ func (e *Engine) checkHubUpdates(ctx context.Context, sess *SessionBinding) (del
 }
 
 func (e *Engine) handleBeforeTurn(ctx context.Context, sess *SessionBinding, req hookwire.Request) hookwire.Response {
-	if sess.Phase == contracts.PhaseImplement && (!sess.SpecApproved || sess.SpecSlug == "" || sess.SpecSHA256 == "") {
+	snap := e.snapshotSession(sess)
+	if snap.Phase == contracts.PhaseImplement && (!snap.SpecApproved || snap.SpecSlug == "" || snap.SpecSHA256 == "") {
 		return hookwire.Response{
 			Decision: hookwire.DecisionDeny,
 			Reason:   "SDD implement phase requires an approved spec binding before invoking the model; run `ctx agent phase implement --dir . --spec <change>`",
@@ -151,12 +162,14 @@ func (e *Engine) handleBeforeTurn(ctx context.Context, sess *SessionBinding, req
 	// На каждом BeforeTurn быстро опрашиваем сервер; если ничего нового нет, ход проходит без лишнего шума.
 	hubDelta, hubSummary := e.checkHubUpdates(ctx, sess)
 
-	activeChanges := listActiveOpenSpecChanges(sess.WorktreeRoot)
-	localSpec := detectLocalSpecChange(sess)
-	openTasks := readOpenTasksSummary(sess.WorktreeRoot, 6)
+	snap = e.snapshotSession(sess)
+	activeChanges := listActiveOpenSpecChanges(snap.WorktreeRoot)
+	localSpec := detectLocalSpecChange(snap)
+	openTasks := readOpenTasksSummary(snap.WorktreeRoot, 6)
 
 	e.mu.Lock()
-	fp := guidanceFingerprint(sess, activeChanges, localSpec, len(openTasks) > 0)
+	snap = snapshotSessionLocked(sess)
+	fp := guidanceFingerprint(snap, activeChanges, localSpec, len(openTasks) > 0)
 	sess.StopRetries = 0
 	delta := sess.PendingDelta
 	sess.PendingDelta = ""
@@ -168,7 +181,7 @@ func (e *Engine) handleBeforeTurn(ctx context.Context, sess *SessionBinding, req
 			delete(e.peerPendingNotices, reqPeerSID)
 		}
 	}
-	drifted := sess.SpecDrifted
+	drifted := snap.SpecDrifted
 	needFullGuidance := sess.LastGuidedFingerprint != fp
 	if needFullGuidance {
 		sess.LastGuidedFingerprint = fp
@@ -177,18 +190,18 @@ func (e *Engine) handleBeforeTurn(ctx context.Context, sess *SessionBinding, req
 
 	var parts []string
 	if needFullGuidance {
-		parts = append(parts, e.buildGuidanceBlock(ctx, sess, activeChanges, openTasks, localSpec, hubSummary))
+		parts = append(parts, e.buildGuidanceBlock(ctx, snap, activeChanges, openTasks, localSpec, hubSummary))
 	} else {
-		specLabel := sess.SpecSlug
+		specLabel := snap.SpecSlug
 		if specLabel == "" {
 			specLabel = "none"
 		}
-		stepFile := deriveWorkflowStepFile(sess, activeChanges, len(openTasks), localSpec)
-		nextHint := deriveNextStepHint(sess, activeChanges, len(openTasks), localSpec)
-		parts = append(parts, fmt.Sprintf("SDD[phase=%s, spec=%s, step=%s, next=%s] (follow ctx skill step; report observed status & check results)", sess.Phase, specLabel, stepFile, nextHint))
+		stepFile := deriveWorkflowStepFile(snap, activeChanges, len(openTasks), localSpec)
+		nextHint := deriveNextStepHint(snap, activeChanges, len(openTasks), localSpec)
+		parts = append(parts, fmt.Sprintf("SDD[phase=%s, spec=%s, step=%s, next=%s] (follow ctx skill step; report observed status & check results)", snap.Phase, specLabel, stepFile, nextHint))
 	}
 	if localSpec.Changed {
-		parts = append(parts, formatLocalSpecChangedNotice(sess.SpecSlug, sess.SpecSHA256, localSpec))
+		parts = append(parts, formatLocalSpecChangedNotice(snap.SpecSlug, snap.SpecSHA256, localSpec))
 	}
 	if humanNotice := e.detectHumanEdits(ctx, sess); humanNotice != "" {
 		parts = append(parts, humanNotice)
@@ -249,8 +262,8 @@ type localSpecState struct {
 	Changed bool
 }
 
-func detectLocalSpecChange(sess *SessionBinding) localSpecState {
-	if sess == nil || (sess.Phase != contracts.PhaseImplement && sess.Phase != contracts.PhaseReview) || sess.SpecSlug == "" || sess.SpecSHA256 == "" || sess.WorktreeRoot == "" {
+func detectLocalSpecChange(sess sessionSnapshot) localSpecState {
+	if (sess.Phase != contracts.PhaseImplement && sess.Phase != contracts.PhaseReview) || sess.SpecSlug == "" || sess.SpecSHA256 == "" || sess.WorktreeRoot == "" {
 		return localSpecState{}
 	}
 	changeDir := filepath.Join(sess.WorktreeRoot, "openspec", "changes", sess.SpecSlug)
@@ -277,7 +290,7 @@ func formatLocalSpecChangedNotice(slug, pinnedSHA string, st localSpecState) str
 	return fmt.Sprintf("LOCAL SPEC CHANGED: `openspec/changes/%s/specs/*/spec.md` differs from pinned sha256 (%s != %s). Run `ctx agent spec validate --dir . --change %s`, confirm diff with user, and run `ctx agent spec repin %s --dir .`.", slug, shortSHA(pinnedSHA), shortSHA(st.LiveSHA), slug, slug)
 }
 
-func guidanceFingerprint(sess *SessionBinding, activeChanges []string, localSpec localSpecState, hasOpenTasks bool) string {
+func guidanceFingerprint(sess sessionSnapshot, activeChanges []string, localSpec localSpecState, hasOpenTasks bool) string {
 	return fmt.Sprintf("%s|%s|%s|%v|%v|%v|%v|%v|%s|%d|%s",
 		sess.Phase,
 		sess.SpecSlug,
@@ -323,11 +336,11 @@ func DeriveSkillStep(phase contracts.SDDPhase, specSlug string, localDrifted boo
 	}
 }
 
-func deriveWorkflowStepFile(sess *SessionBinding, activeChanges []string, openTasksCount int, localSpec localSpecState) string {
+func deriveWorkflowStepFile(sess sessionSnapshot, activeChanges []string, openTasksCount int, localSpec localSpecState) string {
 	return DeriveSkillStep(sess.Phase, sess.SpecSlug, localSpec.Changed, len(activeChanges), openTasksCount)
 }
 
-func deriveNextStepHint(sess *SessionBinding, activeChanges []string, openTasksCount int, localSpec localSpecState) string {
+func deriveNextStepHint(sess sessionSnapshot, activeChanges []string, openTasksCount int, localSpec localSpecState) string {
 	switch sess.Phase {
 	case contracts.PhaseSpec:
 		switch len(activeChanges) {
@@ -356,7 +369,7 @@ func deriveNextStepHint(sess *SessionBinding, activeChanges []string, openTasksC
 	}
 }
 
-func (e *Engine) buildGuidanceBlock(ctx context.Context, sess *SessionBinding, activeChanges []string, tasks []string, localSpec localSpecState, hubSummary string) string {
+func (e *Engine) buildGuidanceBlock(ctx context.Context, sess sessionSnapshot, activeChanges []string, tasks []string, localSpec localSpecState, hubSummary string) string {
 	var b strings.Builder
 	gitCtx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
 	snap, gitErr := InspectGit(gitCtx, sess.WorktreeRoot)

@@ -186,22 +186,31 @@ func tryAutoStartDaemonForHook(sockPath string) bool {
 	return false
 }
 
+func resolveHookDaemonCommand(rawExe, sockPath string) (string, []string) {
+	exe := strings.TrimSpace(rawExe)
+	if resolved, err := filepath.EvalSymlinks(exe); err == nil && strings.TrimSpace(resolved) != "" {
+		exe = resolved
+	}
+	var args []string
+	if filepath.Base(exe) != "harnessd" {
+		args = []string{"daemon", "run", "--sock", sockPath}
+	}
+	return exe, args
+}
+
 func defaultStartHookDaemon(sockPath string) error {
 	exe, err := os.Executable()
 	if err != nil || strings.TrimSpace(exe) == "" {
 		return fmt.Errorf("resolve executable: %w", err)
 	}
+	resolvedExe, args := resolveHookDaemonCommand(exe, sockPath)
 	logPath := ctxpaths.DaemonLogPath()
 	_ = os.MkdirAll(filepath.Dir(logPath), 0o700)
 	logFile, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		return err
 	}
-	var args []string
-	if filepath.Base(exe) != "harnessd" {
-		args = []string{"daemon", "run", "--sock", sockPath}
-	}
-	cmd := exec.CommandContext(context.Background(), exe, args...)
+	cmd := exec.CommandContext(context.Background(), resolvedExe, args...)
 	cmd.Stdout = logFile
 	cmd.Stderr = logFile
 	cmd.Env = append(os.Environ(),

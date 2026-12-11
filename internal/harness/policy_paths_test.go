@@ -1,0 +1,132 @@
+package harness
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/sdd-harness/sdd-harness/internal/contracts"
+	"github.com/sdd-harness/sdd-harness/internal/hookwire"
+)
+
+func TestResolveInsideWorktreeSymlinkHardening(t *testing.T) {
+	t.Parallel()
+
+	base := t.TempDir()
+	worktree := filepath.Join(base, "wt")
+	outside := filepath.Join(base, "outside")
+	outsideSub := filepath.Join(outside, "sub")
+	for _, dir := range []string{
+		filepath.Join(worktree, "sub", "dir"),
+		outsideSub,
+	} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", dir, err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(outside, "secret.txt"), []byte("top-secret"), 0o600); err != nil {
+		t.Fatalf("write outside secret: %v", err)
+	}
+
+	// 1. Dangling relative symlink pointing outside worktree.
+	if err := os.Symlink("../../outside/new_dangling.txt", filepath.Join(worktree, "dangling_rel")); err != nil {
+		t.Fatalf("symlink dangling_rel: %v", err)
+	}
+	// 2. Dangling absolute symlink pointing outside worktree.
+	if err := os.Symlink(filepath.Join(outside, "missing_abs.txt"), filepath.Join(worktree, "dangling_abs")); err != nil {
+		t.Fatalf("symlink dangling_abs: %v", err)
+	}
+	// 3. Dangling symlink to nonexistent outside directory, accessed with child path.
+	if err := os.Symlink(filepath.Join(outside, "missing_dir"), filepath.Join(worktree, "dangling_dir")); err != nil {
+		t.Fatalf("symlink dangling_dir: %v", err)
+	}
+	// 4. Existing symlink to outside/sub, accessed with "../secret.txt" (lexical Clean would hide the escape!).
+	if err := os.Symlink(outsideSub, filepath.Join(worktree, "escape_dir")); err != nil {
+		t.Fatalf("symlink escape_dir: %v", err)
+	}
+	// 5. Symlink loop.
+	if err := os.Symlink("loopB", filepath.Join(worktree, "loopA")); err != nil {
+		t.Fatalf("symlink loopA: %v", err)
+	}
+	if err := os.Symlink("loopA", filepath.Join(worktree, "loopB")); err != nil {
+		t.Fatalf("symlink loopB: %v", err)
+	}
+	// 6. Valid internal symlink.
+	if err := os.Symlink("sub/dir", filepath.Join(worktree, "internal_link")); err != nil {
+		t.Fatalf("symlink internal_link: %v", err)
+	}
+	// 7. Valid internal dangling symlink (target does not exist yet, stays inside worktree).
+	if err := os.Symlink("sub/future.go", filepath.Join(worktree, "internal_dangling")); err != nil {
+		t.Fatalf("symlink internal_dangling: %v", err)
+	}
+	// 8. Internal dangling symlink to sensitive file (.env) must resolve to .env so isSensitiveFile blocks it.
+	if err := os.Symlink(".env", filepath.Join(worktree, "innocent_alias")); err != nil {
+		t.Fatalf("symlink innocent_alias: %v", err)
+	}
+
+	deniedCases := []struct {
+		name   string
+		target string
+	}{
+		{name: "dangling relative symlink outside", target: "dangling_rel"},
+		{name: "dangling absolute symlink outside", target: "dangling_abs"},
+		{name: "dangling dir symlink outside with child", target: "dangling_dir/child.go"},
+		{name: "symlink followed by dotdot escape", target: "escape_dir/../secret.txt"},
+		{name: "symlink followed by dotdot to missing outside file", target: "escape_dir/../new_outside.txt"},
+		{name: "symlink loop", target: "loopA"},
+		{name: "plain dotdot escape", target: "../outside/secret.txt"},
+	}
+
+	engine := newTestPolicyEngine(t)
+	for _, tc := range deniedCases {
+		t.Run("deny_"+tc.name, func(t *testing.T) {
+			if rel, err := resolveInsideWorktree(worktree, tc.target); err == nil {
+				t.Fatalf("resolveInsideWorktree(%q) = %q, nil; want error", tc.target, rel)
+			}
+			resp := engine.Evaluate(ToolCheckInput{
+				Phase:        contracts.PhaseImplement,
+				WorktreeRoot: worktree,
+				SpecSHA256:   "deadbeef",
+				ToolName:     "write_file",
+				ToolArgs:     map[string]any{"path": tc.target},
+			})
+			if resp.Decision != hookwire.DecisionDeny {
+				t.Fatalf("Evaluate(write %q) = %s, want deny", tc.target, resp.Decision)
+			}
+		})
+	}
+
+	allowedCases := []struct {
+		name    string
+		target  string
+		wantRel string
+	}{
+		{name: "missing nested local file", target: "newdir/sub/file.go", wantRel: "newdir/sub/file.go"},
+		{name: "internal symlink plus dotdot staying inside", target: "internal_link/../local.go", wantRel: "sub/local.go"},
+		{name: "internal dangling symlink staying inside", target: "internal_dangling", wantRel: "sub/future.go"},
+		{name: "absolute path inside worktree", target: filepath.Join(worktree, "sub", "dir", "a.go"), wantRel: "sub/dir/a.go"},
+	}
+	for _, tc := range allowedCases {
+		t.Run("allow_"+tc.name, func(t *testing.T) {
+			rel, err := resolveInsideWorktree(worktree, tc.target)
+			if err != nil {
+				t.Fatalf("resolveInsideWorktree(%q) error = %v, want %q", tc.target, err, tc.wantRel)
+			}
+			if filepath.ToSlash(rel) != tc.wantRel {
+				t.Fatalf("resolveInsideWorktree(%q) = %q, want %q", tc.target, filepath.ToSlash(rel), tc.wantRel)
+			}
+		})
+	}
+
+	t.Run("deny_dangling_symlink_to_sensitive_file", func(t *testing.T) {
+		resp := engine.Evaluate(ToolCheckInput{
+			Phase:        contracts.PhaseReview,
+			WorktreeRoot: worktree,
+			ToolName:     "read_file",
+			ToolArgs:     map[string]any{"path": "innocent_alias"},
+		})
+		if resp.Decision != hookwire.DecisionDeny {
+			t.Fatalf("Evaluate(read innocent_alias -> .env) = %s, want deny", resp.Decision)
+		}
+	})
+}

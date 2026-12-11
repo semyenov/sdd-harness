@@ -509,6 +509,7 @@ func (e *Engine) Handle(ctx context.Context, req hookwire.Request) hookwire.Resp
 	}
 
 	var resp hookwire.Response
+	var auditReasonOverride string
 	var filePath, fileSHA, cmdSHA string
 	var markerActionID string
 
@@ -549,7 +550,7 @@ func (e *Engine) Handle(ctx context.Context, req hookwire.Request) hookwire.Resp
 	case hookwire.EventPostTool:
 		resp, filePath, fileSHA = e.handlePostTool(ctx, sess, req)
 	case hookwire.EventStop:
-		resp = e.handleStop(ctx, sess, req)
+		resp, auditReasonOverride = e.handleStop(ctx, sess, req)
 	default:
 		resp = hookwire.Response{Decision: hookwire.DecisionAllow}
 	}
@@ -566,6 +567,10 @@ func (e *Engine) Handle(ctx context.Context, req hookwire.Request) hookwire.Resp
 	auditSessionID := sess.SessionID
 	auditPhase := sess.Phase
 	e.mu.Unlock()
+	auditReason := resp.Reason
+	if auditReasonOverride != "" {
+		auditReason = auditReasonOverride
+	}
 	auditEv := contracts.AuditEvent{
 		OccurredAt:    time.Now().UTC(),
 		ActorID:       auditActorID,
@@ -575,7 +580,7 @@ func (e *Engine) Handle(ctx context.Context, req hookwire.Request) hookwire.Resp
 		HookEvent:     string(req.Event),
 		ToolName:      req.ToolName,
 		Decision:      string(resp.Decision),
-		Reason:        resp.Reason,
+		Reason:        auditReason,
 		FilePath:      filePath,
 		FileSHA256:    fileSHA,
 		CommandSHA256: cmdSHA,
@@ -714,22 +719,79 @@ func (e *Engine) consumePendingAction(sess *SessionBinding, toolCallID, toolName
 	return "", ""
 }
 
+// sessionSnapshot хранит потокобезопасный снимок скалярных полей SessionBinding,
+// снятый под e.mu.Lock(), исключая гонки при чтении вне мьютекса.
+type sessionSnapshot struct {
+	SessionID      string
+	ActorID        string
+	RepoName       string
+	WorktreeRoot   string
+	Branch         string
+	Phase          contracts.SDDPhase
+	SpecID         string
+	SpecSlug       string
+	SpecSHA256     string
+	SpecApproved   bool
+	PinnedSpecPath string
+	SpecDrifted    bool
+	LastSeenSeq    int64
+	MaxStopRetries int
+	TaskID         string
+}
+
+func snapshotSessionLocked(s *SessionBinding) sessionSnapshot {
+	if s == nil {
+		return sessionSnapshot{}
+	}
+	return sessionSnapshot{
+		SessionID:      s.SessionID,
+		ActorID:        s.ActorID,
+		RepoName:       s.RepoName,
+		WorktreeRoot:   s.WorktreeRoot,
+		Branch:         s.Branch,
+		Phase:          s.Phase,
+		SpecID:         s.SpecID,
+		SpecSlug:       s.SpecSlug,
+		SpecSHA256:     s.SpecSHA256,
+		SpecApproved:   s.SpecApproved,
+		PinnedSpecPath: s.PinnedSpecPath,
+		SpecDrifted:    s.SpecDrifted,
+		LastSeenSeq:    s.LastSeenSeq,
+		MaxStopRetries: s.MaxStopRetries,
+		TaskID:         s.TaskID,
+	}
+}
+
+func (e *Engine) snapshotSession(s *SessionBinding) sessionSnapshot {
+	if s == nil {
+		return sessionSnapshot{}
+	}
+	e.mu.Lock()
+	snap := snapshotSessionLocked(s)
+	e.mu.Unlock()
+	return snap
+}
+
 func (e *Engine) matchPendingMarkerOnDisk(spool *AuditSpool, sess *SessionBinding, toolCallID, toolName string) (string, string) {
 	if spool == nil || sess == nil {
 		return "", ""
 	}
-	if id := spool.MatchPendingMarker(sess.SessionID, toolCallID, toolName); id != "" {
-		return id, sess.SessionID
+	e.mu.Lock()
+	sessID := sess.SessionID
+	worktreeRoot := sess.WorktreeRoot
+	e.mu.Unlock()
+	if id := spool.MatchPendingMarker(sessID, toolCallID, toolName); id != "" {
+		return id, sessID
 	}
-	if sess.WorktreeRoot == "" {
+	if worktreeRoot == "" {
 		return "", ""
 	}
 	e.mu.Lock()
-	prefix := sess.WorktreeRoot + string(filepath.Separator)
+	prefix := worktreeRoot + string(filepath.Separator)
 	var nestedSessions []string
 	var nestedRoots []string
 	for root, s := range e.sessions {
-		if s != nil && s.SessionID != sess.SessionID && strings.HasPrefix(root, prefix) {
+		if s != nil && s.SessionID != sessID && strings.HasPrefix(root, prefix) {
 			nestedRoots = append(nestedRoots, root)
 		}
 	}
@@ -743,7 +805,7 @@ func (e *Engine) matchPendingMarkerOnDisk(spool *AuditSpool, sess *SessionBindin
 			return id, sid
 		}
 	}
-	return spool.MatchPendingMarkerInSubtree(sess.WorktreeRoot, toolCallID, toolName)
+	return spool.MatchPendingMarkerInSubtree(worktreeRoot, toolCallID, toolName)
 }
 
 func (e *Engine) popPendingForSessionLocked(sessionID, toolCallID, toolName string) string {

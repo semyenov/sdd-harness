@@ -394,7 +394,8 @@ func TestTargetedSessionWakeupForParallelAgents(t *testing.T) {
 			mu.Unlock()
 		},
 	}
-	d.SetWakeRouter(harness.NewWakeRouter([]harness.WakeDriver{recDrv}, time.Millisecond, 50*time.Millisecond, nil))
+	router1 := harness.NewWakeRouter([]harness.WakeDriver{recDrv}, time.Second, 50*time.Millisecond, nil)
+	d.SetWakeRouter(router1)
 
 	repo := t.TempDir()
 	wt1 := filepath.Join(repo, ".worktrees", "feat-wave-1")
@@ -441,17 +442,8 @@ func TestTargetedSessionWakeupForParallelAgents(t *testing.T) {
 		t.Fatalf("ApplyEventEffectsDurably: %v", err)
 	}
 
-	// Дожидаемся асинхронного WakeRouter.Dispatch.
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		mu.Lock()
-		n := len(woken)
-		mu.Unlock()
-		if n > 0 {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	// Дожидаемся асинхронного WakeRouter.Dispatch детерминированно без зависимости от wall-clock rateLimit.
+	router1.Wait()
 	mu.Lock()
 	gotWoken := append([]harness.WakeTarget(nil), woken...)
 	mu.Unlock()
@@ -471,6 +463,9 @@ func TestTargetedSessionWakeupForParallelAgents(t *testing.T) {
 
 	// 2. Мульти-акторный кейс: admin-1 ответил на страницу dev-1 (conv-2) для recipient=dev-2 ->
 	// уведомления и wakeup получают dev-1/conv-2 И dev-2, но НЕ dev-1/conv-1.
+	// Используем свежий WakeRouter для шага 2, чтобы исключить флаки-подавление conv-2 из-за rateLimit шага 1.
+	router2 := harness.NewWakeRouter([]harness.WakeDriver{recDrv}, time.Second, 50*time.Millisecond, nil)
+	d.SetWakeRouter(router2)
 	wtDev2 := filepath.Join(repo, ".worktrees", "feat-dev2")
 	_ = os.MkdirAll(wtDev2, 0o755)
 	_ = os.WriteFile(filepath.Join(wtDev2, ".git"), []byte("gitdir: .."), 0o644)
@@ -502,16 +497,7 @@ func TestTargetedSessionWakeupForParallelAgents(t *testing.T) {
 	if err := d.ApplyEventEffectsDurably(context.Background(), evMulti); err != nil {
 		t.Fatalf("ApplyEventEffectsDurably multi: %v", err)
 	}
-	deadline = time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		mu.Lock()
-		n := len(woken)
-		mu.Unlock()
-		if n >= 2 {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	router2.Wait()
 	mu.Lock()
 	gotMulti := append([]harness.WakeTarget(nil), woken...)
 	mu.Unlock()

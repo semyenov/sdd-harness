@@ -225,27 +225,32 @@ type overlapPeer struct {
 // не изменен ли целевой файл уже в другом активном feature worktree того же репозитория.
 // В тексте причины используется только логический worktree_key и peer task_id (без абсолютных путей ФС хоста).
 func (e *Engine) CheckFileOverlapConflict(sess *SessionBinding, req hookwire.Request) (bool, string) {
-	if sess == nil || strings.TrimSpace(sess.WorktreeRoot) == "" {
+	if sess == nil {
 		return false, ""
 	}
 	toolLower := strings.ToLower(strings.TrimSpace(req.ToolName))
 	if !isWriteTool(toolLower) {
 		return false, ""
 	}
-	if isMainWorktreeBranch(sess.Branch) {
-		return false, ""
-	}
 	rawPath := extractPath(req.ToolArgs)
 	if rawPath == "" {
 		return false, ""
 	}
-	relSlash := resolveOverlapRelPath(sess.WorktreeRoot, rawPath)
+
+	sessSnap := e.snapshotSession(sess)
+	if strings.TrimSpace(sessSnap.WorktreeRoot) == "" {
+		return false, ""
+	}
+	if isMainWorktreeBranch(sessSnap.Branch) {
+		return false, ""
+	}
+	relSlash := resolveOverlapRelPath(sessSnap.WorktreeRoot, rawPath)
 	if isOverlapIgnoredPath(relSlash) {
 		return false, ""
 	}
 
-	selfRoot := filepath.Clean(sess.WorktreeRoot)
-	selfGroup := repoGroupKey(selfRoot, sess.RepoName)
+	selfRoot := filepath.Clean(sessSnap.WorktreeRoot)
+	selfGroup := repoGroupKey(selfRoot, sessSnap.RepoName)
 	if selfGroup == "" {
 		return false, ""
 	}
@@ -269,7 +274,7 @@ func (e *Engine) CheckFileOverlapConflict(sess *SessionBinding, req hookwire.Req
 		}
 		otherSess := e.sessions[cleanOther]
 		cachedMeta := e.touchedPeers[cleanOther]
-		otherRepo := firstNonEmpty(cachedMeta.RepoName, sess.RepoName)
+		otherRepo := firstNonEmpty(cachedMeta.RepoName, sessSnap.RepoName)
 		otherBranch := cachedMeta.Branch
 		peerTaskID := cachedMeta.TaskID
 		peerAgent := cachedMeta.AgentKind

@@ -100,7 +100,7 @@ func isProductionCodePath(relPath string) bool {
 
 var (
 	reDestructiveCmd      = regexp.MustCompile(`(?i)(\brm\s+-[a-z]*r[a-z]*f|\bgit\s+push\s+.*--force|\bgit\s+push\s+-f\b|\bgit\s+reset\s+--hard\b|\bdrop\s+(table|database)\b|\bterraform\s+destroy\b|\bmkfs\b|\bdd\s+if=)`)
-	reCredReadCmd         = regexp.MustCompile(`(?i)(\bcat\b|\bless\b|\bhead\b|\btail\b|\bgrep\b|\bsed\b).*(\.env\b|id_rsa|id_ed25519|\.pem\b|credentials\.json)`)
+	reCredReadCmd         = regexp.MustCompile(`(?i)(\bcat\b|\bless\b|\bhead\b|\btail\b|\bgrep\b|\bsed\b|\brg\b|\bcut\b|\bawk\b|\bbase64\b|\bstrings\b).*(\.env\b|id_rsa|id_ed25519|\.pem\b|\.key\b|credentials\.json)`)
 	reMutatingCmd         = regexp.MustCompile(`(?i)(\brm\b|\bmv\b|\bcp\b|\bmkdir\b|\btouch\b|\bchmod\b|\bchown\b|\btee\b|\bsed\s+-i|\bgit\s+(add|commit|push|checkout|switch|reset|clean|apply|merge|rebase|cherry-pick|revert)|\s>\s|\s>>\s)`)
 	reLeaseMutatingExtra  = regexp.MustCompile(`(?i)((?:^|[^0-9&])(?:[0-9]*)>>?\s*[^\s&]|(?:^|[;&|\s])(?:gofmt\s+-w|perl\s+-i|ruby\s+-i|python3?\s+-c|dd\s+of=))`)
 	reGovernanceBypassCmd = regexp.MustCompile(`(?i)(?:^|[;&|(\s])(?:[^\s;&|]*\/)?ctx\s+(?:approve|reject|unlock|apply|spec\s+approve|proposal\s+(?:approve|reject)|audit\s+reconcile)\b`)
@@ -233,7 +233,7 @@ func (p *PolicyEngine) Evaluate(in ToolCheckInput) hookwire.Response {
 				Reason:   "destructive shell command blocked by policy",
 			}
 		}
-		if reCredReadCmd.MatchString(cmdText) {
+		if reCredReadCmd.MatchString(cmdText) || hasSensitiveFileShellRead(cmdText) {
 			return hookwire.Response{
 				Decision: hookwire.DecisionDeny,
 				Reason:   "credential/secret file read blocked by policy",
@@ -253,16 +253,30 @@ func (p *PolicyEngine) Evaluate(in ToolCheckInput) hookwire.Response {
 		}
 		pureCtxAgent := isPureCtxAgentCommand(cmdText)
 		readOnlyShell := isReadOnlyShellCommand(cmdText)
-		if !pureCtxAgent && !readOnlyShell && in.Phase == contracts.PhaseReview && reMutatingCmd.MatchString(cmdText) {
-			return hookwire.Response{
-				Decision: hookwire.DecisionDeny,
-				Reason:   "mutating shell command blocked in SDD review phase",
+		if !(pureCtxAgent || readOnlyShell) {
+			if in.Phase == contracts.PhaseReview {
+				if isShellCommandMutatingFast(cmdText) {
+					return hookwire.Response{
+						Decision: hookwire.DecisionDeny,
+						Reason:   "mutating shell command blocked in SDD review phase",
+					}
+				}
+				return hookwire.Response{
+					Decision: hookwire.DecisionDeny,
+					Reason:   "non-read-only shell command blocked in SDD review phase (fail-closed allowlist)",
+				}
 			}
-		}
-		if !pureCtxAgent && !readOnlyShell && in.Phase == contracts.PhaseSpec && reMutatingCmd.MatchString(cmdText) {
-			return hookwire.Response{
-				Decision: hookwire.DecisionDeny,
-				Reason:   "mutating shell command blocked in SDD spec phase; use file tools under openspec/, specs/, or docs/",
+			if in.Phase == contracts.PhaseSpec {
+				if isShellCommandMutatingFast(cmdText) {
+					return hookwire.Response{
+						Decision: hookwire.DecisionDeny,
+						Reason:   "mutating shell command blocked in SDD spec phase; use file tools under openspec/, specs/, or docs/",
+					}
+				}
+				return hookwire.Response{
+					Decision: hookwire.DecisionDeny,
+					Reason:   "non-read-only shell command blocked in SDD spec phase (fail-closed allowlist); use read-only commands or file tools under openspec/, specs/, or docs/",
+				}
 			}
 		}
 	}

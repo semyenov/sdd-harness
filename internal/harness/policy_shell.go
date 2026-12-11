@@ -55,7 +55,7 @@ func isReadOnlyShellCommand(cmd string) bool {
 	if trimmed == "" || strings.Contains(trimmed, "$'") {
 		return false
 	}
-	if reDestructiveCmd.MatchString(trimmed) || reCredReadCmd.MatchString(trimmed) {
+	if reDestructiveCmd.MatchString(trimmed) || reCredReadCmd.MatchString(trimmed) || hasSensitiveFileShellRead(trimmed) {
 		return false
 	}
 
@@ -73,6 +73,156 @@ func isReadOnlyShellCommand(cmd string) bool {
 		}
 	}
 	return true
+}
+
+// hasSensitiveFileShellRead performs quote-aware tokenization across shell pipelines
+// to catch reads of sensitive files (e.g. credentials.json, *.key, .env, private keys)
+// even when split by shell quotes or invoked via utilities like rg, cut, awk, base64, strings, jq.
+func hasSensitiveFileShellRead(cmd string) bool {
+	trimmed := strings.TrimSpace(cmd)
+	if trimmed == "" {
+		return false
+	}
+	for _, pipeline := range splitShellCommandsFast(trimmed) {
+		for _, stage := range splitPipeStagesFast(pipeline) {
+			tokens := tokenizeShellArgsLoose(stage)
+			if len(tokens) == 0 {
+				continue
+			}
+			// Check input redirections targeting sensitive files anywhere in the stage
+			// (including leading redirections such as `<.env cat` or `< credentials.json base64`).
+			for i := 0; i < len(tokens); i++ {
+				tok := tokens[i]
+				if tok == "<" && i+1 < len(tokens) && isSensitiveShellToken(tokens[i+1]) {
+					return true
+				}
+				if strings.HasPrefix(tok, "<") && len(tok) > 1 && isSensitiveShellToken(tok[1:]) {
+					return true
+				}
+			}
+			idx := 0
+			for idx < len(tokens) {
+				tok := tokens[idx]
+				if tok == "<" {
+					idx += 2
+					continue
+				}
+				if strings.HasPrefix(tok, "<") {
+					idx++
+					continue
+				}
+				if strings.Contains(tok, "=") && !strings.HasPrefix(tok, "-") {
+					idx++
+					continue
+				}
+				bn := baseCommandName(tok)
+				if bn == "env" || bn == "sudo" || bn == "command" || bn == "builtin" {
+					idx++
+					continue
+				}
+				break
+			}
+			if idx >= len(tokens) {
+				continue
+			}
+			cmdName := baseCommandName(tokens[idx])
+			if !isSecretReadingShellCommand(cmdName) {
+				continue
+			}
+			for _, arg := range tokens[idx+1:] {
+				if isSensitiveShellToken(arg) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+func isSecretReadingShellCommand(cmdName string) bool {
+	switch cmdName {
+	case "cat", "less", "more", "head", "tail", "grep", "egrep", "fgrep", "rg",
+		"sed", "awk", "gawk", "mawk", "cut", "base64", "strings", "jq",
+		"tr", "sort", "uniq", "diff", "wc", "xxd", "hexdump", "od", "nl", "tac", "rev",
+		"openssl", "shasum", "sha256sum", "md5sum", "python", "python3", "perl", "ruby", "node":
+		return true
+	default:
+		return strings.HasPrefix(cmdName, "python3.")
+	}
+}
+
+func isSensitiveShellToken(tok string) bool {
+	clean := strings.TrimSpace(tok)
+	if clean == "" {
+		return false
+	}
+	clean = strings.TrimLeft(clean, "<>")
+	if clean == "" {
+		return false
+	}
+	if isSensitiveFile(clean) {
+		return true
+	}
+	if _, rhs, ok := strings.Cut(clean, "="); ok && rhs != "" && isSensitiveFile(rhs) {
+		return true
+	}
+	if strings.HasPrefix(clean, "-") && !strings.HasPrefix(clean, "--") && len(clean) > 2 {
+		if isSensitiveFile(clean[2:]) {
+			return true
+		}
+	}
+	return false
+}
+
+func tokenizeShellArgsLoose(stage string) []string {
+	var tokens []string
+	var cur strings.Builder
+	var inSingle, inDouble, escaped, hasToken bool
+
+	push := func() {
+		if !hasToken {
+			return
+		}
+		tok := cur.String()
+		cur.Reset()
+		hasToken = false
+		if tok != "" {
+			tokens = append(tokens, tok)
+		}
+	}
+
+	for i := 0; i < len(stage); i++ {
+		ch := stage[i]
+		if escaped {
+			cur.WriteByte(ch)
+			hasToken = true
+			escaped = false
+			continue
+		}
+		if ch == '\\' && !inSingle {
+			escaped = true
+			hasToken = true
+			continue
+		}
+		if ch == '\'' && !inDouble {
+			inSingle = !inSingle
+			hasToken = true
+			continue
+		}
+		if ch == '"' && !inSingle {
+			inDouble = !inDouble
+			hasToken = true
+			continue
+		}
+		if !inSingle && !inDouble && (ch == ' ' || ch == '\t') {
+			push()
+			continue
+		}
+		cur.WriteByte(ch)
+		hasToken = true
+	}
+	push()
+	return tokens
 }
 
 func stripSafeShellRedirects(s string) string {
@@ -305,6 +455,11 @@ func isReadOnlySegmentTokens(tokens []string) bool {
 		return true
 	case "rg":
 		for _, a := range args {
+			if isSensitiveShellToken(a) {
+				return false
+			}
+		}
+		for _, a := range args {
 			if a == "--" {
 				break
 			}
@@ -314,6 +469,11 @@ func isReadOnlySegmentTokens(tokens []string) bool {
 		}
 		return true
 	case "sort":
+		for _, a := range args {
+			if isSensitiveShellToken(a) {
+				return false
+			}
+		}
 		for _, a := range args {
 			if a == "--" {
 				break
@@ -340,10 +500,17 @@ func isReadOnlySegmentTokens(tokens []string) bool {
 			}
 		}
 		return true
-	case "ls", "cat", "head", "tail", "grep", "egrep", "fgrep",
-		"wc", "stat", "file", "pwd", "which", "type", "uname", "ps", "lsof",
-		"printenv", "echo", "printf", "uniq", "cut", "tr", "diff",
+	case "cat", "head", "tail", "grep", "egrep", "fgrep",
+		"wc", "stat", "file", "uniq", "cut", "tr", "diff",
 		"shasum", "sha256sum", "md5sum", "jq":
+		for _, a := range args {
+			if isSensitiveShellToken(a) {
+				return false
+			}
+		}
+		return true
+	case "ls", "pwd", "which", "type", "uname", "ps", "lsof",
+		"printenv", "echo", "printf":
 		return true
 	default:
 		return false
