@@ -158,6 +158,13 @@ func resolveReviewBaseRef(ctx context.Context, absDir, baseRef string) (string, 
 	if baseRef != "" {
 		return ValidateGitBaseRef(ctx, absDir, baseRef)
 	}
+	if resolved, rErr := ResolveBaseBranch(ctx, absDir, ""); rErr == nil {
+		if ref := strings.TrimSpace(resolved); ref != "" {
+			if out, _, err := runGit(ctx, absDir, "merge-base", "HEAD", ref); err == nil && strings.TrimSpace(out) != "" {
+				return strings.TrimSpace(out), nil
+			}
+		}
+	}
 	for _, candidate := range []string{"main", "master"} {
 		if out, _, err := runGit(ctx, absDir, "merge-base", "HEAD", candidate); err == nil && strings.TrimSpace(out) != "" {
 			return strings.TrimSpace(out), nil
