@@ -85,7 +85,19 @@ func (c *AgentCloseCmd) Run(cli *CLI) error {
 		return fmt.Errorf("close task %s: %w", task.ID, err)
 	}
 
+	continuity, _ := client.GetTaskContinuity(ctx, task.ID)
+
 	if c.JSON {
+		if continuity != nil {
+			var obj map[string]any
+			if err := json.Unmarshal(raw, &obj); err == nil && obj != nil {
+				obj["continuity"] = continuity
+				if enriched, mErr := json.Marshal(obj); mErr == nil {
+					fmt.Fprintln(cli.stdout(), string(enriched))
+					return nil
+				}
+			}
+		}
 		fmt.Fprintln(cli.stdout(), string(raw))
 		return nil
 	}
@@ -96,6 +108,9 @@ func (c *AgentCloseCmd) Run(cli *CLI) error {
 	}
 	fmt.Fprintf(cli.stdout(), "Task closed: %s (%s) status=%s rev=%d commit=%s files=%d checks=%d\n",
 		updated.ID, updated.TicketKey, updated.Status, updated.Revision, commitSHA, len(filesChanged), len(checks))
+	for _, line := range ctxclient.FormatTaskContinuityLines(continuity) {
+		fmt.Fprintln(cli.stdout(), line)
+	}
 	return nil
 }
 

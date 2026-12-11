@@ -2,8 +2,11 @@ package ctxclient
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -13,6 +16,206 @@ import (
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/openspec"
 )
+
+// TaskContinuityView mirrors GET /api/v1/tasks/{id}/continuity for CLI rendering without importing internal/service.
+type TaskContinuityView struct {
+	TaskID          string `json:"task_id"`
+	TicketKey       string `json:"ticket_key,omitempty"`
+	TaskStatus      string `json:"task_status"`
+	State           string `json:"state"`
+	CurrentSnapshot *struct {
+		SnapshotRef string `json:"snapshot_ref"`
+		ShortRef    string `json:"short_ref"`
+		Revision    int64  `json:"revision,omitempty"`
+		Source      string `json:"source"`
+	} `json:"current_snapshot,omitempty"`
+	ActiveDecision *struct {
+		Status      string `json:"status"`
+		Verdict     string `json:"verdict"`
+		SnapshotRef string `json:"snapshot_ref,omitempty"`
+		ShortRef    string `json:"short_ref,omitempty"`
+		ActorName   string `json:"actor_name,omitempty"`
+		Title       string `json:"title,omitempty"`
+		URLPath     string `json:"url_path,omitempty"`
+	} `json:"active_decision,omitempty"`
+	HistoricalDecision *struct {
+		Status      string `json:"status"`
+		Verdict     string `json:"verdict"`
+		SnapshotRef string `json:"snapshot_ref,omitempty"`
+		ShortRef    string `json:"short_ref,omitempty"`
+		ActorName   string `json:"actor_name,omitempty"`
+		Title       string `json:"title,omitempty"`
+		URLPath     string `json:"url_path,omitempty"`
+	} `json:"historical_decision,omitempty"`
+	Verification *struct {
+		ShortRef     string `json:"short_ref,omitempty"`
+		CommitSHA    string `json:"commit_sha,omitempty"`
+		ChecksPassed bool   `json:"checks_passed"`
+		PassedCount  int    `json:"passed_count"`
+		TotalCount   int    `json:"total_count"`
+	} `json:"verification,omitempty"`
+	NextStep struct {
+		Code        string `json:"code"`
+		Label       string `json:"label"`
+		Description string `json:"description,omitempty"`
+		ActionLabel string `json:"action_label,omitempty"`
+		ActionURL   string `json:"action_url,omitempty"`
+		PageID      string `json:"page_id,omitempty"`
+	} `json:"next_step"`
+	EligibleActors []struct {
+		ActorID     string `json:"actor_id"`
+		DisplayName string `json:"display_name"`
+		Reason      string `json:"reason,omitempty"`
+	} `json:"eligible_actors,omitempty"`
+	FinalCommit *struct {
+		RepoID    string `json:"repo_id,omitempty"`
+		Branch    string `json:"branch,omitempty"`
+		CommitSHA string `json:"commit_sha"`
+		ShortSHA  string `json:"short_sha"`
+		Source    string `json:"source"`
+		URLPath   string `json:"url_path,omitempty"`
+	} `json:"final_commit,omitempty"`
+	MissingConfirmations []struct {
+		Code    string `json:"code"`
+		Message string `json:"message"`
+	} `json:"missing_confirmations,omitempty"`
+	CompletionFacts struct {
+		AcceptanceStatus   string `json:"acceptance_status"`
+		SearchAvailability string `json:"search_availability"`
+		Retryable          bool   `json:"retryable"`
+		RetrySourceName    string `json:"retry_source_name,omitempty"`
+		GitCommit          struct {
+			Status    string `json:"status"`
+			RepoID    string `json:"repo_id,omitempty"`
+			Branch    string `json:"branch,omitempty"`
+			CommitSHA string `json:"commit_sha,omitempty"`
+			ShortSHA  string `json:"short_sha,omitempty"`
+			Source    string `json:"source,omitempty"`
+		} `json:"git_commit"`
+		HubSpecPublication struct {
+			Status    string `json:"status"`
+			RepoID    string `json:"repo_id,omitempty"`
+			SpecSlug  string `json:"spec_slug,omitempty"`
+			Revision  int64  `json:"revision,omitempty"`
+			SHA256    string `json:"sha256,omitempty"`
+			ShortSHA  string `json:"short_sha,omitempty"`
+			Source    string `json:"source,omitempty"`
+			LastError string `json:"last_error,omitempty"`
+		} `json:"hub_spec_publication"`
+		SearchIndex struct {
+			Status        string `json:"status"`
+			RepoID        string `json:"repo_id,omitempty"`
+			VikingURI     string `json:"viking_uri,omitempty"`
+			TargetSHA256  string `json:"target_sha256,omitempty"`
+			IndexedSHA256 string `json:"indexed_sha256,omitempty"`
+			Source        string `json:"source,omitempty"`
+			LastError     string `json:"last_error,omitempty"`
+		} `json:"search_index"`
+	} `json:"completion_facts"`
+}
+
+// TaskSyncIndexResult mirrors POST /api/v1/tasks/{id}/sync-index.
+type TaskSyncIndexResult struct {
+	Queued         bool               `json:"queued"`
+	RetryTriggered bool               `json:"retry_triggered"`
+	AlreadyIndexed bool               `json:"already_indexed"`
+	SourceName     string             `json:"source_name,omitempty"`
+	RetryError     string             `json:"retry_error,omitempty"`
+	Continuity     TaskContinuityView `json:"continuity"`
+}
+
+// GetTaskContinuity fetches read-time continuity and 3 completion facts for a task.
+func (c *Client) GetTaskContinuity(ctx context.Context, taskID string) (*TaskContinuityView, error) {
+	if c == nil || strings.TrimSpace(c.BaseURL) == "" {
+		return nil, errors.New("hub client not configured")
+	}
+	raw, err := c.DoJSON(ctx, http.MethodGet, "/api/v1/tasks/"+url.PathEscape(strings.TrimSpace(taskID))+"/continuity", nil)
+	if err != nil {
+		return nil, err
+	}
+	var out TaskContinuityView
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, fmt.Errorf("decode task continuity: %w", err)
+	}
+	return &out, nil
+}
+
+// SyncTaskIndex idempotently triggers source/index retry for a task's bound spec.
+func (c *Client) SyncTaskIndex(ctx context.Context, taskID string) (*TaskSyncIndexResult, error) {
+	if c == nil || strings.TrimSpace(c.BaseURL) == "" {
+		return nil, errors.New("hub client not configured")
+	}
+	raw, err := c.DoJSON(ctx, http.MethodPost, "/api/v1/tasks/"+url.PathEscape(strings.TrimSpace(taskID))+"/sync-index", nil)
+	if err != nil {
+		return nil, err
+	}
+	var out TaskSyncIndexResult
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, fmt.Errorf("decode task sync-index result: %w", err)
+	}
+	return &out, nil
+}
+
+// FormatTaskContinuityLines renders a compact human-readable continuity and completion-facts block for CLI output.
+func FormatTaskContinuityLines(sum *TaskContinuityView) []string {
+	if sum == nil {
+		return nil
+	}
+	var lines []string
+	if sum.CurrentSnapshot != nil && sum.CurrentSnapshot.ShortRef != "" {
+		lines = append(lines, fmt.Sprintf("Continuity: state=%s snapshot=%s (%s)", sum.State, sum.CurrentSnapshot.ShortRef, sum.CurrentSnapshot.Source))
+	} else {
+		lines = append(lines, "Continuity: state="+sum.State)
+	}
+	if sum.NextStep.Label != "" {
+		stepLine := "  Next step: " + sum.NextStep.Label
+		if sum.NextStep.ActionURL != "" {
+			stepLine += " -> " + sum.NextStep.ActionURL
+		}
+		lines = append(lines, stepLine)
+	}
+	if len(sum.EligibleActors) > 0 {
+		names := make([]string, 0, len(sum.EligibleActors))
+		for _, a := range sum.EligibleActors {
+			names = append(names, a.DisplayName)
+		}
+		lines = append(lines, "  Eligible: "+strings.Join(names, ", "))
+	}
+	if sum.ActiveDecision != nil {
+		lines = append(lines, fmt.Sprintf("  Active decision: %s (snapshot=%s) %s", sum.ActiveDecision.Verdict, sum.ActiveDecision.ShortRef, sum.ActiveDecision.URLPath))
+	}
+	if sum.HistoricalDecision != nil {
+		lines = append(lines, fmt.Sprintf("  Historical decision: %s (snapshot=%s) %s", sum.HistoricalDecision.Verdict, sum.HistoricalDecision.ShortRef, sum.HistoricalDecision.URLPath))
+	}
+	if sum.FinalCommit != nil && sum.FinalCommit.CommitSHA != "" {
+		lines = append(lines, fmt.Sprintf("  Final commit: %s (source=%s)", sum.FinalCommit.CommitSHA, sum.FinalCommit.Source))
+	}
+	for _, m := range sum.MissingConfirmations {
+		lines = append(lines, fmt.Sprintf("  Missing confirmation [%s]: %s", m.Code, m.Message))
+	}
+
+	cf := sum.CompletionFacts
+	lines = append(lines, fmt.Sprintf("Completion facts: acceptance=%s search=%s", cf.AcceptanceStatus, cf.SearchAvailability))
+	lines = append(lines, fmt.Sprintf("  1) git_commit: %s repo=%s commit=%s source=%s", cf.GitCommit.Status, cf.GitCommit.RepoID, cf.GitCommit.ShortSHA, cf.GitCommit.Source))
+	lines = append(lines, fmt.Sprintf("  2) hub_spec_publication: %s repo=%s spec=%s rev=%d sha=%s source=%s", cf.HubSpecPublication.Status, cf.HubSpecPublication.RepoID, cf.HubSpecPublication.SpecSlug, cf.HubSpecPublication.Revision, cf.HubSpecPublication.ShortSHA, cf.HubSpecPublication.Source))
+	searchLine := fmt.Sprintf("  3) search_index: %s repo=%s target=%s source=%s", cf.SearchIndex.Status, cf.SearchIndex.RepoID, shortHash12(cf.SearchIndex.TargetSHA256), cf.SearchIndex.Source)
+	if cf.SearchIndex.IndexedSHA256 != "" && cf.SearchIndex.IndexedSHA256 != cf.SearchIndex.TargetSHA256 {
+		searchLine += " indexed=" + shortHash12(cf.SearchIndex.IndexedSHA256)
+	}
+	if cf.SearchIndex.LastError != "" {
+		searchLine += " error=" + cf.SearchIndex.LastError
+	}
+	lines = append(lines, searchLine)
+	return lines
+}
+
+func shortHash12(s string) string {
+	s = strings.TrimSpace(s)
+	if len(s) <= 12 {
+		return s
+	}
+	return s[:12]
+}
 
 // FinishChangeOptions задает параметры единой финализации изменения OpenSpec.
 type FinishChangeOptions struct {
@@ -29,25 +232,26 @@ type FinishChangeOptions struct {
 
 // FinishChangeResult суммирует выполненные этапы финализации изменения.
 type FinishChangeResult struct {
-	ArchiveDir         string   `json:"archive_dir,omitempty"`
-	AlreadyArchive     bool     `json:"already_archived"`
-	BindingCleared     bool     `json:"binding_cleared"`
-	SnapshotSHA        string   `json:"snapshot_sha,omitempty"`
-	Committed          bool     `json:"committed"`
-	CommitSHA          string   `json:"commit_sha,omitempty"`
-	CommittedPaths     []string `json:"committed_paths,omitempty"`
-	Merged             bool     `json:"merged"`
-	AlreadyMerged      bool     `json:"already_merged,omitempty"`
-	MergedInto         string   `json:"merged_into,omitempty"`
-	Branch             string   `json:"branch,omitempty"`
-	SyncTriggered      bool     `json:"sync_triggered"`
-	SyncError          string   `json:"sync_error,omitempty"`
-	LocalContextSynced bool     `json:"local_context_synced"`
-	LocalSyncWarning   string   `json:"local_sync_warning,omitempty"`
-	CleanedUp          bool     `json:"cleaned_up"`
-	BranchDeleted      bool     `json:"branch_deleted"`
-	CleanupWarning     string   `json:"cleanup_warning,omitempty"`
-	CompletedStages    []string `json:"completed_stages,omitempty"`
+	ArchiveDir         string              `json:"archive_dir,omitempty"`
+	AlreadyArchive     bool                `json:"already_archived"`
+	BindingCleared     bool                `json:"binding_cleared"`
+	SnapshotSHA        string              `json:"snapshot_sha,omitempty"`
+	Committed          bool                `json:"committed"`
+	CommitSHA          string              `json:"commit_sha,omitempty"`
+	CommittedPaths     []string            `json:"committed_paths,omitempty"`
+	Merged             bool                `json:"merged"`
+	AlreadyMerged      bool                `json:"already_merged,omitempty"`
+	MergedInto         string              `json:"merged_into,omitempty"`
+	Branch             string              `json:"branch,omitempty"`
+	SyncTriggered      bool                `json:"sync_triggered"`
+	SyncError          string              `json:"sync_error,omitempty"`
+	LocalContextSynced bool                `json:"local_context_synced"`
+	LocalSyncWarning   string              `json:"local_sync_warning,omitempty"`
+	CleanedUp          bool                `json:"cleaned_up"`
+	BranchDeleted      bool                `json:"branch_deleted"`
+	CleanupWarning     string              `json:"cleanup_warning,omitempty"`
+	CompletedStages    []string            `json:"completed_stages,omitempty"`
+	Continuity         *TaskContinuityView `json:"continuity,omitempty"`
 }
 
 // FinishChange выполняет единый сценарий финализации изменения OpenSpec:
@@ -220,6 +424,11 @@ func FinishChange(ctx context.Context, client *Client, opts FinishChangeOptions)
 			}
 			taskCancel()
 			emitFinishStatusNoteBestEffort(ctx, client, absDir, boundTaskID, change, res, opts.NoLog)
+			contCtx, contCancel := context.WithTimeout(ctx, 3*time.Second)
+			if cont, cErr := client.GetTaskContinuity(contCtx, boundTaskID); cErr == nil && cont != nil {
+				res.Continuity = cont
+			}
+			contCancel()
 		}
 		return res, nil
 	}
@@ -340,6 +549,14 @@ func FinishChange(ctx context.Context, client *Client, opts FinishChangeOptions)
 				res.CompletedStages = append(res.CompletedStages, "sync_local_context")
 			}
 		}
+	}
+
+	if boundTaskID != "" && client != nil && strings.TrimSpace(client.BaseURL) != "" {
+		contCtx, contCancel := context.WithTimeout(ctx, 3*time.Second)
+		if cont, cErr := client.GetTaskContinuity(contCtx, boundTaskID); cErr == nil && cont != nil {
+			res.Continuity = cont
+		}
+		contCancel()
 	}
 
 	if opts.Cleanup {

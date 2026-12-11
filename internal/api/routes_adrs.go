@@ -194,4 +194,6 @@ func registerADRRoutes(api huma.API, deps Dependencies) {
 		out.Body.Deleted = deleted
 		return out, nil
 	})
+
+	registerTaskContinuityRoutes(api, deps)
 }

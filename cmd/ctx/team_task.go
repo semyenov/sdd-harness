@@ -17,12 +17,14 @@ import (
 )
 
 type TeamTaskCmd struct {
-	Mine     TeamMineCmd          `cmd:"" help:"Мои поручения в проекте"`
-	Decision TeamDecisionCmd      `cmd:"" help:"Показать ожидающее подтверждение или сверить принятое решение"`
-	Workflow TeamWorkflowReadCmd  `cmd:"" help:"Прочитать версии, поручения и факты приемки"`
-	Update   TeamWorkflowWriteCmd `cmd:"" help:"Сохранить версию, поручение или результат из JSON"`
-	Open     TeamOpenCmd          `cmd:"" help:"Прочитать командную задачу по проекту и тикету"`
-	Ensure   TeamEnsureCmd        `cmd:"" help:"Создать или повторно открыть задачу с устойчивым UUID"`
+	Mine       TeamMineCmd          `cmd:"" help:"Мои поручения в проекте"`
+	Decision   TeamDecisionCmd      `cmd:"" help:"Показать ожидающее подтверждение или сверить принятое решение"`
+	Workflow   TeamWorkflowReadCmd  `cmd:"" help:"Прочитать версии, поручения и факты приемки"`
+	Update     TeamWorkflowWriteCmd `cmd:"" help:"Сохранить версию, поручение или результат из JSON"`
+	Open       TeamOpenCmd          `cmd:"" help:"Прочитать командную задачу по проекту и тикету"`
+	Ensure     TeamEnsureCmd        `cmd:"" help:"Создать или повторно открыть задачу с устойчивым UUID"`
+	Continuity TeamContinuityCmd    `cmd:"" help:"Показать сводку продолжения (adea3ba4) и 3 факта завершения (0e838558)"`
+	SyncIndex  TeamSyncIndexCmd     `cmd:"" name:"sync-index" help:"Идемпотентно повторить синхронизацию/индексацию спецификации задачи"`
 }
 type TeamMineCmd struct {
 	Project  string `required:"" help:"Устойчивый ключ проекта"`
@@ -66,8 +68,113 @@ func (c *TeamOpenCmd) Run(cli *CLI) error {
 	if err != nil {
 		return err
 	}
+	if cont, cErr := client.GetTaskContinuity(ctx, identity.ID); cErr == nil && cont != nil {
+		var obj map[string]any
+		if uErr := json.Unmarshal(data, &obj); uErr == nil && obj != nil {
+			obj["continuity"] = cont
+			if enriched, mErr := json.Marshal(obj); mErr == nil {
+				fmt.Fprintln(cli.stdout(), string(enriched))
+				return nil
+			}
+		}
+	}
 	fmt.Fprintln(cli.stdout(), string(data))
 	return nil
+}
+
+type TeamContinuityCmd struct {
+	ID       string `help:"UUID, ключ тикета или slug задачи"`
+	Project  string `help:"Устойчивый ключ проекта (используется вместе с --ticket)"`
+	Ticket   string `help:"Ключ задачи в проекте (используется вместе с --project)"`
+	Repo     string `name:"repo" help:"Явный идентификатор репозитория"`
+	AllRepos bool   `name:"all-repos" help:"Отключить автоматическую фильтрацию по текущему репозиторию"`
+	JSON     bool   `name:"json" help:"Вывести сводку в формате JSON"`
+}
+
+func (c *TeamContinuityCmd) Run(cli *CLI) error {
+	ctx := context.Background()
+	client := cli.clientForDirWithRepo(".", c.Repo, c.AllRepos)
+	taskID, err := resolveTeamTaskID(ctx, client, c.ID, c.Project, c.Ticket)
+	if err != nil {
+		return err
+	}
+	cont, err := client.GetTaskContinuity(ctx, taskID)
+	if err != nil {
+		return err
+	}
+	if c.JSON {
+		raw, err := json.MarshalIndent(cont, "", "  ")
+		if err != nil {
+			return err
+		}
+		fmt.Fprintln(cli.stdout(), string(raw))
+		return nil
+	}
+	for _, line := range ctxclient.FormatTaskContinuityLines(cont) {
+		fmt.Fprintln(cli.stdout(), line)
+	}
+	return nil
+}
+
+type TeamSyncIndexCmd struct {
+	ID       string `help:"UUID, ключ тикета или slug задачи"`
+	Project  string `help:"Устойчивый ключ проекта (используется вместе с --ticket)"`
+	Ticket   string `help:"Ключ задачи в проекте (используется вместе с --project)"`
+	Repo     string `name:"repo" help:"Явный идентификатор репозитория"`
+	AllRepos bool   `name:"all-repos" help:"Отключить автоматическую фильтрацию по текущему репозиторию"`
+	JSON     bool   `name:"json" help:"Вывести ответ в формате JSON"`
+}
+
+func (c *TeamSyncIndexCmd) Run(cli *CLI) error {
+	ctx := context.Background()
+	client := cli.clientForDirWithRepo(".", c.Repo, c.AllRepos)
+	taskID, err := resolveTeamTaskID(ctx, client, c.ID, c.Project, c.Ticket)
+	if err != nil {
+		return err
+	}
+	res, err := client.SyncTaskIndex(ctx, taskID)
+	if err != nil {
+		return err
+	}
+	if c.JSON {
+		raw, err := json.MarshalIndent(res, "", "  ")
+		if err != nil {
+			return err
+		}
+		fmt.Fprintln(cli.stdout(), string(raw))
+		return nil
+	}
+	fmt.Fprintf(cli.stdout(), "Sync index: queued=%v retry_triggered=%v already_indexed=%v\n", res.Queued, res.RetryTriggered, res.AlreadyIndexed)
+	if res.RetryError != "" {
+		fmt.Fprintf(cli.stdout(), "Retry error: %s\n", res.RetryError)
+	}
+	for _, line := range ctxclient.FormatTaskContinuityLines(&res.Continuity) {
+		fmt.Fprintln(cli.stdout(), line)
+	}
+	return nil
+}
+
+func resolveTeamTaskID(ctx context.Context, client *ctxclient.Client, id, project, ticket string) (string, error) {
+	if strings.TrimSpace(id) != "" {
+		return strings.TrimSpace(id), nil
+	}
+	if strings.TrimSpace(project) == "" || strings.TrimSpace(ticket) == "" {
+		return "", errors.New("укажите --id либо пару --project и --ticket")
+	}
+	data, err := client.DoJSON(ctx, "GET", "/api/v1/projects/"+url.PathEscape(strings.TrimSpace(project))+"/tickets/"+url.PathEscape(strings.TrimSpace(ticket)), nil)
+	if err != nil {
+		return "", err
+	}
+	var identity struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(data, &identity); err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(identity.ID) == "" {
+		return "", errors.New("задача не найдена")
+	}
+	return identity.ID, nil
 }
 
 type TeamEnsureCmd struct {

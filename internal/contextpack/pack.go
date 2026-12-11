@@ -30,6 +30,9 @@ type Request struct {
 	TaskID               string   `json:"task_id,omitempty"`
 	ProjectID            string   `json:"project_id,omitempty"`
 	RepoName             string   `json:"repo_name,omitempty"`
+	TicketKey            string   `json:"ticket_key,omitempty"`
+	C4Ref                string   `json:"c4_ref,omitempty"`
+	C4Refs               []string `json:"c4_refs,omitempty"`
 	Query                string   `json:"query,omitempty"`
 	SpecSlug             string   `json:"spec_slug,omitempty"`
 	Phase                string   `json:"phase,omitempty"`
@@ -440,21 +443,22 @@ func Assemble(ctx context.Context, repo store.Repository, ov openviking.Publishe
 		}
 	}
 
-	// 6. Релевантные ADR из ADRStore (при наличии project_id или repo_name).
-	if adrStore, ok := repo.(store.ADRStore); ok && (strings.TrimSpace(req.ProjectID) != "" || repoName != "") {
-		filter := contracts.ADRFilter{
-			ProjectID: strings.TrimSpace(req.ProjectID),
-			RepoName:  repoName,
-			Query:     query,
-			Limit:     5,
+	// 6. Релевантные ADR из ADRStore с приоритетом TicketKey и C4Ref (structured + bare fallback).
+	if adrStore, ok := repo.(store.ADRStore); ok {
+		projectID := strings.TrimSpace(req.ProjectID)
+		ticketKey := strings.TrimSpace(req.TicketKey)
+		if (ticketKey == "" || projectID == "") && strings.TrimSpace(req.TaskID) != "" {
+			if taskRec, tErr := repo.GetTask(ctx, strings.TrimSpace(req.TaskID)); tErr == nil && taskRec != nil {
+				if ticketKey == "" {
+					ticketKey = strings.TrimSpace(taskRec.TicketKey)
+				}
+				if projectID == "" {
+					projectID = strings.TrimSpace(taskRec.ProjectKey)
+				}
+			}
 		}
-		adrs, adrErr := adrStore.ListADRs(ctx, filter)
-		if adrErr == nil && len(adrs) == 0 && query != "" {
-			filter.Query = ""
-			adrs, adrErr = adrStore.ListADRs(ctx, filter)
-		}
-		if adrErr == nil && len(adrs) > 0 {
-			out.ADRs = adrs
+		if projectID != "" || repoName != "" || ticketKey != "" || strings.TrimSpace(req.C4Ref) != "" || len(req.C4Refs) > 0 {
+			out.ADRs = selectRelevantADRs(ctx, adrStore, projectID, repoName, ticketKey, req.C4Ref, req.C4Refs, out.Spec, query, 5)
 		}
 	}
 
@@ -492,6 +496,138 @@ func extractCandidatePath(m store.MaterialRecord) string {
 		}
 	}
 	return m.VikingURI
+}
+
+func selectRelevantADRs(
+	ctx context.Context,
+	adrStore store.ADRStore,
+	projectID, repoName, ticketKey, c4Ref string,
+	c4Refs []string,
+	spec *store.SpecRecord,
+	query string,
+	maxADRs int,
+) []contracts.ADR {
+	if maxADRs <= 0 {
+		maxADRs = 5
+	}
+	var result []contracts.ADR
+	seen := make(map[string]struct{}, maxADRs)
+	appendUnique := func(items []contracts.ADR) {
+		for _, item := range items {
+			if len(result) >= maxADRs {
+				return
+			}
+			if _, dup := seen[item.ID]; dup {
+				continue
+			}
+			seen[item.ID] = struct{}{}
+			result = append(result, item)
+		}
+	}
+
+	// 1. Exact TicketKey match (project-isolated when projectID is set).
+	if ticketKey != "" {
+		if items, err := adrStore.ListADRs(ctx, contracts.ADRFilter{
+			ProjectID: projectID,
+			TicketKey: ticketKey,
+			Limit:     maxADRs,
+		}); err == nil {
+			appendUnique(items)
+		}
+	}
+
+	// 2. Targeted C4Ref candidates (explicit + spec/repo derived, structured + bare fallback).
+	candidates := buildADRC4Candidates(c4Ref, c4Refs, repoName, spec)
+	for _, ref := range candidates {
+		if len(result) >= maxADRs {
+			break
+		}
+		if items, err := adrStore.ListADRs(ctx, contracts.ADRFilter{
+			ProjectID: projectID,
+			C4Ref:     ref,
+			Limit:     maxADRs - len(result),
+		}); err == nil {
+			appendUnique(items)
+		}
+	}
+
+	// 3. Query-filtered ADRs within project/repo scope.
+	if len(result) < maxADRs && (projectID != "" || repoName != "") {
+		filter := contracts.ADRFilter{
+			ProjectID: projectID,
+			RepoName:  repoName,
+			Query:     query,
+			Limit:     maxADRs - len(result),
+		}
+		if items, err := adrStore.ListADRs(ctx, filter); err == nil {
+			appendUnique(items)
+		}
+		// 4. Fallback to unscoped project/repo ADRs only if nothing matched yet.
+		if len(result) == 0 && query != "" {
+			filter.Query = ""
+			filter.Limit = maxADRs
+			if items, err := adrStore.ListADRs(ctx, filter); err == nil {
+				appendUnique(items)
+			}
+		}
+	}
+
+	return result
+}
+
+func buildADRC4Candidates(c4Ref string, c4Refs []string, repoName string, spec *store.SpecRecord) []string {
+	seen := make(map[string]struct{})
+	var out []string
+	add := func(v string) {
+		v = strings.TrimSpace(v)
+		if v == "" {
+			return
+		}
+		key := strings.ToLower(v)
+		if _, dup := seen[key]; dup {
+			return
+		}
+		seen[key] = struct{}{}
+		out = append(out, v)
+	}
+	addWithBare := func(raw string) {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			return
+		}
+		add(raw)
+		if prefix, rest, ok := strings.Cut(raw, ":"); ok {
+			switch strings.ToLower(strings.TrimSpace(prefix)) {
+			case "c2", "c3", "spec":
+				if idx := strings.LastIndex(rest, ":"); idx >= 0 && idx+1 < len(rest) {
+					add(rest[idx+1:])
+				} else {
+					add(rest)
+				}
+			case "repo":
+				add(rest)
+			}
+		}
+	}
+	addWithBare(c4Ref)
+	for _, r := range c4Refs {
+		addWithBare(r)
+	}
+	if spec != nil && strings.TrimSpace(spec.Slug) != "" {
+		slug := strings.TrimSpace(spec.Slug)
+		specRepo := strings.TrimSpace(spec.RepoName)
+		if specRepo == "" {
+			specRepo = strings.TrimSpace(repoName)
+		}
+		if specRepo != "" {
+			add("spec:" + specRepo + ":" + slug)
+		}
+		add(slug)
+	}
+	if strings.TrimSpace(repoName) != "" {
+		add("repo:" + strings.TrimSpace(repoName))
+	}
+	return out
 }
 
 // OrderUShaped reorders context pack materials into a U-shaped relevance curve

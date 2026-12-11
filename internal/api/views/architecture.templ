@@ -25,6 +25,7 @@ type ArchRepoCard struct {
 	SpecsURL      string
 	Dependencies  []ArchRepoDep
 	UsedBy        []ArchRepoDep
+	ADRs          []RelatedADRItem
 	DriftedCount  int
 }
 
@@ -57,6 +58,7 @@ type ArchC3Component struct {
 	Description      string
 	Packages         []string
 	Specs            []ArchSpecLink
+	ADRs             []RelatedADRItem
 	AllowedImports   []string
 	StdlibOnly       bool
 }
@@ -95,6 +97,7 @@ type ArchitecturePageData struct {
 	HasC2View         bool
 	HasC3View         bool
 	C3Components      []ArchC3Component
+	RelevantADRs      []RelatedADRItem
 	ViewC2URL         string
 	ViewC3URL         string
 	ViewLandscapeURL  string
@@ -207,6 +210,20 @@ templ archC3ComponentList(components []ArchC3Component, containerFilter string, 
 							<span class="text-muted">Спецификации:</span>
 							for _, sp := range c.Specs {
 								<a class="inline-flex items-center px-2 py-0.5 rounded-md bg-card border border-border text-link hover:underline no-underline font-mono text-[11px]" href={ templ.SafeURL(sp.URL) }>{ sp.Slug }</a>
+							}
+						</div>
+					}
+					if len(c.ADRs) > 0 {
+						<div class="flex flex-wrap items-center gap-1.5 mt-0.5 text-[11.5px]" data-c3-adrs="true">
+							<span class="text-muted">ADR:</span>
+							for _, adr := range c.ADRs {
+								<a class="inline-flex items-center px-2 py-0.5 rounded-md bg-accent-soft text-accent border border-accent-border/40 hover:underline no-underline font-mono text-[11px]" href={ templ.SafeURL(adr.URLPath) }>
+									if adr.ADRNumber != "" {
+										ADR-{ adr.ADRNumber }
+									} else {
+										{ adr.Title }
+									}
+								</a>
 							}
 						</div>
 					}
@@ -376,6 +393,20 @@ templ ArchitecturePage(data ArchitecturePageData, assets AssetPaths) {
 										}
 									</div>
 								}
+								if len(repo.ADRs) > 0 {
+									<div class="flex flex-wrap items-center gap-1.5 text-[12px] text-muted" data-repo-adrs="true">
+										<span>ADR:</span>
+										for _, adr := range repo.ADRs {
+											<a class="inline-flex items-center px-2 py-0.5 rounded-full bg-accent-soft text-accent border border-accent-border/40 hover:underline no-underline font-mono text-[11px]" href={ templ.SafeURL(adr.URLPath) }>
+												if adr.ADRNumber != "" {
+													ADR-{ adr.ADRNumber } · { adr.Title }
+												} else {
+													{ adr.Title }
+												}
+											</a>
+										}
+									</div>
+								}
 							</div>
 							<div class="px-4 py-2 bg-surface/20 border-t border-border flex items-center justify-between gap-3 text-[12px] text-muted">
 								<div class="flex flex-wrap items-center gap-2">
@@ -392,6 +423,27 @@ templ ArchitecturePage(data ArchitecturePageData, assets AssetPaths) {
 						</li>
 					}
 				</ul>
+				if len(data.RelevantADRs) > 0 {
+					<section class="rounded-xl border border-border bg-card mt-5 overflow-hidden" data-arch-adrs="true" aria-label="Связанные архитектурные решения (ADR)">
+						<div class="px-4 py-2.5 bg-surface/40 border-b border-border flex items-center justify-between gap-2">
+							<h2 class="text-[13px] font-semibold text-text-strong m-0">Архитектурные решения (ADR)</h2>
+							<span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] leading-none bg-surface border border-border text-muted">{ strconv.Itoa(len(data.RelevantADRs)) }</span>
+						</div>
+						<ul class="list-none m-0 p-0 divide-y divide-border text-[13px]">
+							for _, adr := range data.RelevantADRs {
+								<li class="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
+									<div class="min-w-0 flex flex-wrap items-center gap-2">
+										if adr.ADRNumber != "" {
+											<span class="font-mono text-[11.5px] font-semibold text-muted">ADR-{ adr.ADRNumber }</span>
+										}
+										<a class="font-medium text-link hover:underline no-underline" href={ templ.SafeURL(adr.URLPath) }>{ adr.Title }</a>
+									</div>
+									<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-surface text-muted border border-border">{ adr.StatusLabel }</span>
+								</li>
+							}
+						</ul>
+					</section>
+				}
 				<section class="rounded-xl border border-border bg-card mt-6 overflow-hidden" x-data="sidebarNav">
 					<button type="button" x-on:click="toggle" :aria-expanded="open" class="w-full px-4 py-3 flex items-center justify-between gap-3 text-left bg-transparent border-0 cursor-pointer hover:bg-surface/50 transition-colors">
 						<span class="text-[13px] font-semibold text-text-strong">Экспорт диаграммы (Mermaid)</span>

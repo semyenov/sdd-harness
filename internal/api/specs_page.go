@@ -842,6 +842,7 @@ func renderSpecDetailPage(
 	}
 	linkedContainers, linkedComponents := buildSpecArchLinks(spec, registeredRepos)
 	consumerRepos := loadSpecConsumerRepos(ctx, deps.Repo, spec, registeredRepos)
+	relevantADRs := loadSpecRelevantADRs(ctx, deps.Repo, spec, registeredRepos, linkedContainers, linkedComponents)
 
 	renderTempl(w, ctx, http.StatusOK, views.SpecDetailPage(views.SpecDetailPageData{
 		Shell:               toViewNavShell(shell),
@@ -869,6 +870,7 @@ func renderSpecDetailPage(
 		LinkedContainers:    linkedContainers,
 		LinkedComponents:    linkedComponents,
 		ConsumerRepos:       consumerRepos,
+		RelevantADRs:        relevantADRs,
 		RelatedDecisions:    relatedDecisions,
 		CanOpenDecision:     canOpenDecision,
 		CanonicalPath:       canonicalPath,
@@ -970,6 +972,52 @@ func nonEmptyPrefix(prefix, val string) string {
 		return ""
 	}
 	return prefix + val
+}
+
+func loadSpecRelevantADRs(ctx context.Context, repo store.Repository, spec *store.SpecRecord, registeredRepos []store.RepositoryRecord, containers []views.SpecArchLink, components []views.SpecArchComponentLink) []views.RelatedADRItem {
+	if repo == nil || spec == nil {
+		return nil
+	}
+	projectID := strings.TrimSpace(spec.ProjectID)
+	if projectID == "" && strings.TrimSpace(spec.RepoName) != "" {
+		if p, _, ok := resolveRepoCanonicalSegments(spec.RepoName, registeredRepos); ok {
+			projectID = p
+		}
+	}
+	allADRs, err := repo.ListADRs(ctx, contracts.ADRFilter{
+		ProjectID: projectID,
+		Limit:     100,
+	})
+	if err != nil || len(allADRs) == 0 {
+		return nil
+	}
+	c2Set := make(map[string]bool, len(containers))
+	for _, c := range containers {
+		c2Set[strings.ToLower(strings.TrimSpace(c.ID))] = true
+	}
+	c3Set := make(map[string]bool, len(components))
+	for _, c := range components {
+		c3Set[strings.ToLower(strings.TrimSpace(c.ID))] = true
+	}
+	var matched []contracts.ADR
+	for _, a := range allADRs {
+		if adrMatchesSpec(a, spec.RepoName, spec.Slug, c2Set, c3Set) {
+			matched = append(matched, a)
+		}
+	}
+	sortADRsDeterministic(matched)
+	out := make([]views.RelatedADRItem, 0, len(matched))
+	for _, a := range matched {
+		out = append(out, views.RelatedADRItem{
+			ID:          a.ID,
+			ADRNumber:   formatADRNumber(a.ADRNumber),
+			Title:       a.Title,
+			Status:      string(a.Status),
+			StatusLabel: adrStatusLabel(a.Status),
+			URLPath:     "/adrs/" + url.PathEscape(a.ID),
+		})
+	}
+	return out
 }
 
 func filterSpecsByProjectScope(allSpecs []store.SpecRecord, repos []store.RepositoryRecord, projectID string) []store.SpecRecord {

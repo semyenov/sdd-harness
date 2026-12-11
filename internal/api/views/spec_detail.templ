@@ -84,6 +84,7 @@ type SpecDetailPageData struct {
 	LinkedContainers    []SpecArchLink
 	LinkedComponents    []SpecArchComponentLink
 	ConsumerRepos       []SpecConsumerRepo
+	RelevantADRs        []RelatedADRItem
 	RelatedDecisions    []RelatedDecisionItem
 	CanOpenDecision     bool
 	CanonicalPath       string
@@ -239,6 +240,24 @@ templ SpecDetailPage(data SpecDetailPageData, assets AssetPaths) {
 									</div>
 								}
 							</div>
+						</section>
+					}
+					if len(data.RelevantADRs) > 0 {
+						<section class="mt-6" data-spec-adrs="true" aria-label="Связанные ADR">
+							<h2 class="text-[11px] font-semibold uppercase tracking-[0.07em] text-muted mt-0 mb-3">Связанные ADR</h2>
+							<ul class="list-none m-0 p-0 divide-y divide-border rounded-lg border border-border bg-card overflow-hidden">
+								for _, adr := range data.RelevantADRs {
+									<li class="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-[13px]">
+										<div class="min-w-0 flex flex-wrap items-center gap-2">
+											if adr.ADRNumber != "" {
+												<span class="font-mono text-[11.5px] font-semibold text-muted">ADR-{ adr.ADRNumber }</span>
+											}
+											<a href={ templ.SafeURL(adr.URLPath) } class="font-medium text-link hover:underline no-underline">{ adr.Title }</a>
+										</div>
+										<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-surface text-muted border border-border">{ adr.StatusLabel }</span>
+									</li>
+								}
+							</ul>
 						</section>
 					}
 					if len(data.RelatedDecisions) > 0 {

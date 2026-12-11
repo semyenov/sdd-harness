@@ -157,6 +157,60 @@ type ThreadSubscription struct {
 	SubscriberKind    string
 }
 
+// ThreadContinuityDecisionView describes an active or historical decision in the continuity banner.
+type ThreadContinuityDecisionView struct {
+	Status      string
+	Verdict     string
+	SnapshotRef string
+	ShortRef    string
+	ActorName   string
+	Title       string
+	URLPath     string
+}
+
+// ThreadContinuityFactView describes one of the 3 verifiable completion facts (0e838558).
+type ThreadContinuityFactView struct {
+	Key         string
+	Label       string
+	Status      string
+	StatusLabel string
+	RepoID      string
+	Detail      string
+	Source      string
+	LastError   string
+}
+
+// ThreadContinuityView holds read-time continuity (adea3ba4) and completion facts (0e838558) for /tasks/{id}.
+type ThreadContinuityView struct {
+	State                   string
+	CurrentSnapshotRef      string
+	CurrentSnapshotShort    string
+	CurrentSnapshotSource   string
+	ActiveDecision          *ThreadContinuityDecisionView
+	HistoricalDecision      *ThreadContinuityDecisionView
+	VerificationSummary     string
+	VerificationPassed      bool
+	HasVerification         bool
+	NextStepCode            string
+	NextStepLabel           string
+	NextStepDescription     string
+	NextStepActionLabel     string
+	NextStepActionURL       string
+	EligibleActors          []string
+	FinalCommitSHA          string
+	FinalCommitShort        string
+	FinalCommitRepo         string
+	FinalCommitURL          string
+	MissingConfirmations    []string
+	AcceptanceStatus        string
+	AcceptanceStatusLabel   string
+	SearchAvailability      string
+	SearchAvailabilityLabel string
+	Facts                   []ThreadContinuityFactView
+	CanRetrySync            bool
+	RetrySourceName         string
+}
+
 // ThreadPageData holds all typed view data for GET /tasks/{id}.
 type ThreadPageData struct {
 	Shell                 NavShell
@@ -173,6 +227,8 @@ type ThreadPageData struct {
 	AudienceLabel         string
 	PipelineSteps         []ThreadPipelineStep
 	NextAction            *ThreadNextAction
+	Continuity            *ThreadContinuityView
+	RelevantADRs          []RelatedADRItem
 	ActiveAgents          []ThreadActiveAgent
 	View                  string
 	ViewAllURL            string
@@ -349,6 +405,19 @@ func threadBranchOrWorktree(ag ThreadActiveAgent) string {
 	return ag.WorktreeKey
 }
 
+func threadFactStatusBadgeClass(status string) string {
+	switch status {
+	case "confirmed", "accepted", "ready":
+		return "inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-ok-bg text-ok-text border border-ok-border"
+	case "failed":
+		return "inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-danger-bg text-danger border border-danger-border"
+	case "queued", "pending", "in_review":
+		return "inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-warn-bg text-warn-text border border-warn-border"
+	default:
+		return "inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-surface text-muted border border-border"
+	}
+}
+
 templ ThreadPage(data ThreadPageData, assets AssetPaths) {
 	@BaseLayout(LayoutConfig{
 		Title:     data.TaskLabel + " · " + data.TaskTitle + " — CTX",
@@ -446,6 +515,137 @@ templ ThreadPage(data ThreadPageData, assets AssetPaths) {
 					</div>
 
 					@TOCMobile(data.TOC)
+
+					if data.Continuity != nil {
+						<section class="mb-4 rounded-xl border border-border bg-card overflow-hidden" data-task-continuity="true" data-continuity-state={ data.Continuity.State } aria-label="Сводка продолжения работы">
+							<div class="px-4 py-2.5 bg-surface/40 border-b border-border flex flex-wrap items-center justify-between gap-2">
+								<div class="flex flex-wrap items-center gap-2 text-[12.5px]">
+									<strong class="text-text-strong">Кто продолжает и на основании какого решения</strong>
+									if data.Continuity.CurrentSnapshotShort != "" {
+										<span class="inline-flex items-center px-2 py-0.5 rounded-full font-mono text-[11px] bg-surface text-text-strong border border-border">Снимок: { data.Continuity.CurrentSnapshotShort }</span>
+									}
+								</div>
+								if data.Continuity.NextStepActionURL != "" && data.Continuity.NextStepActionLabel != "" {
+									<a href={ templ.SafeURL(data.Continuity.NextStepActionURL) } class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-accent hover:bg-accent-hover text-accent-text text-[12px] font-semibold no-underline shrink-0" data-continuity-action-link="true">{ data.Continuity.NextStepActionLabel } @templ.Raw("&rarr;")</a>
+								}
+							</div>
+							<div class="p-4 space-y-2.5 text-[12.5px]">
+								if data.Continuity.NextStepLabel != "" {
+									<div class="flex flex-wrap items-baseline gap-2">
+										<span class="text-muted">Следующий шаг:</span>
+										<strong class="text-text-strong">{ data.Continuity.NextStepLabel }</strong>
+									</div>
+								}
+								if data.Continuity.NextStepDescription != "" {
+									<p class="m-0 text-muted">{ data.Continuity.NextStepDescription }</p>
+								}
+								if len(data.Continuity.EligibleActors) > 0 {
+									<div class="flex flex-wrap items-center gap-1.5">
+										<span class="text-muted">Может выполнить:</span>
+										for _, actor := range data.Continuity.EligibleActors {
+											<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11.5px] bg-surface text-text-strong border border-border">{ actor }</span>
+										}
+									</div>
+								}
+								if data.Continuity.FinalCommitSHA != "" {
+									<div class="flex flex-wrap items-center gap-2" data-continuity-final-commit="true">
+										<span class="text-muted">Итоговый коммит:</span>
+										<code class="font-mono text-[12px] text-text-strong">{ data.Continuity.FinalCommitSHA }</code>
+										if data.Continuity.FinalCommitRepo != "" {
+											<span class="text-muted font-mono text-[11.5px]">({ data.Continuity.FinalCommitRepo })</span>
+										}
+									</div>
+								}
+								if data.Continuity.ActiveDecision != nil {
+									<div class="flex flex-wrap items-center gap-2" data-continuity-active-decision="true">
+										<span class="text-muted">Действующее решение:</span>
+										if data.Continuity.ActiveDecision.URLPath != "" {
+											<a href={ templ.SafeURL(data.Continuity.ActiveDecision.URLPath) } class="font-medium text-link hover:underline no-underline">{ data.Continuity.ActiveDecision.Title }</a>
+										} else {
+											<strong class="text-text-strong">{ data.Continuity.ActiveDecision.Title }</strong>
+										}
+										if data.Continuity.ActiveDecision.ShortRef != "" {
+											<code class="font-mono text-[11.5px]">{ data.Continuity.ActiveDecision.ShortRef }</code>
+										}
+										if data.Continuity.ActiveDecision.ActorName != "" {
+											<span class="text-muted">({ data.Continuity.ActiveDecision.ActorName })</span>
+										}
+									</div>
+								}
+								if data.Continuity.HistoricalDecision != nil {
+									<div class="flex flex-wrap items-center gap-2 text-muted" data-continuity-historical-decision="true">
+										<span>Историческое решение:</span>
+										if data.Continuity.HistoricalDecision.URLPath != "" {
+											<a href={ templ.SafeURL(data.Continuity.HistoricalDecision.URLPath) } class="text-link hover:underline no-underline">{ data.Continuity.HistoricalDecision.Title }</a>
+										} else {
+											<span>{ data.Continuity.HistoricalDecision.Title }</span>
+										}
+										if data.Continuity.HistoricalDecision.ShortRef != "" {
+											<code class="font-mono text-[11.5px]">{ data.Continuity.HistoricalDecision.ShortRef }</code>
+										}
+									</div>
+								}
+								if data.Continuity.HasVerification {
+									<div class="flex flex-wrap items-center gap-2">
+										<span class="text-muted">Проверка:</span>
+										<span class={ threadFactStatusBadgeClass(map[bool]string{true: "confirmed", false: "failed"}[data.Continuity.VerificationPassed]) }>{ data.Continuity.VerificationSummary }</span>
+									</div>
+								}
+								if len(data.Continuity.MissingConfirmations) > 0 {
+									<div class="rounded-lg border border-warn-border bg-warn-bg/20 px-3 py-2 text-[12px] text-warn-text" data-continuity-missing="true">
+										<strong>Отсутствующие подтверждения:</strong>
+										<ul class="m-0 mt-1 pl-4 space-y-0.5">
+											for _, msg := range data.Continuity.MissingConfirmations {
+												<li>{ msg }</li>
+											}
+										</ul>
+									</div>
+								}
+							</div>
+						</section>
+
+						if len(data.Continuity.Facts) > 0 {
+							<section id="completion-facts" class="mb-4 rounded-xl border border-border bg-card overflow-hidden" data-completion-facts="true" aria-label="Факты завершения задачи">
+								<div class="px-4 py-2.5 bg-surface/40 border-b border-border flex flex-wrap items-center justify-between gap-2">
+									<div class="flex flex-wrap items-center gap-2 text-[12.5px]">
+										<strong class="text-text-strong">Факты завершения</strong>
+										<span class={ threadFactStatusBadgeClass(data.Continuity.AcceptanceStatus) } data-acceptance-status={ data.Continuity.AcceptanceStatus }>Принятие: { data.Continuity.AcceptanceStatusLabel }</span>
+										<span class={ threadFactStatusBadgeClass(data.Continuity.SearchAvailability) } data-search-availability={ data.Continuity.SearchAvailability }>Поиск: { data.Continuity.SearchAvailabilityLabel }</span>
+									</div>
+									if data.Continuity.CanRetrySync {
+										<form method="post" action={ templ.SafeURL("/tasks/" + data.TaskID + "/sync-index") } class="m-0" data-retry-sync-form="true">
+											<input type="hidden" name="csrf_token" value={ data.CSRFToken }/>
+											<button type="submit" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-border bg-card hover:bg-surface text-text-strong text-[12px] font-medium cursor-pointer transition-colors">Повторить индексацию</button>
+										</form>
+									}
+								</div>
+								<ul class="list-none m-0 p-0 divide-y divide-border text-[12.5px]">
+									for _, fact := range data.Continuity.Facts {
+										<li class="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2" data-completion-fact={ fact.Key } data-fact-status={ fact.Status }>
+											<div class="min-w-0 space-y-0.5">
+												<div class="flex flex-wrap items-center gap-2">
+													<strong class="text-text-strong">{ fact.Label }</strong>
+													if fact.RepoID != "" {
+														<code class="font-mono text-[11px] text-muted">{ fact.RepoID }</code>
+													}
+													if fact.Source != "" {
+														<span class="text-[11.5px] text-muted">({ fact.Source })</span>
+													}
+												</div>
+												if fact.Detail != "" {
+													<div class="font-mono text-[11.5px] text-muted break-words">{ fact.Detail }</div>
+												}
+												if fact.LastError != "" {
+													<div class="text-[11.5px] text-danger break-words">{ fact.LastError }</div>
+												}
+											</div>
+											<span class={ threadFactStatusBadgeClass(fact.Status) }>{ fact.StatusLabel }</span>
+										</li>
+									}
+								</ul>
+							</section>
+						}
+					}
 
 					<section class="mb-5">
 						if data.TaskDescriptionHTML != "" {
@@ -799,6 +999,33 @@ templ ThreadPage(data ThreadPageData, assets AssetPaths) {
 								}
 							</div>
 						}
+					</section>
+				}
+
+				if len(data.RelevantADRs) > 0 {
+					<section id="task-adrs" class="rounded-lg border border-border bg-card p-4 space-y-2.5" data-task-adrs="true" aria-label="Связанные ADR">
+						<div class="pb-2 border-b border-border flex items-center justify-between gap-2">
+							<h2 class="text-[11px] font-semibold uppercase tracking-[0.07em] text-muted m-0">Связанные ADR</h2>
+							@badge.Badge(badge.Props{Variant: badge.VariantOutline, Class: "min-w-[20px] h-5 px-1 normal-nums rounded-full text-[11px] font-semibold leading-none bg-surface text-muted border-border"}) {
+								{ strconv.Itoa(len(data.RelevantADRs)) }
+							}
+						</div>
+						<ul class="m-0 p-0 list-none space-y-2 text-[12px]">
+							for _, adr := range data.RelevantADRs {
+								<li class="flex flex-col gap-0.5 min-w-0">
+									<div class="flex items-center justify-between gap-2 min-w-0">
+										<a href={ templ.SafeURL(adr.URLPath) } class="font-medium text-link hover:underline no-underline truncate">
+											if adr.ADRNumber != "" {
+												ADR-{ adr.ADRNumber } · { adr.Title }
+											} else {
+												{ adr.Title }
+											}
+										</a>
+										<span class="text-[10.5px] text-muted shrink-0">{ adr.StatusLabel }</span>
+									</div>
+								</li>
+							}
+						</ul>
 					</section>
 				}
 
