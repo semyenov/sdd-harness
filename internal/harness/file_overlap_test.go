@@ -309,3 +309,82 @@ func TestFileOverlapClearedAfterWorktreeRemovalAndShownInGuidance(t *testing.T) 
 		t.Fatalf("expected allow after removing feat-a, got %+v", allowAfterRemove)
 	}
 }
+
+func TestCheckFileOverlapConflictApplyPatchMultiFile(t *testing.T) {
+	eng, err := harness.NewEngine(harness.EngineCallbacks{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := initOverlapGitRepo(t)
+	const peerTaskA = "11111111-2222-3333-4444-555555555555"
+	const peerTaskB = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+	wtA := addOverlapWorktree(t, repo, "feat-a", "feat/a", "a", peerTaskA, "agy", "sess-a")
+	wtB := addOverlapWorktree(t, repo, "feat-b", "feat/b", "b", peerTaskB, "codex", "sess-b")
+
+	inboxA := filepath.Join(wtA, "internal", "api", "inbox_page.go")
+	if err := os.WriteFile(inboxA, []byte("package api\n// edited by A\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	postA := eng.Handle(context.Background(), hookwire.Request{
+		Agent:     hookwire.AgentAgy,
+		Event:     hookwire.EventPostTool,
+		SessionID: "sess-a",
+		CWD:       wtA,
+		ToolName:  "edit_file",
+		ToolArgs:  map[string]any{"path": "internal/api/inbox_page.go"},
+	})
+	if postA.Decision != hookwire.DecisionAllow {
+		t.Fatalf("expected PostToolUse in feat-a allowed, got %+v", postA)
+	}
+
+	// Multi-file apply_patch touching non-conflicting team_page.go AND conflicting inbox_page.go must be denied.
+	denyPatch := eng.Handle(context.Background(), hookwire.Request{
+		Agent:     hookwire.AgentCodex,
+		Event:     hookwire.EventPreTool,
+		SessionID: "sess-b",
+		CWD:       wtB,
+		ToolName:  "apply_patch",
+		ToolArgs: map[string]any{
+			"input": "*** Begin Patch\n*** Update File: internal/api/team_page.go\n@@\n+ok\n*** Update File: internal/api/inbox_page.go\n@@\n+conflict\n*** End Patch\n",
+		},
+	})
+	if denyPatch.Decision != hookwire.DecisionDeny || denyPatch.Status != "file_overlap_conflict" {
+		t.Fatalf("expected file_overlap_conflict deny for apply_patch, got %+v", denyPatch)
+	}
+	if !strings.Contains(denyPatch.Reason, "feat/a") || !strings.Contains(denyPatch.Reason, peerTaskA) {
+		t.Fatalf("expected peer metadata in reason, got %q", denyPatch.Reason)
+	}
+	for _, forbidden := range []string{repo, wtA, wtB, ".worktrees"} {
+		if strings.Contains(denyPatch.Reason, forbidden) {
+			t.Fatalf("reason must not leak host path %q, got %q", forbidden, denyPatch.Reason)
+		}
+	}
+
+	// Slice paths argument touching conflicting file must also be denied.
+	denySlice := eng.Handle(context.Background(), hookwire.Request{
+		Agent:     hookwire.AgentCodex,
+		Event:     hookwire.EventPreTool,
+		SessionID: "sess-b",
+		CWD:       wtB,
+		ToolName:  "edit_file",
+		ToolArgs:  map[string]any{"paths": []any{"internal/api/team_page.go", "internal/api/inbox_page.go"}},
+	})
+	if denySlice.Decision != hookwire.DecisionDeny || denySlice.Status != "file_overlap_conflict" {
+		t.Fatalf("expected file_overlap_conflict deny for slice paths, got %+v", denySlice)
+	}
+
+	// apply_patch touching only non-conflicting team_page.go is allowed.
+	allowPatch := eng.Handle(context.Background(), hookwire.Request{
+		Agent:     hookwire.AgentCodex,
+		Event:     hookwire.EventPreTool,
+		SessionID: "sess-b",
+		CWD:       wtB,
+		ToolName:  "apply_patch",
+		ToolArgs: map[string]any{
+			"input": "*** Begin Patch\n*** Update File: internal/api/team_page.go\n@@\n+ok\n*** End Patch\n",
+		},
+	})
+	if allowPatch.Decision != hookwire.DecisionAllow {
+		t.Fatalf("expected non-overlapping apply_patch allowed, got %+v", allowPatch)
+	}
+}
