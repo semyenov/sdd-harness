@@ -21,6 +21,14 @@ func parseADRUUID(raw string) (string, error) {
 	return parsed.String(), nil
 }
 
+func parseADRUUIDOptional(raw string) (string, bool) {
+	parsed, err := uuid.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return "", false
+	}
+	return parsed.String(), true
+}
+
 func marshalJSONOrDefault(v any, def string) ([]byte, error) {
 	if v == nil {
 		return []byte(def), nil
@@ -486,12 +494,12 @@ RETURNING from_adr_id::text, to_adr_id::text, kind, created_at`
 }
 
 func (p *PGStore) DeleteADRLink(ctx context.Context, fromID, toID string, kind contracts.ADRLinkKind) (bool, error) {
-	fromUUID, err := parseADRUUID(fromID)
-	if err != nil {
+	fromUUID, ok := parseADRUUIDOptional(fromID)
+	if !ok {
 		return false, nil
 	}
-	toUUID, err := parseADRUUID(toID)
-	if err != nil {
+	toUUID, ok := parseADRUUIDOptional(toID)
+	if !ok {
 		return false, nil
 	}
 	tag, err := p.pool.Exec(ctx,
