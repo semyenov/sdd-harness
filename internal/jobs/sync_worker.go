@@ -50,6 +50,15 @@ type SyncAllArgs struct{}
 
 func (SyncAllArgs) Kind() string { return "source_sync_all" }
 
+func (SyncAllArgs) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{
+		MaxAttempts: 3,
+		UniqueOpts: river.UniqueOpts{
+			ByPeriod: 30 * time.Second,
+		},
+	}
+}
+
 // ReconcilePublicationsArgs повторяет ожидающие намерения и периодически согласует авторитетные проекции.
 type ReconcilePublicationsArgs struct{}
 

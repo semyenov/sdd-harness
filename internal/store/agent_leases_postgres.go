@@ -206,6 +206,7 @@ func (s *PGStore) AcquireOrHeartbeatAgentLease(ctx context.Context, lease AgentL
 		return stored, nil
 	}
 	if errors.Is(err, ErrNotFound) {
+		_ = tx.Rollback(ctx)
 		existing, gErr := s.GetAgentLease(ctx, lease.WorktreeKey)
 		if gErr != nil {
 			return AgentLease{}, gErr
@@ -276,6 +277,7 @@ func (s *PGStore) ReleaseAgentLease(ctx context.Context, worktreeKey string, cal
 		return released, nil
 	}
 	if errors.Is(err, ErrNotFound) {
+		_ = tx.Rollback(ctx)
 		existing, gErr := s.GetAgentLease(ctx, key)
 		if gErr != nil {
 			return AgentLease{}, gErr

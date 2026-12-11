@@ -21,14 +21,24 @@ var migrationsFS embed.FS
 
 // RunMigrations применяет SQL-миграции goose и миграции очереди River к PostgreSQL 17.
 func RunMigrations(ctx context.Context, pool *pgxpool.Pool) error {
-	goose.SetBaseFS(migrationsFS)
-	if err := goose.SetDialect("postgres"); err != nil {
-		return fmt.Errorf("set goose dialect: %w", err)
+	subFS, err := fs.Sub(migrationsFS, "migrations")
+	if err != nil {
+		return fmt.Errorf("open embedded migrations dir: %w", err)
 	}
 	db := stdlib.OpenDBFromPool(pool)
 	defer func() { _ = db.Close() }()
 
-	if err := goose.UpContext(ctx, db, "migrations", goose.WithAllowMissing()); err != nil {
+	provider, err := goose.NewProvider(
+		goose.DialectPostgres,
+		db,
+		subFS,
+		goose.WithAllowOutofOrder(true),
+		goose.WithDisableGlobalRegistry(true),
+	)
+	if err != nil {
+		return fmt.Errorf("init goose provider: %w", err)
+	}
+	if _, err := provider.Up(ctx); err != nil {
 		return fmt.Errorf("run goose migrations: %w", err)
 	}
 

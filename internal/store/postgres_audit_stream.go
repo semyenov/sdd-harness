@@ -89,6 +89,9 @@ func (s *PGStore) InsertAuditV1Batch(ctx context.Context, producerID, actorID st
 	acks := make([]AuditV1AckItem, 0, len(items))
 	for _, it := range items {
 		ev := it.Event
+		if ev.ActorID != actorID {
+			return nil, ErrProducerForbidden
+		}
 		tag, err := tx.Exec(ctx, `
 			INSERT INTO audit_events (
 				occurred_at, actor_id, agent_kind, session_id, phase, hook_event,

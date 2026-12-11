@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -15,6 +16,14 @@ import (
 )
 
 // Срез 3: recovery.v1 снимки, страницы и аренды
+
+func recoverySpecURI(repoName, slug string) string {
+	repo := strings.TrimSpace(repoName)
+	if repo != "" {
+		return "spec://" + repo + "/" + slug
+	}
+	return "spec://" + slug
+}
 
 func (s *PGStore) CreateRecoverySnapshot(ctx context.Context, actorID, scope string, pageSize int, leaseTTL, maxLeaseTTL time.Duration) (*RecoverySnapshotMeta, error) {
 	if scope != "all" {
@@ -104,23 +113,23 @@ func (s *PGStore) CreateRecoverySnapshot(ctx context.Context, actorID, scope str
 	mRows.Close()
 
 	sRows, err := tx.Query(ctx, `
-		SELECT id, slug, title, status, revision, current_sha256, COALESCE(approved_sha256, '')
-		FROM specs ORDER BY slug ASC
+		SELECT id, repo_name, slug, title, status, revision, current_sha256, COALESCE(approved_sha256, '')
+		FROM specs ORDER BY repo_name ASC, slug ASC
 	`)
 	if err != nil {
 		return nil, err
 	}
 	for sRows.Next() {
-		var id, slug, title, status, curSHA, appSHA string
+		var id, repoName, slug, title, status, curSHA, appSHA string
 		var rev int64
-		if err := sRows.Scan(&id, &slug, &title, &status, &rev, &curSHA, &appSHA); err != nil {
+		if err := sRows.Scan(&id, &repoName, &slug, &title, &status, &rev, &curSHA, &appSHA); err != nil {
 			sRows.Close()
 			return nil, err
 		}
 		items = append(items, RecoveryItem{
-			Kind: "spec", URI: "spec://" + slug, State: "present",
+			Kind: "spec", URI: recoverySpecURI(repoName, slug), State: "present",
 			Value: map[string]any{
-				"id": id, "slug": slug, "title": title, "status": status,
+				"id": id, "repo_name": repoName, "slug": slug, "title": title, "status": status,
 				"revision": rev, "current_sha256": curSHA, "approved_sha256": appSHA,
 			},
 		})

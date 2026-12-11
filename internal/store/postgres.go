@@ -183,7 +183,7 @@ func (s *PGStore) UpsertMaterial(ctx context.Context, in UpsertMaterialInput) (*
 		} else {
 			err = pgx.ErrNoRows
 		}
-		changed, matID, _, err := s.writeMaterial(ctx, q, err, existingID, currentSHA, currentRev, sha, sourceIDPtr, in, provBytes, tocBytes)
+		changed, matID, _, err := s.writeMaterial(ctx, tx, q, err, existingID, currentSHA, currentRev, sha, sourceIDPtr, in, provBytes, tocBytes)
 		if err != nil {
 			return nil, false, err
 		}
@@ -203,7 +203,7 @@ func (s *PGStore) UpsertMaterial(ctx context.Context, in UpsertMaterialInput) (*
 	} else {
 		err = pgx.ErrNoRows
 	}
-	changed, matID, _, err := s.writeMaterial(ctx, q, err, existingID, currentSHA, currentRev, sha, nil, in, provBytes, tocBytes)
+	changed, matID, _, err := s.writeMaterial(ctx, tx, q, err, existingID, currentSHA, currentRev, sha, nil, in, provBytes, tocBytes)
 	if err != nil {
 		return nil, false, err
 	}
@@ -214,7 +214,21 @@ func (s *PGStore) UpsertMaterial(ctx context.Context, in UpsertMaterialInput) (*
 	return rec, changed, err
 }
 
-func (s *PGStore) writeMaterial(ctx context.Context, q *dbgen.Queries, lookupErr error, existingID, currentSHA string, currentRev int64, sha string, sourceID *string, in UpsertMaterialInput, provBytes, tocBytes []byte) (bool, string, int64, error) {
+func resolveMaterialTiers(in UpsertMaterialInput) (string, string) {
+	l0, l1 := strings.TrimSpace(in.AbstractL0), strings.TrimSpace(in.OverviewL1)
+	if l0 == "" || l1 == "" {
+		detL0, detL1 := ExtractDeterministicTiers(in.Title, in.BodyText, in.TOC)
+		if l0 == "" {
+			l0 = detL0
+		}
+		if l1 == "" {
+			l1 = detL1
+		}
+	}
+	return l0, l1
+}
+
+func (s *PGStore) writeMaterial(ctx context.Context, tx pgx.Tx, q *dbgen.Queries, lookupErr error, existingID, currentSHA string, currentRev int64, sha string, sourceID *string, in UpsertMaterialInput, provBytes, tocBytes []byte) (bool, string, int64, error) {
 	changed := errors.Is(lookupErr, pgx.ErrNoRows) || currentSHA != sha
 	matID := existingID
 	if matID == "" {
@@ -244,17 +258,10 @@ func (s *PGStore) writeMaterial(ctx context.Context, q *dbgen.Queries, lookupErr
 		}); err != nil {
 			return false, "", 0, err
 		}
-		l0, l1 := strings.TrimSpace(in.AbstractL0), strings.TrimSpace(in.OverviewL1)
-		if l0 == "" || l1 == "" {
-			detL0, detL1 := ExtractDeterministicTiers(in.Title, in.BodyText, in.TOC)
-			if l0 == "" {
-				l0 = detL0
-			}
-			if l1 == "" {
-				l1 = detL1
-			}
+		l0, l1 := resolveMaterialTiers(in)
+		if _, err := tx.Exec(ctx, `UPDATE material_versions SET abstract_l0 = $1, overview_l1 = $2 WHERE id = $3`, l0, l1, verID); err != nil {
+			return false, "", 0, err
 		}
-		_, _ = s.pool.Exec(ctx, `UPDATE material_versions SET abstract_l0 = $1, overview_l1 = $2 WHERE id = $3`, l0, l1, verID)
 		rev, err := q.UpdateMaterialCurrentVersion(ctx, dbgen.UpdateMaterialCurrentVersionParams{
 			ID:               matID,
 			CurrentVersionID: &verID,

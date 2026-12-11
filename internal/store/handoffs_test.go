@@ -152,6 +152,20 @@ func runHandoffAndDelegationSuite(t *testing.T, ctx context.Context, repo Reposi
 	if err != nil || leaseAfter.ActorID != dev2 || leaseAfter.SessionID != "sess-2" {
 		t.Fatalf("lease after transfer = (%+v, %v)", leaseAfter, err)
 	}
+	subsAfterAccept, err := repo.ListTaskSubscriptions(ctx, task.ID)
+	if err != nil {
+		t.Fatalf("ListTaskSubscriptions after AcceptTaskHandoff: %v", err)
+	}
+	foundToActorSub := false
+	for _, sub := range subsAfterAccept {
+		if sub.ActorID == dev2 {
+			foundToActorSub = true
+			break
+		}
+	}
+	if !foundToActorSub {
+		t.Fatalf("expected handoff recipient %q to be subscribed in task_subscriptions, got %+v", dev2, subsAfterAccept)
+	}
 
 	// Re-accepting or declining an already accepted handoff must fail with ErrHandoffInvalidTransition.
 	if _, err := repo.AcceptTaskHandoff(ctx, AcceptTaskHandoffInput{HandoffID: h1.ID, ActingActorID: dev2}); !errors.Is(err, ErrHandoffInvalidTransition) {

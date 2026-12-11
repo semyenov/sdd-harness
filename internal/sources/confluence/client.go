@@ -259,12 +259,29 @@ func Sync(
 		if err != nil {
 			continue
 		}
-		fullMD := fmt.Sprintf("# %s\n\n%s", p.Title, md)
 		if scanner == nil {
 			summary.BlockedSecret++
 			_ = repo.RecordSourceSyncResult(ctx, sourceID, "secret scanner unavailable")
 			return summary, errors.New("secret scanner unavailable")
 		}
+		cleanTitle, titleFindings := scanner.SanitizeForIngestion(p.Title)
+		if len(titleFindings) > 0 {
+			summary.BlockedSecret++
+			_ = repo.InsertAuditEvents(ctx, []contracts.AuditEvent{{
+				OccurredAt: time.Now().UTC(),
+				ActorID:    "system:confluence-sync",
+				AgentKind:  "sync",
+				SessionID:  sourceID,
+				Phase:      contracts.PhaseSpec,
+				HookEvent:  "source.ingest",
+				Decision:   "deny",
+				Reason:     fmt.Sprintf("secret blocked (%s)", titleFindings[0].RuleID),
+				FilePath:   fmt.Sprintf("confluence:%s:%s", p.Space, p.ID),
+			}})
+			continue
+		}
+		cleanTitle = security.RedactPII(cleanTitle)
+		fullMD := fmt.Sprintf("# %s\n\n%s", cleanTitle, md)
 		sanitized, findings := scanner.SanitizeForIngestion(fullMD)
 		if len(findings) > 0 {
 			summary.BlockedSecret++
@@ -299,7 +316,7 @@ func Sync(
 			ExternalKey:   fmt.Sprintf("confluence:%s:%s", space, p.ID),
 			Zone:          contracts.ZoneConfirmed,
 			VikingURI:     vikingURI,
-			Title:         p.Title,
+			Title:         cleanTitle,
 			BodyText:      sanitized,
 			Provenance:    prov,
 			SourceVersion: strconv.Itoa(p.Version),
@@ -311,7 +328,7 @@ func Sync(
 			TransitionKey: tKey,
 			Material:      matInput,
 			EventKind:     contracts.EventContextUpdated,
-			EventSummary:  fmt.Sprintf("Confluence page %s (v%d) updated", p.Title, p.Version),
+			EventSummary:  fmt.Sprintf("Confluence page %s (v%d) updated", cleanTitle, p.Version),
 			EventPayload: map[string]any{
 				"page_id":    p.ID,
 				"version":    p.Version,
@@ -329,7 +346,7 @@ func Sync(
 		summary.SyncedPages++
 		syncedEntries = append(syncedEntries, openviking.DirectoryEntry{
 			URI:           vikingURI,
-			Title:         p.Title,
+			Title:         cleanTitle,
 			Zone:          string(contracts.ZoneConfirmed),
 			SourceVersion: fmt.Sprintf("v%d", p.Version),
 		})
@@ -338,7 +355,7 @@ func Sync(
 				intentID: res.Intent.ID,
 				res: openviking.BatchResource{
 					URI:      vikingURI,
-					Title:    p.Title,
+					Title:    cleanTitle,
 					Markdown: sanitized,
 					Meta:     prov,
 				},

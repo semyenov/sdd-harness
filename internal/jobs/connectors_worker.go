@@ -207,6 +207,23 @@ func RunConnectorTriggerIngest(
 
 	summary := &ConnectorIngestSummary{}
 	for _, it := range items {
+		cleanTitle, titleFindings := scanner.SanitizeForIngestion(it.title)
+		if len(titleFindings) > 0 {
+			summary.BlockedSecrets++
+			_ = repo.InsertAuditEvents(ctx, []contracts.AuditEvent{{
+				OccurredAt: time.Now().UTC(),
+				ActorID:    authorID,
+				AgentKind:  "connector",
+				SessionID:  string(trigger.Kind),
+				Phase:      contracts.PhaseSpec,
+				HookEvent:  "connector.ingest",
+				Decision:   "deny",
+				Reason:     fmt.Sprintf("secret blocked (%s)", titleFindings[0].RuleID),
+				FilePath:   it.externalKey,
+			}})
+			continue
+		}
+		cleanTitle = security.RedactPII(cleanTitle)
 		sanitized, findings := scanner.SanitizeForIngestion(it.markdown)
 		if len(findings) > 0 {
 			summary.BlockedSecrets++
@@ -228,7 +245,7 @@ func RunConnectorTriggerIngest(
 		if tid := strings.TrimSpace(trigger.TaskID); tid != "" {
 			taskArgs = append(taskArgs, tid)
 		}
-		if _, err := repo.CreateProposal(ctx, "", authorID, contracts.ProposalNote, it.title, sanitized, taskArgs...); err != nil {
+		if _, err := repo.CreateProposal(ctx, "", authorID, contracts.ProposalNote, cleanTitle, sanitized, taskArgs...); err != nil {
 			rt.recordRun(trigger.Kind, summary.BlockedSecrets, "proposal_create_failed")
 			return summary, err
 		}

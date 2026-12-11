@@ -70,7 +70,7 @@ func (s *PGStore) TransferURIOwnership(ctx context.Context, in OwnershipTransfer
 	if _, err := tx.Exec(ctx, `
 		UPDATE publication_intents
 		SET status = 'superseded', updated_at = NOW()
-		WHERE viking_uri = $1 AND status IN ('pending', 'degraded')
+		WHERE viking_uri = $1 AND status IN ('pending', 'degraded', 'pending_delete')
 	`, in.VikingURI); err != nil {
 		return nil, nil, err
 	}
