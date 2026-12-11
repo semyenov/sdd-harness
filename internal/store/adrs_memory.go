@@ -71,7 +71,7 @@ func (m *MemoryStore) UpsertADR(_ context.Context, in contracts.ADRUpsertInput) 
 	if sha == "" {
 		sha = HashBytes([]byte(in.BodyMD))
 	}
-	key := adrSourceKey(in.ProjectID, in.RepoName, in.SourcePath)
+	key := adrSourceKey(strings.TrimSpace(in.ProjectID), strings.TrimSpace(in.RepoName), strings.TrimSpace(in.SourcePath))
 	if existingID, ok := m.adrBySource[key]; ok {
 		cur := m.adrs[existingID]
 		changed := cur.CurrentSHA256 != sha || cur.Title != in.Title || cur.Status != in.Status || cur.Scope != in.Scope
@@ -151,6 +151,7 @@ func (m *MemoryStore) UpsertADR(_ context.Context, in contracts.ADRUpsertInput) 
 }
 
 func (m *MemoryStore) GetADR(_ context.Context, id string) (*contracts.ADR, error) {
+	id = strings.TrimSpace(id)
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	rec, ok := m.adrs[id]
@@ -223,6 +224,7 @@ func (m *MemoryStore) ListADRs(_ context.Context, filter contracts.ADRFilter) ([
 }
 
 func (m *MemoryStore) ApproveADR(_ context.Context, id string) (*contracts.ADR, error) {
+	id = strings.TrimSpace(id)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	rec, ok := m.adrs[id]
@@ -238,6 +240,8 @@ func (m *MemoryStore) ApproveADR(_ context.Context, id string) (*contracts.ADR, 
 
 // SupersedeADR marks oldID as superseded by newID at supersededAt (valid_until).
 func (m *MemoryStore) SupersedeADR(_ context.Context, oldID, newID string, supersededAt time.Time) (*contracts.ADR, error) {
+	oldID = strings.TrimSpace(oldID)
+	newID = strings.TrimSpace(newID)
 	if oldID == newID {
 		return nil, errors.New("cannot supersede an ADR with itself")
 	}
@@ -271,6 +275,8 @@ func (m *MemoryStore) CreateADRLink(_ context.Context, fromID, toID string, kind
 	if !contracts.ValidADRLinkKind(kind) {
 		return nil, fmt.Errorf("invalid adr link kind %q", kind)
 	}
+	fromID = strings.TrimSpace(fromID)
+	toID = strings.TrimSpace(toID)
 	if fromID == toID {
 		return nil, errors.New("self-link is not allowed")
 	}
