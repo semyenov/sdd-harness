@@ -306,6 +306,11 @@ func (d *Daemon) Start(ctx context.Context) error {
 	if err := os.MkdirAll(sockDir, dirPerm); err != nil {
 		return err
 	}
+	unlock, err := acquireDaemonSocketLock(d.cfg.SocketPath)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	_ = os.Remove(d.cfg.SocketPath)
 
 	var lc net.ListenConfig
