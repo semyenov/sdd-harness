@@ -101,6 +101,59 @@ func preflightFinishMergeTarget(ctx context.Context, absDir, knownBranch string)
 	}, nil
 }
 
+func preflightFinishMergeConflicts(ctx context.Context, absDir string, target *finishMergeTarget, isActive bool) error {
+	if target == nil {
+		return nil
+	}
+	mainRef, err := GitHeadSHA(ctx, target.mainRoot)
+	if err != nil {
+		return fmt.Errorf("определение HEAD основного worktree %s перед слиянием: %w", target.mainRoot, err)
+	}
+	mainRef = strings.TrimSpace(mainRef)
+	if mainRef == "" {
+		mainRef = target.mainBranch
+	}
+	headRef, err := GitHeadSHA(ctx, absDir)
+	if err != nil {
+		return fmt.Errorf("определение HEAD worktree %s перед слиянием: %w", absDir, err)
+	}
+	headRef = strings.TrimSpace(headRef)
+	if headRef == "" {
+		headRef = target.branch
+	}
+	if isGitAncestor(ctx, target.mainRoot, headRef, mainRef) {
+		return nil
+	}
+	mtRes, mtErr := GitMergeTreeCheckRefs(ctx, target.mainRoot, mainRef, headRef)
+	if mtErr != nil {
+		if isActive {
+			return fmt.Errorf("предпроверка слияния %s в %s до архивации: %w", target.branch, target.mainBranch, mtErr)
+		}
+		return fmt.Errorf("предпроверка слияния %s перед слиянием в %s: %w", target.branch, target.mainBranch, mtErr)
+	}
+	if mtRes.Clean {
+		return nil
+	}
+	resolvedSpecs, semanticErr := tryResolveSemanticSpecMergeForRefs(ctx, target.mainRoot, mainRef, headRef, mtRes.ConflictFiles)
+	if semanticErr != nil {
+		if isActive {
+			return fmt.Errorf("конфликт слияния ветки %s в %s обнаружен до архивации OpenSpec (архивация не выполнена, ветка, сессия и основной worktree %s оставлены без изменений): %w; для разрешения выполните `ctx agent merge-sync --dir %s`", target.branch, target.mainBranch, target.mainRoot, semanticErr, absDir)
+		}
+		return fmt.Errorf("конфликт слияния ветки %s перед слиянием в %s (ветка, сессия и основной worktree %s оставлены без изменений): %w; для разрешения выполните `ctx agent merge-sync --dir %s`", target.branch, target.mainBranch, target.mainRoot, semanticErr, absDir)
+	}
+	if len(resolvedSpecs) > 0 {
+		return nil
+	}
+	conflictDetail := strings.Join(mtRes.ConflictFiles, ", ")
+	if conflictDetail == "" {
+		conflictDetail = strings.TrimSpace(mtRes.Output)
+	}
+	if isActive {
+		return fmt.Errorf("конфликт слияния ветки %s в %s обнаружен до архивации OpenSpec (конфликтующие файлы: %s; архивация не выполнена, ветка, сессия и основной worktree %s оставлены без изменений); для безопасного разрешения выполните `ctx agent merge-sync --dir %s`", target.branch, target.mainBranch, conflictDetail, target.mainRoot, absDir)
+	}
+	return fmt.Errorf("конфликт слияния ветки %s перед слиянием в %s (конфликтующие файлы: %s; ветка, сессия и основной worktree %s оставлены без изменений); для безопасного разрешения выполните `ctx agent merge-sync --dir %s`", target.branch, target.mainBranch, conflictDetail, target.mainRoot, absDir)
+}
+
 func validateArchivedFinishCommitAllowed(ctx context.Context, absDir, change string, sess *harness.SessionBinding, dirty []GitFileStatus, branch string) error {
 	if sess != nil && sess.Phase == contracts.PhaseSpec {
 		if slug := strings.TrimSpace(sess.SpecSlug); slug != "" {
