@@ -1,6 +1,6 @@
 # CTX
 
-> **Установка и портал:** https://semyenov.github.io/sdd-harness/ · **Релизы:** https://github.com/semyenov/sdd-harness/releases · **Внедрение в команде:** [docs/TEAM_ROLLOUT.md](docs/TEAM_ROLLOUT.md)
+> **Установка и портал:** https://semyenov.github.io/sdd-harness/ | **Релизы:** https://github.com/semyenov/sdd-harness/releases | **История изменений:** [CHANGELOG.md](CHANGELOG.md) | **Внедрение в команде:** [docs/TEAM_ROLLOUT.md](docs/TEAM_ROLLOUT.md)
 
 Командный harness для **Spec-Driven Development (SDD)**, в котором люди и параллельные ИИ-агенты (**agy**, **Codex**, **pi-go**) работают в одном репозитории без амнезии между сессиями, «информационного тумана» и гонок за файлами. Весь стек упакован в **два статических Go-бинарника (`ctx` + `ctx-serve`, `go 1.26+`)** — без Node.js, Bun, TypeScript и Python.
 
@@ -60,16 +60,17 @@ ctx doctor --fix     # диагностика и автопочинка сред
 
 ---
 
-## Ключевые возможности `v0.2.0`
+## Ключевые возможности `v0.5.0`
 
 | Область | Что есть из коробки |
 | --- | --- |
-| **Web UI v2 (`ctx-serve`)** | Pure Go `templ` + `templUI` + Tailwind CSS v4 (Warm Stone + Terracotta, light/dark), 5-цветная семантическая палитра, HTMX + `idiomorph`, строгий CSP, HTML-страницы ошибок (`404`/`403`/`500`), `Cmd/Ctrl+K` с векторным поиском и быстрыми командами |
-| **Канонические маршруты** | `/inbox` (кумулятивные гейты `L1+`/`L2+`/`L3`), `/timeline`, `/tasks/{id}`, `/proposals/{id}` (прямой клик и inline-триаж), `/pages/{id}`, `/specs/{slug}`, `/reviews/{id}`, `/agents`, `/architecture`, `/events`, `/team` |
-| **Почта и подписки** | Почтовые адреса `From`/`To`, авто-создание задачи при утверждении proposal, `task_subscriptions` и доставка сообщений человека всем агентам контекста через `CTX Daemon` |
-| **Brownfield & OpenSpec** | `ctx agent discover`, `step-00-brownfield-discover.md`, исполняемая C4-архитектура (`openspec/architecture.yaml`, `ctx agent arch check`), авто-возобновление после `CHECKPOINT 1` (`ctx agent page wait`) |
+| **Web UI v2 (`ctx-serve`)** | Pure Go `templ` + `templUI` + Tailwind CSS v4 (Warm Stone + Terracotta, light/dark), 5-цветная семантическая палитра, HTMX + `idiomorph`, строгий CSP, HTML-страницы ошибок (`404`/`403`/`500`), `Cmd/Ctrl+K` с векторным поиском, верхний переключатель документов `[data-doc-tabs]` и двухуровневый переключатель Project -> Repository |
+| **Единые канонические URL (`sdd-101`)** | Самодостаточные проектные и репозиторные адреса `/<project>/tasks/<key>`, `/<project>/architecture`, `/<project>/<repo>/architecture`, `/<project>/<repo>/specs/<slug>` и история ревизий `/revisions/<rev>` с защитой от коллизий и редиректами со старых плоских путей (`/inbox`, `/tasks`, `/proposals`, `/specs`, `/adrs`, `/pages/{id}`, `/reviews/{id}`, `/timeline`, `/agents`, `/team`) |
+| **Сквозная связность C1-C4, Specs и Tasks** | Pure-Go C1-C4 трассировщик кода с 4 типами оснований ребер (`EdgeEvidenceKind`: `manifest_declaration`, `allowed_import`, `code_symbol`, `di_wiring`) и обратным разрешением `ReverseResolveC4` (`SDD-100`), граф связей `task_spec_links` / `admissions.task_id` / доказательств сценариев (`SDD-99`), первоклассные ADR (`/adrs`), 3 факта завершения (`0e838558`) и сводка продолжения (`adea3ba4`) |
+| **Почта, подписки и параллельные агенты** | Почтовые адреса `From`/`To`, авто-создание задачи при утверждении proposal, `task_subscriptions`, доставка сообщений человека подписанным агентам через `CTX Daemon` с одноэкземплярным `flock` и синхронизированным `AuditSpool` |
+| **Brownfield, OpenSpec и источники** | `ctx agent discover --generate-drafts`, `canonical_capabilities`, исполняемая C4-архитектура (`openspec/architecture.yaml`, `ctx agent arch check`), авто-возобновление после `CHECKPOINT 1` (`ctx agent page wait`), Confluence DC с пагинацией и retry/backoff, отзыв по `.ctxignore` |
 | **Inline TUI (`ctx`)** | Bubble Tea v2 помощник в терминале с палитрой Warm Stone + Terracotta, русской раскладкой хоткеев и быстрым триажем `a`/`r` |
-| **Безопасность** | Fail-closed сканирование секретов и PII, подписи Ed25519 для формальных решений, защита CSRF, аудит-спул `CTX Daemon` |
+| **Безопасность и надежность** | Fail-closed сканирование секретов и PII (включая заголовки коннекторов и санитизацию PAT в `/api/v1/sources`), RBAC (`/repos/register`, `/adrs/{id}/approve`), `WithActorIdentity` на `/mcp`, allowlist `Host` в `/install.sh`, защита от symlink escape, quote-aware fail-closed shell allowlist, подписи Ed25519 и структурированные классы ошибок River/OpenViking |
 
 ---
 
@@ -85,7 +86,9 @@ ctx doctor --fix     # диагностика и автопочинка сред
 | [docs/context-and-knowledge.md](docs/context-and-knowledge.md) | Brownfield Discovery (BMAD), JIT `ctx agent pack`, векторный поиск `Cmd+K` |
 | [docs/security-and-resilience.md](docs/security-and-resilience.md) | Fail-closed секреты, строгий CSP, `--token-stdin`, `checksums.txt` |
 | [docs/walkthrough.md](docs/walkthrough.md) | Пошаговый пример реальной задачи от `ctx agent start --why` до финализации |
-| [docs/ctx-team-presentation.md](docs/ctx-team-presentation.md) | Презентация для знакомства команды с CTX `v0.2.0` |
+| [CHANGELOG.md](CHANGELOG.md) | История релизов в формате Keep a Changelog (`v0.5.0` и ранее) |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | Статус волн развития CTX, выполненных инициатив и следующих этапов |
+| [docs/ctx-team-presentation.md](docs/ctx-team-presentation.md) | Презентация для знакомства команды с CTX |
 
 ---
 
@@ -99,7 +102,7 @@ make install-local          # установить bin/ctx, симлинки н�
 make up-local               # поднять стек (ctx-postgres, ctx-serve, ctx-openviking, ctx-llm-proxy)
 make check                  # go vet, go test -race ./... и ctx agent spec validate
 ctx agent arch check --dir . # проверить C4-манифест и C3-границы пакетов
-make release VERSION=v0.2.0 # собрать кросс-платформенные бинарники + checksums.txt в dist/
+make release VERSION=v0.5.0 # собрать кросс-платформенные бинарники + checksums.txt в dist/
 ```
 
 При пуше тега `v*` workflow [`.github/workflows/release.yml`](.github/workflows/release.yml) автоматически прогоняет тесты, собирает бинарники под `darwin`/`linux` (`arm64`/`amd64`), `checksums.txt`, `install.sh` / `install.ps1` и публикует GitHub Release.

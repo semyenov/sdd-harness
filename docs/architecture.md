@@ -62,27 +62,29 @@ flowchart LR
 `ctx-serve` объединяет четыре подсистемы в одном Go-процессе поверх общего пула подключений к PostgreSQL 17 (`pgx/v5 v5.13.0`):
 
 1. **Contract-first REST API (`Huma v2` + OpenAPI 3.1) и сервисный слой `internal/service/` ([ADR-0001](./adr/ADR-0001-service-layer-and-narrow-store-ports.md)):**
-   - `102` Huma v2 операции со строгой JSON Schema валидацией входов и выходов, плюс потоковый SSE `/api/v1/events` (`recovery.v1` через единый PostgreSQL `LISTEN/NOTIFY` Fan-Out Broker) и прием батчей аудита `/api/v1/audit/batch` (`audit.v1`).
-   - Доменная логика (RBAC, fail-closed сканирование секретов, редактирование PII, аудит и сборка агрегатов) вынесена в сервисный слой `internal/service/` (`ProposalService`, `InboxService`, `ThreadService`) поверх узких портов `internal/store/interface.go` (`SpecProposalStore`, `TaskMailStore`, `ADRStore` и др.), общих для HTTP API, SSR и MCP.
+   - Huma v2 операции со строгой JSON Schema валидацией входов и выходов, включая API трассируемости задач и спецификаций (`/api/v1/tasks/{id}/spec-links`, `/scenario-evidence`, `/traceability`, `/api/v1/specs/{slug}/traceability`), read-only API C1-C4 трассировщика (`/api/v1/architecture/trace`, `/api/v1/architecture/reverse`, `/api/v1/architecture/trace/fragment`), потоковый SSE `/api/v1/events` (`recovery.v1` через единый PostgreSQL `LISTEN/NOTIFY` Fan-Out Broker) и прием батчей аудита `/api/v1/audit/batch` (`audit.v1`).
+   - Доменная логика (RBAC, fail-closed сканирование секретов, редактирование PII, аудит и сборка агрегатов) вынесена в сервисный слой `internal/service/` (`ProposalService`, `InboxService`, `ThreadService`, `TaskTraceabilityService`) поверх узких портов `internal/store/interface.go` (`SpecProposalStore`, `TaskMailStore`, `ADRStore` и др.), общих для HTTP API, SSR и MCP.
    - Единый источник контракта: `ctx-serve --dump-openapi` выгружает OpenAPI 3.1 спецификацию, из которой `oapi-codegen/v2 v2.9.0` генерирует типизированный Go-клиент `internal/hubclient`. Ручное дублирование DTO между клиентом и сервером исключено:
    ```text
-   internal/api (102 Huma v2 ops) -> internal/service (domain ports)
+   internal/api (Huma v2 ops) -> internal/service (domain ports)
      -> ctx-serve --dump-openapi (OpenAPI 3.1 JSON)
      -> oapi-codegen/v2 v2.9.0
      -> internal/hubclient (typed Go client for ctx & ctx daemon)
    ```
-2. **Серверный Web UI v2 (100% чистый Go `templ` SSR + `templUI` + Tailwind CSS v4 + HTMX + `idiomorph` + SSE, [ADR-0002](./adr/ADR-0002-pure-go-templ-ssr-and-doc-switcher.md)):**
-   - Канонические SSR-маршруты (`/inbox`, `/tasks`, `/tasks/{id}`, `/pages/{id}`, `/reviews/{id}`, `/proposals`, `/proposals/{id}`, `/specs`, `/specs/{slug}`, `/adrs`, `/adrs/{id}`, `/projects` / мульти-репозиторный переключатель `ctx_repo`, `/timeline`, `/agents`, `/architecture`, `/events`, `/team`), POST-действия и кастомные HTML-страницы ошибок (`404`, `403`, `500`).
-   - Legacy-движок `html/template` полностью удален из `internal/api/`; весь рендеринг типизирован на уровне компиляции Go через `internal/api/views/*.templ`, включая синхронизированный верхний переключатель документов `[data-doc-tabs]` на многодокументных `/pages/{id}` и встроенный поиск в тулбарах списков.
-   - За интерактивность отвечают HTMX, `idiomorph` (мягкий DOM-морфинг по SSE без сброса несохраненных черновиков в формах), `alpine.csp` и локальный `svg-pan-zoom` для навигации по C4-схемам.
+2. **Серверный Web UI v2 и единые канонические URL (`sdd-101`, [ADR-0002](./adr/ADR-0002-pure-go-templ-ssr-and-doc-switcher.md)):**
+   - Самодостаточные канонические URL на основе существующих имен проекта и репозитория (`internal/contracts` с реестрами зарезервированных сегментов L1/L2 и `AuditURLCollisions`): проектные `/<project>/tasks/<key>`, `/<project>/architecture` и репозиторные `/<project>/<repo>/architecture`, `/<project>/<repo>/specs/<slug>`, `/<project>/<repo>/specs/<slug>/revisions/<rev>`. Прямые ссылки разрешаются строго по URL после аутентификации и проверки ACL, не зависят от cookie `ctx_repo` и не переписывают предпочтения списков; старые плоские адреса (`/specs/{slug}`, `/tasks/{id}`) при однозначном разрешении перенаправляют (`302 Found`) на канонический адрес, а при неоднозначном `slug` рендерят выбор только среди доступных документов.
+   - Глобальные SSR-разделы (`/inbox`, `/tasks`, `/proposals`, `/specs`, `/adrs`, `/adrs/{id}`, `/projects`, `/pages/{id}`, `/reviews/{id}`, `/timeline`, `/agents`, `/architecture`, `/events`, `/team`), POST-действия и кастомные HTML-страницы ошибок (`404`, `403`, `500`).
+   - Legacy-движок `html/template` полностью удален из `internal/api/`; весь рендеринг типизирован на уровне компиляции Go через `internal/api/views/*.templ`, включая двухуровневый переключатель Project -> Repository в сайдбаре, синхронизированный верхний переключатель документов `[data-doc-tabs]` на многодокументных `/pages/{id}` и встроенный поиск в тулбарах списков.
+   - За интерактивность отвечают HTMX, `idiomorph` (мягкий DOM-морфинг по SSE без сброса несохраненных черновиков в формах и без detached-слушателей `hx-boost`), `alpine.csp` и локальный `svg-pan-zoom` для навигации по C4-схемам.
    - Сервер выставляет жесткий набор HTTP-заголовков безопасности и CSP (точные директивы -- в [Безопасность](./security-and-resilience.md)).
 
    ![Web UI v2: исполняемая C4-карта /architecture](./assets/ui-architecture.png)
 
    ![Web UI v2: каталог утверждённых спецификаций /specs](./assets/ui-specs.png)
-3. **Транзакционные фоновые воркеры (`River`):**
-   - Очередь `river v0.51.2` работает прямо в PostgreSQL 17, включая периодические задачи (`ovWatchdog`, `backupMgr`) и инкрементальную реконсиляцию `ReconcileAuthoritativeProjections`. Сервер ставит задачи индексации Git/Confluence/ADR и публикации утвержденных документов в OpenViking в той же ACID-транзакции, в которой обновляет доменные таблицы (`proposals`, `materials`, `publication_intents`).
-   - Типобезопасные SQL-запросы генерирует `sqlc v1.30.0`, а схему развивают `35` миграций `goose/v3 v3.30.2`.
+3. **Транзакционные фоновые воркеры (`River`) и надежность синхронизации:**
+   - Очередь `river v0.51.2` работает прямо в PostgreSQL 17 с дедупликацией задач (`UniqueOpts`), периодическими задачами (`ovWatchdog`, `backupMgr`), инкрементальной реконсиляцией `ReconcileAuthoritativeProjections` и сохранением структурированных классов ошибок в воркерах и реконсиляторе.
+   - Сервер ставит задачи индексации Git/Confluence/ADR и публикации утвержденных документов в OpenViking в той же ACID-транзакции, в которой обновляет доменные таблицы (`proposals`, `materials`, `publication_intents`, `abstract_l0`/`overview_l1`, `pending_delete` + `exposure='active'`), поддерживает отзыв по `.ctxignore`, мульти-репозиторный `CreateRecoverySnapshot`, а в коннекторе Confluence DC использует пагинацию, retry/backoff и общий `PublishPendingIntents`.
+   - Типобезопасные SQL-запросы генерирует `sqlc v1.30.0`, а схему развивают миграции `goose/v3 v3.30.2` (с защитой `RunMigrations` от гонок).
 4. **Streamable HTTP MCP (`/mcp`) и раздача дистрибутива:**
    - Встроенный MCP-сервер (`go-sdk v1.9.0`) отдает строго `7` read/propose-инструментов; мутирующие governance-операции через MCP намеренно отсутствуют:
 
@@ -185,7 +187,7 @@ erDiagram
 | Хранилище | Назначение и содержимое | Гарантия согласованности |
 |---|---|---|
 | **Git** (нативный бинарник через `os/exec`) | Исходный код, канонические спецификации `openspec/specs/`, активные изменения `openspec/changes/`, C4-манифест `openspec/architecture.yaml` | Единственный источник правды для кода и OpenSpec; все изменения идут через ветку, проверки и ревью |
-| **PostgreSQL 17** (`pgx/v5`, `sqlc`, `goose/v3`, `river`) | Задачи, почта (`task_messages` с адресацией `From`/`To`), подписки (`task_subscriptions`), страницы решений, `blobs`, `materials`, `material_versions` (с `TSVECTOR` FTS), ACL, квоты, `agent_leases`, `uri_ownership`, `publication_intents`, `audit_events`, multi-repo граф | ACID-транзакции, SQL CAS по `content_sha256`, строгие SQL-фильтры `audience` и уникальные ключи идемпотентности |
+| **PostgreSQL 17** (`pgx/v5`, `sqlc`, `goose/v3`, `river`) | Задачи (`project_key`, регистронезависимый `ticket_key`), почта (`task_messages` с адресацией `From`/`To`), подписки (`task_subscriptions`), связки `task_spec_links` и `admissions.task_id`, неизменяемые снимки `spec_revisions`, страницы решений, `blobs`, `materials`, `material_versions` (`abstract_l0`/`overview_l1`, `TSVECTOR` FTS, `pending_delete`/`exposure`), ACL, квоты, `agent_leases`, `uri_ownership`, `publication_intents`, `audit_events`, multi-repo граф (`repositories.repo_slug`) | ACID-транзакции, SQL CAS по `content_sha256`, строгие SQL-фильтры `audience` и уникальные ключи идемпотентности |
 | **OpenViking** (`OpenViking/sdk/go v0.0.7`, `viking://resources/`) | Иерархическая память L0 / L1 / L2 и векторный поиск по утверждённому командному контексту (L0 ~100 токенов -> L1 ~2000 токенов -> L2 полный файл по запросу, плюс граф связей Relations) для защиты от «информационного тумана» | Агенты **никогда** не пишут в `viking://resources/` напрямую; публикация идёт только через governance-слой `CTX Hub` и River-воркеры |
 
 Подробнее о гибридной сборке `ContextPack` (PostgreSQL FTS + OpenViking RRF + прогрессивная деградация L2 -> L1 -> L0) см. в [Контекст и навигация](./context-and-knowledge.md).
@@ -241,7 +243,20 @@ components:
     stdlib_only: true
 ```
 
-Локально и в CI проверку запускает команда `ctx agent arch check --dir .`, а после `ctx repo sync` серверная страница `/architecture` рендерит серверный SVG (без внешних CDN и без Node.js, с локальным `svg-pan-zoom`) в трёх режимах: **`c2`** (контекст и контейнеры), **`c3`** (слоистый DAG компонентов) и **`landscape`** (multi-repo карта зависимостей с автоматической подсветкой **`DRIFT`**, если провайдер обновил контракт, а потребитель ещё ссылается на старый `pinned_sha256`).
+Локально и в CI проверку запускает команда `ctx agent arch check --dir .`, а после `ctx repo sync` серверная страница `/architecture` (и канонический `/<project>/<repo>/architecture`) рендерит серверный SVG (без внешних CDN и без Node.js, с локальным `svg-pan-zoom`) в трех режимах: **`c2`** (контекст и контейнеры с переходом кликом к отфильтрованным C3-компонентам), **`c3`** (слоистый DAG компонентов с привязанными `specs[]` и явной пометкой "принадлежность не объявлена" для общих библиотек без `container_id`) и **`landscape`** (multi-repo карта зависимостей с автоматической подсветкой **`DRIFT`**, если провайдер обновил контракт, а потребитель еще ссылается на старый `pinned_sha256`).
+
+### Pure-Go C1-C4 трассировщик кода и основания ребер (`SDD-100`)
+
+Для сквозного прохода от системы до конкретной строки кода и обратно (`ReverseResolveC4`) в `internal/openspec/c4_trace.go` работает детерминированный pure-Go трассировщик на базе `go/parser`, `go/ast`, `go/token` и нативного `git` (`os/exec` с явными срезами аргументов, включая просмотр произвольной ревизии `git show <rev>:<path>`):
+
+- **Четыре строго разделенных типа оснований ребер (`EdgeEvidenceKind`):**
+  - `manifest_declaration` -- явная декларация контейнера, компонента или контракта в `openspec/architecture.yaml`;
+  - `allowed_import` -- разрешенная граница импорта между C3-компонентами (не смешивается с фактическим вызовом);
+  - `code_symbol` -- фактическое объявление или вызов символа в AST Go-кода (`file:line`);
+  - `di_wiring` -- связывание интерфейса с конкретной реализацией при инициализации (например, `pgStore` в `cmd/ctx-serve/main.go`).
+- **Обратное разрешение и честная диагностика:** `ReverseResolveC4` переводит `file[:line]` или имя символа в `repo_id`, C3-компонент, C2-контейнеры (`ownership_declared` / `used_by_containers`), C1-систему и `specs[]`; при отсутствующей ревизии Git, символе или DI-связке трассировщик возвращает структурированную диагностику без выдумывания ребер.
+- **Манифест-ориентированный дрейф спецификаций (`DetectSpecDriftWithManifest`):** связывает измененные файлы production-кода с `C3Component.Packages` и проверяет обновление сопоставленных `C3Component.Specs`.
+- **Read-only API и HTMX:** трассировщик доступен через `GET /api/v1/architecture/trace`, `GET /api/v1/architecture/reverse` и экранированный HTML-фрагмент `GET /api/v1/architecture/trace/fragment`.
 
 ---
 
