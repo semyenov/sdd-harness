@@ -180,11 +180,13 @@ func (c *AgentPageCreateCmd) Run(cli *CLI) error {
 	var resp struct {
 		Page     store.ActionPage `json:"page"`
 		PagePath string           `json:"page_path"`
+		PageURL  string           `json:"page_url"`
 	}
 	if err := json.Unmarshal(raw, &resp); err != nil {
 		return err
 	}
-	pageURL, err := buildPageURL(client.BaseURL, resp.PagePath)
+	effPath := effectiveActionPagePath(resp.PagePath, resp.Page.WebURL, resp.PageURL, resp.Page.ID)
+	pageURL, err := buildPageURL(client.BaseURL, effPath)
 	if err != nil {
 		return err
 	}
@@ -200,7 +202,7 @@ func (c *AgentPageCreateCmd) Run(cli *CLI) error {
 		GateLevel:     resp.Page.GateLevel,
 		ContentSHA256: resp.Page.ContentSHA256,
 		Status:        resp.Page.Status,
-		PagePath:      resp.PagePath,
+		PagePath:      effPath,
 		PageURL:       pageURL,
 	}
 	if err := json.NewEncoder(cli.stdout()).Encode(out); err != nil {
@@ -230,17 +232,19 @@ func fetchActionPageEnvelope(ctx context.Context, client *ctxclient.Client, id s
 	var resp struct {
 		Page     store.ActionPage `json:"page"`
 		PagePath string           `json:"page_path"`
+		PageURL  string           `json:"page_url"`
 	}
 	if err := json.Unmarshal(raw, &resp); err != nil {
 		return actionPageEnvelope{}, err
 	}
-	pageURL, err := buildPageURL(client.BaseURL, resp.PagePath)
+	effPath := effectiveActionPagePath(resp.PagePath, resp.Page.WebURL, resp.PageURL, resp.Page.ID)
+	pageURL, err := buildPageURL(client.BaseURL, effPath)
 	if err != nil {
 		return actionPageEnvelope{}, err
 	}
 	return actionPageEnvelope{
 		Page:     resp.Page,
-		PagePath: resp.PagePath,
+		PagePath: effPath,
 		PageURL:  pageURL,
 	}, nil
 }
@@ -510,11 +514,13 @@ func (c *AgentPageCloseCmd) Run(cli *CLI) error {
 	var resp struct {
 		Page     store.ActionPage `json:"page"`
 		PagePath string           `json:"page_path"`
+		PageURL  string           `json:"page_url"`
 	}
 	if err := json.Unmarshal(raw, &resp); err != nil {
 		return err
 	}
-	pageURL, err := buildPageURL(client.BaseURL, resp.PagePath)
+	effPath := effectiveActionPagePath(resp.PagePath, resp.Page.WebURL, resp.PageURL, resp.Page.ID)
+	pageURL, err := buildPageURL(client.BaseURL, effPath)
 	if err != nil {
 		return err
 	}
@@ -523,7 +529,7 @@ func (c *AgentPageCloseCmd) Run(cli *CLI) error {
 		"status":       resp.Page.Status,
 		"closed_by":    resp.Page.ClosedBy,
 		"close_reason": resp.Page.CloseReason,
-		"page_path":    resp.PagePath,
+		"page_path":    effPath,
 		"page_url":     pageURL,
 	})
 }
@@ -580,7 +586,11 @@ func (c *AgentPageListCmd) Run(cli *CLI) error {
 	}
 	items := make([]listedPage, 0, len(resp.Pages))
 	for _, p := range resp.Pages {
-		u, err := buildPageURL(client.BaseURL, "/pages/"+p.ID)
+		pagePath := strings.TrimSpace(p.WebURL)
+		if pagePath == "" {
+			pagePath = "/pages/" + p.ID
+		}
+		u, err := buildPageURL(client.BaseURL, pagePath)
 		if err != nil {
 			return err
 		}
@@ -621,26 +631,29 @@ func parseOptionFlags(rawOpts []string) ([]store.ActionPageOption, error) {
 	return out, nil
 }
 
+func effectiveActionPagePath(pagePath, pageWebURL, legacyPageURL, pageID string) string {
+	for _, candidate := range []string{pagePath, pageWebURL, legacyPageURL} {
+		if trimmed := strings.TrimSpace(candidate); trimmed != "" {
+			return trimmed
+		}
+	}
+	if id := strings.TrimSpace(pageID); id != "" {
+		return "/pages/" + url.PathEscape(id)
+	}
+	return ""
+}
+
 func buildPageURL(baseURL, pagePath string) (string, error) {
-	base, err := url.Parse(strings.TrimSpace(baseURL))
-	if err != nil || base.Host == "" || (base.Scheme != "http" && base.Scheme != "https") {
+	if strings.TrimSpace(baseURL) == "" {
 		return "", fmt.Errorf("некорректный базовый URL CTX Hub: %q", baseURL)
 	}
-	rel, err := url.Parse(strings.TrimSpace(pagePath))
+	rawPath := strings.TrimSpace(pagePath)
+	if rawPath != "" && !strings.HasPrefix(rawPath, "/") && !strings.Contains(rawPath, "://") && !strings.Contains(rawPath, ":") {
+		rawPath = "/" + rawPath
+	}
+	u, err := contracts.JoinBaseURL(baseURL, rawPath)
 	if err != nil {
-		return "", fmt.Errorf("некорректный путь страницы: %q", pagePath)
+		return "", fmt.Errorf("некорректный URL CTX Hub (%q, %q): %w", baseURL, pagePath, err)
 	}
-	relPath := rel.Path
-	if !strings.HasPrefix(relPath, "/") {
-		relPath = "/" + relPath
-	}
-	prefix := strings.TrimRight(base.Path, "/")
-	link := url.URL{
-		Scheme:   base.Scheme,
-		Host:     base.Host,
-		Path:     prefix + relPath,
-		RawQuery: rel.RawQuery,
-		Fragment: rel.Fragment,
-	}
-	return link.String(), nil
+	return u, nil
 }

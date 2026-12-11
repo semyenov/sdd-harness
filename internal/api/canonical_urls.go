@@ -57,7 +57,8 @@ var reservedRootSegments = map[string]bool{
 }
 
 func isReservedRootSegment(seg string) bool {
-	return reservedRootSegments[strings.ToLower(strings.TrimSpace(seg))]
+	low := strings.ToLower(strings.TrimSpace(seg))
+	return contracts.IsReservedProjectSegment(low) || reservedRootSegments[low]
 }
 
 func isValidCanonicalSegment(seg string) bool {
@@ -146,7 +147,7 @@ func CheckCanonicalRouteCollisions(repos []store.RepositoryRecord) []string {
 	return collisions
 }
 
-// CanonicalSpecURL возвращает канонический адрес спецификации:
+// CanonicalSpecURL возвращает канонический адрес спецификации через internal/contracts:
 // /<project>/<repo>/specs/<slug> для репозиторной спецификации или /specs/<slug> для глобального каталога.
 func CanonicalSpecURL(project, repo, slug string) string {
 	slug = strings.TrimSpace(slug)
@@ -155,8 +156,13 @@ func CanonicalSpecURL(project, repo, slug string) string {
 	}
 	project = strings.ToLower(strings.TrimSpace(project))
 	repo = strings.ToLower(strings.TrimSpace(repo))
-	if project != "" && repo != "" && isValidCanonicalSegment(project) && isValidCanonicalSegment(repo) && !isReservedRootSegment(project) {
-		return "/" + url.PathEscape(project) + "/" + url.PathEscape(repo) + "/specs/" + url.PathEscape(slug)
+	if project != "" && repo != "" {
+		if u, err := contracts.URLRepoSpec(project, repo, slug); err == nil {
+			return u
+		}
+	}
+	if u, err := contracts.URLGlobalSpec(slug); err == nil {
+		return u
 	}
 	return "/specs/" + url.PathEscape(slug)
 }
@@ -177,32 +183,42 @@ func CanonicalSpecURLForRepo(repoName, slug string, repos []store.RepositoryReco
 	return "/specs/" + url.PathEscape(slug) + "?repo=" + url.QueryEscape(rn)
 }
 
-// CanonicalSpecRevisionURL строит канонический URL закрепленной ревизии спецификации.
+// CanonicalSpecRevisionURL строит канонический URL закрепленной ревизии спецификации через internal/contracts.
 func CanonicalSpecRevisionURL(project, repo, slug string, rev int64) string {
-	base := CanonicalSpecURL(project, repo, slug)
 	if rev < 1 {
-		return base
+		return CanonicalSpecURL(project, repo, slug)
 	}
-	return base + "/revisions/" + strconv.FormatInt(rev, 10)
+	project = strings.ToLower(strings.TrimSpace(project))
+	repo = strings.ToLower(strings.TrimSpace(repo))
+	slug = strings.TrimSpace(slug)
+	if project != "" && repo != "" {
+		if u, err := contracts.URLRepoSpecRevision(project, repo, slug, rev); err == nil {
+			return u
+		}
+	}
+	if u, err := contracts.URLGlobalSpecRevision(slug, rev); err == nil {
+		return u
+	}
+	return CanonicalSpecURL(project, repo, slug) + "/revisions/" + strconv.FormatInt(rev, 10)
 }
 
 // CanonicalProjectArchitectureURL строит проектный канонический URL архитектуры /<project>/architecture.
 func CanonicalProjectArchitectureURL(project string) string {
 	p := strings.ToLower(strings.TrimSpace(project))
-	if !isValidCanonicalSegment(p) || isReservedRootSegment(p) {
-		return "/architecture"
+	if u, err := contracts.URLProjectArchitecture(p); err == nil {
+		return u
 	}
-	return "/" + url.PathEscape(p) + "/architecture"
+	return "/architecture"
 }
 
 // CanonicalRepoArchitectureURL строит репозиторный канонический URL архитектуры /<project>/<repo>/architecture.
 func CanonicalRepoArchitectureURL(project, repo string) string {
 	p := strings.ToLower(strings.TrimSpace(project))
 	r := strings.ToLower(strings.TrimSpace(repo))
-	if !isValidCanonicalSegment(p) || !isValidCanonicalSegment(r) || isReservedRootSegment(p) {
-		return "/architecture"
+	if u, err := contracts.URLRepoArchitecture(p, r); err == nil {
+		return u
 	}
-	return "/" + url.PathEscape(p) + "/" + url.PathEscape(r) + "/architecture"
+	return "/architecture"
 }
 
 // CanonicalRepoArchitectureURLForRepo строит канонический URL архитектуры для указанного repo_id.
@@ -221,10 +237,10 @@ func CanonicalRepoArchitectureURLForRepo(repoName string, repos []store.Reposito
 func CanonicalProjectTaskURL(project, key string) string {
 	p := strings.ToLower(strings.TrimSpace(project))
 	k := strings.TrimSpace(key)
-	if !isValidCanonicalSegment(p) || !isValidCanonicalSegment(k) || isReservedRootSegment(p) {
-		return "/tasks/" + url.PathEscape(k)
+	if u, err := contracts.URLProjectTask(p, k); err == nil {
+		return u
 	}
-	return "/" + url.PathEscape(p) + "/tasks/" + url.PathEscape(k)
+	return safeFlatEntityPath("/tasks/", k, "/tasks")
 }
 
 func resolveCanonicalTaskURL(ctx context.Context, storeRepo store.Repository, task *contracts.Task) (string, bool) {

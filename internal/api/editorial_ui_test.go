@@ -2664,7 +2664,7 @@ func TestEditorialInboxL3IndicatorsAndCmdKLayoutSupport(t *testing.T) {
 	}
 	for _, wantJS := range []string{
 		`ev.code === "KeyK"`,
-		`.ctx-mail-item a[href^='/pages/']`,
+		`.ctx-mail-item a[href*='/pages/']`,
 	} {
 		if !strings.Contains(jsBody, wantJS) {
 			t.Fatalf("GET %s missing %q", uiAssets.uiEnhance.path, wantJS)

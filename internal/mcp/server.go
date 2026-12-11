@@ -123,6 +123,11 @@ func decisionMatchesRepo(m store.MaterialRecord, repoID string) bool {
 	return strings.EqualFold(owner, want)
 }
 
+// Options configures optional behavior of the Streamable HTTP MCP handler.
+type Options struct {
+	PublicBaseURL string
+}
+
 type getSpecIn struct {
 	Slug   string `json:"slug" jsonschema:"OpenSpec capability slug"`
 	RepoID string `json:"repo_id,omitempty" jsonschema:"Optional repository identifier (falls back to X-CTX-Repo-ID header)"`
@@ -138,6 +143,7 @@ type getSpecOut struct {
 	ApprovedSHA256 string `json:"approved_sha256,omitempty"`
 	Revision       int64  `json:"revision"`
 	Body           string `json:"body"`
+	WebURL         string `json:"web_url,omitempty"`
 }
 
 type searchIn struct {
@@ -211,24 +217,35 @@ type getADRIn struct {
 }
 
 type getADROut struct {
-	ADR contracts.ADR `json:"adr"`
+	ADR    contracts.ADR `json:"adr"`
+	WebURL string        `json:"web_url,omitempty"`
 }
 
 // NewHandler создает обработчик Streamable HTTP MCP поверх Repository и опционального OpenViking.
 // Агенты могут читать утвержденный контекст и подавать предложения, но НИКОГДА не публикуют напрямую в общие ресурсы.
 func NewHandler(repo store.Repository, ov openviking.Publisher, scanner *security.Scanner) http.Handler {
+	return NewHandlerWithOptions(repo, ov, scanner, Options{})
+}
+
+// NewHandlerWithOptions создает обработчик Streamable HTTP MCP с дополнительными опциями (включая PublicBaseURL).
+func NewHandlerWithOptions(repo store.Repository, ov openviking.Publisher, scanner *security.Scanner, opts Options) http.Handler {
+	cleanBaseURL, err := contracts.ValidatePublicBaseURL(opts.PublicBaseURL)
+	if err != nil {
+		// Fail-closed: never join an invalid public base URL with canonical paths.
+		cleanBaseURL = ""
+	}
 	server := mcp.NewServer(&mcp.Implementation{
 		Name:    "ctx-hub",
 		Version: "0.1.0",
 	}, nil)
 	proposalSvc := service.NewProposalService(repo, repo, repo, scanner)
 
-	registerGetSpecTool(server, repo)
-	registerSearchContextTool(server, repo, ov)
+	registerGetSpecTool(server, repo, cleanBaseURL)
+	registerSearchContextTool(server, repo, ov, cleanBaseURL)
 	registerListDecisionsTool(server, repo)
-	registerListADRsTool(server, repo)
-	registerGetADRTool(server, repo)
-	registerGetContextPackTool(server, repo, ov)
+	registerListADRsTool(server, repo, cleanBaseURL)
+	registerGetADRTool(server, repo, cleanBaseURL)
+	registerGetContextPackTool(server, repo, ov, cleanBaseURL)
 	registerProposeNoteTool(server, proposalSvc)
 
 	streamHandler := mcp.NewStreamableHTTPHandler(func(_ *http.Request) *mcp.Server {
@@ -243,7 +260,143 @@ func NewHandler(repo store.Repository, ov openviking.Publisher, scanner *securit
 	})
 }
 
-func registerGetSpecTool(server *mcp.Server, repo store.Repository) {
+func resolveMCPRepoProjectAndSlug(ctx context.Context, repo store.Repository, repoRef, fallbackProject string) (string, string) {
+	ref := strings.ToLower(strings.TrimSpace(repoRef))
+	if ref != "" && repo != nil {
+		if rec, err := repo.GetRepository(ctx, ref); err == nil && rec != nil {
+			proj := strings.ToLower(strings.TrimSpace(rec.ProjectID))
+			if proj == "" {
+				if idx := strings.Index(rec.RepoID, "/"); idx > 0 {
+					proj = strings.ToLower(strings.TrimSpace(rec.RepoID[:idx]))
+				}
+			}
+			slug := strings.ToLower(strings.TrimSpace(rec.RepoSlug))
+			if slug == "" {
+				slug = contracts.DeriveRepoSlug(rec.RepoID)
+			}
+			return proj, slug
+		}
+	}
+	proj := strings.ToLower(strings.TrimSpace(fallbackProject))
+	if proj == "" && ref != "" {
+		if idx := strings.Index(ref, "/"); idx > 0 {
+			proj = ref[:idx]
+		}
+	}
+	return proj, contracts.DeriveRepoSlug(ref)
+}
+
+func resolveMCPSpecWebURL(ctx context.Context, repo store.Repository, baseURL string, sp *store.SpecRecord) string {
+	if sp == nil {
+		return ""
+	}
+	repoRef := strings.TrimSpace(sp.RepoName)
+	if repoRef == "" {
+		repoRef = strings.TrimSpace(sp.RepoID)
+	}
+	var canon string
+	var err error
+	if repoRef == "" {
+		canon, err = contracts.URLGlobalSpec(sp.Slug)
+	} else {
+		proj, repoSlug := resolveMCPRepoProjectAndSlug(ctx, repo, repoRef, sp.ProjectID)
+		canon, err = contracts.URLSpec(proj, repoSlug, sp.Slug)
+		if err != nil {
+			canon, err = contracts.URLGlobalSpec(sp.Slug)
+		}
+	}
+	if err != nil || canon == "" {
+		return ""
+	}
+	full, err := contracts.JoinBaseURL(baseURL, canon)
+	if err != nil {
+		return ""
+	}
+	return full
+}
+
+func resolveMCPADRWebURL(ctx context.Context, repo store.Repository, baseURL string, rec *contracts.ADR) string {
+	if rec == nil {
+		return ""
+	}
+	proj := strings.ToLower(strings.TrimSpace(rec.ProjectID))
+	var canon string
+	var err error
+	if rec.Scope == contracts.ADRScopeService {
+		rp, slug := resolveMCPRepoProjectAndSlug(ctx, repo, rec.RepoName, proj)
+		if rp != "" {
+			proj = rp
+		}
+		canon, err = contracts.URLADR(proj, slug, contracts.ADRScopeService, rec.ID)
+		if err != nil && proj != "" {
+			canon, err = contracts.URLProjectADR(proj, rec.ID)
+		}
+	} else {
+		canon, err = contracts.URLADR(proj, "", contracts.ADRScopePlatform, rec.ID)
+	}
+	if err != nil || canon == "" {
+		if cleanID, idErr := contracts.ValidateURLLeafIdentifier(strings.TrimSpace(rec.ID)); idErr == nil {
+			canon = "/adrs/" + cleanID
+		} else {
+			return ""
+		}
+	}
+	full, err := contracts.JoinBaseURL(baseURL, canon)
+	if err != nil {
+		return ""
+	}
+	return full
+}
+
+func buildMCPMaterialWebURLIndex(ctx context.Context, repo store.Repository, baseURL string) (byMatID map[string]string, bySpecSlug map[string]string) {
+	byMatID = make(map[string]string)
+	bySpecSlug = make(map[string]string)
+	if repo == nil {
+		return byMatID, bySpecSlug
+	}
+	if specs, err := repo.ListAllSpecs(ctx); err == nil {
+		for i := range specs {
+			u := resolveMCPSpecWebURL(ctx, repo, baseURL, &specs[i])
+			if u == "" {
+				continue
+			}
+			if mid := strings.TrimSpace(specs[i].SourceMaterialID); mid != "" {
+				byMatID[mid] = u
+			}
+			if slug := strings.TrimSpace(specs[i].Slug); slug != "" {
+				if _, exists := bySpecSlug[slug]; !exists {
+					bySpecSlug[slug] = u
+				}
+			}
+		}
+	}
+	if adrs, err := repo.ListADRs(ctx, contracts.ADRFilter{Limit: 500}); err == nil {
+		for i := range adrs {
+			if mid := strings.TrimSpace(adrs[i].SourceMaterialID); mid != "" {
+				if u := resolveMCPADRWebURL(ctx, repo, baseURL, &adrs[i]); u != "" {
+					byMatID[mid] = u
+				}
+			}
+		}
+	}
+	return byMatID, bySpecSlug
+}
+
+func resolveMCPURIWebURL(matID, vikingURI string, byMatID, bySpecSlug map[string]string) string {
+	if u := byMatID[strings.TrimSpace(matID)]; u != "" {
+		return u
+	}
+	rel := strings.TrimPrefix(strings.TrimSpace(vikingURI), "viking://resources/")
+	parts := strings.Split(rel, "/")
+	if len(parts) >= 2 && parts[0] == "specs" {
+		if u := bySpecSlug[strings.TrimSpace(parts[1])]; u != "" {
+			return u
+		}
+	}
+	return ""
+}
+
+func registerGetSpecTool(server *mcp.Server, repo store.Repository, publicBaseURL string) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "sdd_get_spec",
 		Description: "Fetch a canonical OpenSpec specification, approval status, SHA-256, and Markdown body by slug.",
@@ -275,11 +428,12 @@ func registerGetSpecTool(server *mcp.Server, repo store.Repository) {
 			ApprovedSHA256: sp.ApprovedSHA256,
 			Revision:       sp.Revision,
 			Body:           sp.BodyText,
+			WebURL:         resolveMCPSpecWebURL(ctx, repo, publicBaseURL, sp),
 		}, nil
 	})
 }
 
-func registerSearchContextTool(server *mcp.Server, repo store.Repository, ov openviking.Publisher) {
+func registerSearchContextTool(server *mcp.Server, repo store.Repository, ov openviking.Publisher, publicBaseURL string) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "sdd_search_context",
 		Description: "Search active confirmed and team materials using exact IDs and Russian full-text search.",
@@ -300,6 +454,14 @@ func registerSearchContextTool(server *mcp.Server, repo store.Repository, ov ope
 		})
 		if err != nil {
 			return nil, searchOut{}, err
+		}
+		if len(hits) > 0 {
+			byMatID, bySpecSlug := buildMCPMaterialWebURLIndex(ctx, repo, publicBaseURL)
+			for i := range hits {
+				if hits[i].WebURL == "" {
+					hits[i].WebURL = resolveMCPURIWebURL(hits[i].MaterialID, hits[i].VikingURI, byMatID, bySpecSlug)
+				}
+			}
 		}
 		return nil, searchOut{Hits: hits}, nil
 	})
@@ -331,7 +493,7 @@ func registerListDecisionsTool(server *mcp.Server, repo store.Repository) {
 	})
 }
 
-func registerListADRsTool(server *mcp.Server, repo store.Repository) {
+func registerListADRsTool(server *mcp.Server, repo store.Repository, publicBaseURL string) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "sdd_list_adrs",
 		Description: "List first-class Architecture Decision Records (ADRs) scoped by project_id.",
@@ -358,11 +520,14 @@ func registerListADRsTool(server *mcp.Server, repo store.Repository) {
 		if err != nil {
 			return nil, listADRsOut{}, err
 		}
+		for i := range items {
+			items[i].WebURL = resolveMCPADRWebURL(ctx, repo, publicBaseURL, &items[i])
+		}
 		return nil, listADRsOut{ADRs: items}, nil
 	})
 }
 
-func registerGetADRTool(server *mcp.Server, repo store.Repository) {
+func registerGetADRTool(server *mcp.Server, repo store.Repository, publicBaseURL string) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "sdd_get_adr",
 		Description: "Retrieve a single Architecture Decision Record (ADR) with its links and parse warnings.",
@@ -388,7 +553,10 @@ func registerGetADRTool(server *mcp.Server, repo store.Repository) {
 					return nil, getADROut{}, store.ErrNotFound
 				}
 			}
-			return nil, getADROut{ADR: *rec}, nil
+			webURL := resolveMCPADRWebURL(ctx, repo, publicBaseURL, rec)
+			outADR := *rec
+			outADR.WebURL = webURL
+			return nil, getADROut{ADR: outADR, WebURL: webURL}, nil
 		}
 		sourcePath := strings.TrimSpace(in.SourcePath)
 		if sourcePath == "" {
@@ -401,11 +569,14 @@ func registerGetADRTool(server *mcp.Server, repo store.Repository) {
 		if err != nil {
 			return nil, getADROut{}, err
 		}
-		return nil, getADROut{ADR: *rec}, nil
+		webURL := resolveMCPADRWebURL(ctx, repo, publicBaseURL, rec)
+		outADR := *rec
+		outADR.WebURL = webURL
+		return nil, getADROut{ADR: outADR, WebURL: webURL}, nil
 	})
 }
 
-func registerGetContextPackTool(server *mcp.Server, repo store.Repository, ov openviking.Publisher) {
+func registerGetContextPackTool(server *mcp.Server, repo store.Repository, ov openviking.Publisher, publicBaseURL string) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "sdd_get_context_pack",
 		Description: "Assemble a budgeted hybrid context pack for a task (pinned URIs, team decisions, Postgres FTS, and OpenViking semantic search).",
@@ -415,6 +586,22 @@ func registerGetContextPackTool(server *mcp.Server, repo store.Repository, ov op
 		pack, err := contextpack.Assemble(ctx, repo, ov, req)
 		if err != nil {
 			return nil, contextpack.Response{}, err
+		}
+		if pack.Spec != nil {
+			specCopy := *pack.Spec
+			specCopy.WebURL = resolveMCPSpecWebURL(ctx, repo, publicBaseURL, &specCopy)
+			pack.Spec = &specCopy
+		}
+		for i := range pack.ADRs {
+			pack.ADRs[i].WebURL = resolveMCPADRWebURL(ctx, repo, publicBaseURL, &pack.ADRs[i])
+		}
+		if len(pack.Materials) > 0 {
+			byMatID, bySpecSlug := buildMCPMaterialWebURLIndex(ctx, repo, publicBaseURL)
+			for i := range pack.Materials {
+				if pack.Materials[i].WebURL == "" {
+					pack.Materials[i].WebURL = resolveMCPURIWebURL(pack.Materials[i].MaterialID, pack.Materials[i].VikingURI, byMatID, bySpecSlug)
+				}
+			}
 		}
 		return nil, *pack, nil
 	})

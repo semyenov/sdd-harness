@@ -137,12 +137,7 @@ func handleGetADRsHTML(w http.ResponseWriter, req *http.Request, deps Dependenci
 		case contracts.ADRStatusDraft, contracts.ADRStatusProposed:
 			draftCount++
 		}
-		itemURL := "/adrs/" + a.ID
-		if routeScope, ok := resolvedRouteScopeFromCtx(req.Context()); ok && routeScope.Mode == routeScopeExplicit {
-			if canon, cErr := resolveADRCanonicalURL(req.Context(), deps.Repo, &a); cErr == nil && canon != "" {
-				itemURL = canon
-			}
-		}
+		itemURL := resolveADRCanonicalURLWithFallback(req.Context(), deps.Repo, &a)
 		viewItems = append(viewItems, views.ADRListItem{
 			ID:          a.ID,
 			ADRNumber:   formatADRNumber(a.ADRNumber),
@@ -218,11 +213,11 @@ func renderADRDetailHTML(w http.ResponseWriter, req *http.Request, deps Dependen
 	}
 	outLinks := make([]views.ADRLinkView, 0, len(rec.OutgoingLinks))
 	for _, l := range rec.OutgoingLinks {
-		outLinks = append(outLinks, views.ADRLinkView{Kind: string(l.Kind), TargetID: l.ToADRID, URLPath: "/adrs/" + l.ToADRID})
+		outLinks = append(outLinks, views.ADRLinkView{Kind: string(l.Kind), TargetID: l.ToADRID, URLPath: resolveADRIDCanonicalURLWithFallback(req.Context(), deps.Repo, l.ToADRID)})
 	}
 	inLinks := make([]views.ADRLinkView, 0, len(rec.IncomingLinks))
 	for _, l := range rec.IncomingLinks {
-		inLinks = append(inLinks, views.ADRLinkView{Kind: string(l.Kind), TargetID: l.FromADRID, URLPath: "/adrs/" + l.FromADRID})
+		inLinks = append(inLinks, views.ADRLinkView{Kind: string(l.Kind), TargetID: l.FromADRID, URLPath: resolveADRIDCanonicalURLWithFallback(req.Context(), deps.Repo, l.FromADRID)})
 	}
 	shell := buildNavShellForRequest(req.Context(), deps.Repo, res, req)
 	number := formatADRNumber(rec.ADRNumber)
@@ -275,6 +270,7 @@ func renderADRDetailHTML(w http.ResponseWriter, req *http.Request, deps Dependen
 		IncomingLinks:  inLinks,
 		BodyHTML:       string(bodyHTML),
 		TOC:            toc,
+		CanonicalPath:  resolveADRCanonicalURLWithFallback(req.Context(), deps.Repo, rec),
 	}
 	renderTempl(w, req.Context(), http.StatusOK, views.ADRDetailPage(detail, uiAssets.viewPaths()))
 }

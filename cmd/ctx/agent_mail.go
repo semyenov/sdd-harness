@@ -423,6 +423,7 @@ type taskThreadEnvelope struct {
 	TaskID        string              `json:"task_id"`
 	TaskLabel     string              `json:"task_label,omitempty"`
 	LatestVersion string              `json:"latest_version,omitempty"`
+	ThreadPath    string              `json:"thread_path,omitempty"`
 	ReviewPath    string              `json:"review_path,omitempty"`
 	ReviewURL     string              `json:"review_url,omitempty"`
 	ThreadURL     string              `json:"thread_url,omitempty"`
@@ -454,7 +455,11 @@ func fetchTaskThreadEnvelope(ctx context.Context, client *ctxclient.Client, task
 	if err := json.Unmarshal(raw, &env); err != nil {
 		return taskThreadEnvelope{}, err
 	}
-	env.ThreadURL, _ = buildPageURL(client.BaseURL, "/tasks/"+taskID)
+	threadPath := strings.TrimSpace(env.ThreadPath)
+	if threadPath == "" {
+		threadPath = "/tasks/" + taskID
+	}
+	env.ThreadURL, _ = buildPageURL(client.BaseURL, threadPath)
 	if env.ReviewPath != "" {
 		env.ReviewURL, _ = buildPageURL(client.BaseURL, env.ReviewPath)
 	}

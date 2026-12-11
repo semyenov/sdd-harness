@@ -14,6 +14,7 @@ import (
 	"charm.land/glamour/v2"
 	"charm.land/glamour/v2/styles"
 	"github.com/charmbracelet/x/term"
+	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/ctxclient"
 	"github.com/sdd-harness/sdd-harness/internal/ctxpaths"
 	"github.com/sdd-harness/sdd-harness/internal/harness"
@@ -85,14 +86,17 @@ type rolloutState struct {
 }
 
 type reviewItem struct {
-	IsSpec   bool
-	ID       string // proposal ID или spec slug
-	ShortID  string
-	Kind     string
-	Title    string
-	SHA      string
-	Revision int64
-	Body     string
+	IsSpec    bool
+	ID        string // proposal ID или spec slug
+	ShortID   string
+	Kind      string
+	Title     string
+	SHA       string
+	Revision  int64
+	Body      string
+	ProjectID string
+	RepoName  string
+	WebURL    string
 }
 
 type snapshotMsg struct {
@@ -452,20 +456,55 @@ func (m *Model) effectiveBaseURL() string {
 	return ""
 }
 
-// canonicalURL формирует каноническую ссылку ресурса control-plane (/proposals/{id}, /specs/{slug}, /tasks/{id}, /pages/{id}, /timeline).
+// canonicalURL формирует каноническую ссылку ресурса control-plane через internal/contracts.
 func (m *Model) canonicalURL(path string) string {
-	if !strings.HasPrefix(path, "/") {
-		path = "/" + path
+	p := strings.TrimSpace(path)
+	if p == "" {
+		return ""
+	}
+	if !strings.HasPrefix(p, "/") {
+		p = "/" + p
+	}
+	if joined, err := contracts.JoinBaseURL(m.effectiveBaseURL(), p); err == nil {
+		return joined
 	}
 	if base := m.effectiveBaseURL(); base != "" {
-		return base + path
+		return base + p
 	}
-	return path
+	return p
 }
 
 func (m *Model) canonicalReviewURL(item reviewItem) string {
+	if raw := strings.TrimSpace(item.WebURL); raw != "" {
+		if clean, err := contracts.ValidateCanonicalRelativePath(raw); err == nil {
+			return m.canonicalURL(clean)
+		}
+	}
 	if item.IsSpec {
+		repoRef := strings.TrimSpace(item.RepoName)
+		if repoRef != "" {
+			proj := strings.ToLower(strings.TrimSpace(item.ProjectID))
+			if proj == "" {
+				if idx := strings.Index(repoRef, "/"); idx > 0 {
+					proj = strings.ToLower(strings.TrimSpace(repoRef[:idx]))
+				}
+			}
+			slug := contracts.DeriveRepoSlug(repoRef)
+			if canon, err := contracts.URLSpec(proj, slug, item.ID); err == nil {
+				return m.canonicalURL(canon)
+			}
+		}
+		if canon, err := contracts.URLGlobalSpec(item.ID); err == nil {
+			return m.canonicalURL(canon)
+		}
 		return m.canonicalURL("/specs/" + item.ID)
+	}
+	proj := strings.ToLower(strings.TrimSpace(item.ProjectID))
+	if proj == "" && strings.Contains(item.RepoName, "/") {
+		proj = strings.ToLower(strings.TrimSpace(strings.SplitN(item.RepoName, "/", 2)[0]))
+	}
+	if canon, err := contracts.URLProjectProposal(proj, item.ID); err == nil {
+		return m.canonicalURL(canon)
 	}
 	return m.canonicalURL("/proposals/" + item.ID)
 }

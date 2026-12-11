@@ -115,6 +115,9 @@
           "valid_until": {
             "format": "date-time",
             "type": "string"
+          },
+          "web_url": {
+            "type": "string"
           }
         },
         "required": [
@@ -450,6 +453,9 @@
             "type": "string"
           },
           "version_ref": {
+            "type": "string"
+          },
+          "web_url": {
             "type": "string"
           }
         },
@@ -3349,6 +3355,9 @@
           },
           "task_label": {
             "type": "string"
+          },
+          "thread_path": {
+            "type": "string"
           }
         },
         "required": [
@@ -3518,6 +3527,9 @@
             "type": "string"
           },
           "viking_uri": {
+            "type": "string"
+          },
+          "web_url": {
             "type": "string"
           },
           "zone": {
@@ -4382,6 +4394,9 @@
             "type": "string"
           },
           "title": {
+            "type": "string"
+          },
+          "web_url": {
             "type": "string"
           }
         },
@@ -5317,6 +5332,9 @@
           "viking_uri": {
             "type": "string"
           },
+          "web_url": {
+            "type": "string"
+          },
           "zone": {
             "type": "string"
           }
@@ -5573,6 +5591,9 @@
           },
           "updated_at": {
             "format": "date-time",
+            "type": "string"
+          },
+          "web_url": {
             "type": "string"
           }
         },

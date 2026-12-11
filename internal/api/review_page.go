@@ -129,9 +129,16 @@ func renderReviewPageHTML(w http.ResponseWriter, req *http.Request, deps Depende
 	shell.BreadcrumbSubtitle = strings.TrimSpace(task.Title)
 	shell.BreadcrumbStatus = "Согласование"
 	shell.BreadcrumbTone = "warn"
+	reviewBasePath := resolveReviewCanonicalURLWithFallback(req.Context(), deps.Repo, task, id)
+	canonicalReviewPath := reviewBasePath
+	if reSnapshotSHA256.MatchString(snapshot) {
+		canonicalReviewPath = reviewBasePath + "?snapshot=" + snapshot
+	}
 	view := reviewPageView{
 		Shell:              shell,
 		TaskID:             id,
+		TaskPath:           resolveTaskCanonicalURLWithFallback(req.Context(), deps.Repo, task),
+		CanonicalPath:      canonicalReviewPath,
 		Snapshot:           snapshot,
 		Title:              title,
 		Description:        task.Description,
@@ -297,6 +304,8 @@ func toViewReviewPageData(v reviewPageView) views.ReviewPageData {
 	return views.ReviewPageData{
 		Shell:               toViewNavShell(v.Shell),
 		TaskID:              v.TaskID,
+		TaskPath:            v.TaskPath,
+		CanonicalPath:       v.CanonicalPath,
 		Snapshot:            v.Snapshot,
 		Title:               v.Title,
 		Description:         v.Description,

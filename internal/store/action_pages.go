@@ -183,6 +183,7 @@ type ActionPage struct {
 	CreatedAt        time.Time           `json:"created_at"`
 	RespondedAt      *time.Time          `json:"responded_at,omitempty"`
 	ClosedAt         *time.Time          `json:"closed_at,omitempty"`
+	WebURL           string              `json:"web_url,omitempty"`
 }
 
 // ActionPageFilter задает параметры списка страниц действий.

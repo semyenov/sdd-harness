@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -129,7 +128,7 @@ func (c *AgentProposeCmd) Run(cli *CLI) error {
 	if err != nil {
 		return err
 	}
-	propURL, _ := buildPageURL(client.BaseURL, "/proposals/"+url.PathEscape(rec.ID))
+	propURL, _ := buildPageURL(client.BaseURL, canonicalProposalPath(rec))
 	if c.JSON {
 		raw, err := json.MarshalIndent(proposalCLIOutput{
 			ProposalRecord: rec,

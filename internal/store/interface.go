@@ -95,6 +95,7 @@ type SpecRecord struct {
 	BodyText         string               `json:"body_text,omitempty"`
 	AbstractL0       string               `json:"abstract_l0,omitempty"`
 	OverviewL1       string               `json:"overview_l1,omitempty"`
+	WebURL           string               `json:"web_url,omitempty"`
 }
 
 // SpecRevisionRecord представляет неизменяемый снимок конкретной ревизии спецификации.
@@ -131,6 +132,7 @@ type ProposalRecord struct {
 	ReviewedAt          *time.Time               `json:"reviewed_at,omitempty"`
 	PublishedMaterialID string                   `json:"published_material_id,omitempty"`
 	CreatedAt           time.Time                `json:"created_at"`
+	WebURL              string                   `json:"web_url,omitempty"`
 }
 
 type proposalExecutorCtxKey struct{}
@@ -181,6 +183,7 @@ type SearchHit struct {
 	BlobSHA256    string                `json:"blob_sha256"`
 	SourceVersion string                `json:"source_version"`
 	Score         float64               `json:"score"`
+	WebURL        string                `json:"web_url,omitempty"`
 }
 
 // SearchQuery фильтрует поиск материалов.

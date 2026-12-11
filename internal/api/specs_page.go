@@ -1136,14 +1136,6 @@ func isSetextH1Underline(line string) bool {
 	return true
 }
 
-func nonEmptyPrefix(prefix, val string) string {
-	val = strings.TrimSpace(val)
-	if val == "" {
-		return ""
-	}
-	return prefix + val
-}
-
 func loadSpecRelevantADRs(ctx context.Context, repo store.Repository, spec *store.SpecRecord, registeredRepos []store.RepositoryRecord, containers []views.SpecArchLink, components []views.SpecArchComponentLink) []views.RelatedADRItem {
 	if repo == nil || spec == nil {
 		return nil
@@ -1184,7 +1176,7 @@ func loadSpecRelevantADRs(ctx context.Context, repo store.Repository, spec *stor
 			Title:       a.Title,
 			Status:      string(a.Status),
 			StatusLabel: adrStatusLabel(a.Status),
-			URLPath:     "/adrs/" + url.PathEscape(a.ID),
+			URLPath:     resolveADRCanonicalURLWithFallback(ctx, repo, &a),
 		})
 	}
 	return out

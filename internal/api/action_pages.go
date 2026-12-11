@@ -263,9 +263,11 @@ func registerActionPageRoutes(r chi.Router, api huma.API, deps Dependencies) {
 				if existing.ContentSHA256 != page.ContentSHA256 {
 					return nil, huma.Error409Conflict("idempotency key conflict with different content")
 				}
+				existingPath := resolveActionPageCanonicalURLWithFallback(ctx, deps.Repo, existing)
+				existing.WebURL = existingPath
 				out := &ActionPageOutput{}
 				out.Body.Page = existing
-				out.Body.PagePath = "/pages/" + existing.ID
+				out.Body.PagePath = existingPath
 				return out, nil
 			} else if !errors.Is(err, store.ErrNotFound) {
 				return nil, huma.Error500InternalServerError("lookup idempotency key failed")
@@ -315,6 +317,7 @@ func registerActionPageRoutes(r chi.Router, api huma.API, deps Dependencies) {
 			return nil, huma.Error403Forbidden("cannot access deduplicated action page")
 		}
 
+		canonicalPagePath := resolveActionPageCanonicalURLWithFallback(ctx, deps.Repo, created)
 		if isNew {
 			auditAgent, auditSession := auditAgentAndSession(ctx)
 			_ = deps.Repo.InsertAuditEvents(ctx, []contracts.AuditEvent{{
@@ -327,16 +330,20 @@ func registerActionPageRoutes(r chi.Router, api huma.API, deps Dependencies) {
 				Decision:   "allow",
 				Audience:   created.Audience,
 				Reason:     "mode=" + created.Mode,
-				FilePath:   "/pages/" + created.ID,
+				FilePath:   canonicalPagePath,
 				FileSHA256: created.ContentSHA256,
 			}})
 			if created.GateLevel != "" && created.GateLevel != "L0" {
+				notifyWebURL, urlErr := contracts.JoinBaseURL(deps.PublicBaseURL, canonicalPagePath)
+				if urlErr != nil {
+					notifyWebURL = canonicalPagePath
+				}
 				ev := contracts.NotificationEvent{
 					GateLevel:      created.GateLevel,
 					EntityID:       created.ID,
 					Title:          created.Title,
 					Summary:        created.Title,
-					WebURL:         "/pages/" + created.ID,
+					WebURL:         notifyWebURL,
 					IdempotencyKey: "page:" + created.GateLevel + ":" + created.ID + ":" + created.ContentSHA256,
 				}
 				if deps.NotifyEnqueuer != nil {
@@ -351,7 +358,8 @@ func registerActionPageRoutes(r chi.Router, api huma.API, deps Dependencies) {
 				"recipient_actor_id": created.RecipientActorID,
 				"task_id":            created.TaskID,
 				"gate_level":         created.GateLevel,
-				"page_path":          "/pages/" + created.ID,
+				"page_path":          canonicalPagePath,
+				"web_url":            canonicalPagePath,
 			}
 			if created.Audience == store.AudienceRestricted {
 				evPayload["visible_actors"] = collectRestrictedAudienceActors(ctx, deps.Repo, created.CreatedBy, created.RecipientActorID, created.TaskID)
@@ -364,9 +372,10 @@ func registerActionPageRoutes(r chi.Router, api huma.API, deps Dependencies) {
 			})
 		}
 
+		created.WebURL = canonicalPagePath
 		out := &ActionPageOutput{}
 		out.Body.Page = created
-		out.Body.PagePath = "/pages/" + created.ID
+		out.Body.PagePath = canonicalPagePath
 		return out, nil
 	})
 
@@ -387,9 +396,11 @@ func registerActionPageRoutes(r chi.Router, api huma.API, deps Dependencies) {
 		if !canAccessTaskMail(ctx, deps.Repo, actor, p.Audience, p.CreatedBy, p.RecipientActorID, p.TaskID) {
 			return nil, huma.Error404NotFound("action page not found")
 		}
+		pagePath := resolveActionPageCanonicalURLWithFallback(ctx, deps.Repo, p)
+		p.WebURL = pagePath
 		out := &ActionPageOutput{}
 		out.Body.Page = p
-		out.Body.PagePath = "/pages/" + p.ID
+		out.Body.PagePath = pagePath
 		return out, nil
 	})
 
@@ -415,6 +426,9 @@ func registerActionPageRoutes(r chi.Router, api huma.API, deps Dependencies) {
 		})
 		if err != nil {
 			return nil, huma.Error500InternalServerError("list action pages failed")
+		}
+		for i := range pages {
+			pages[i].WebURL = resolveActionPageCanonicalURLWithFallback(ctx, deps.Repo, pages[i])
 		}
 		out := &ListActionPagesOutput{}
 		out.Body.Pages = pages
@@ -468,6 +482,7 @@ func registerActionPageRoutes(r chi.Router, api huma.API, deps Dependencies) {
 				return nil, huma.Error500InternalServerError("close action page failed")
 			}
 		}
+		closedPagePath := resolveActionPageCanonicalURLWithFallback(ctx, deps.Repo, closed)
 		if closedNow {
 			auditAgent, auditSession := auditAgentAndSession(ctx)
 			_ = deps.Repo.InsertAuditEvents(ctx, []contracts.AuditEvent{{
@@ -480,14 +495,15 @@ func registerActionPageRoutes(r chi.Router, api huma.API, deps Dependencies) {
 				Decision:   "allow",
 				Audience:   closed.Audience,
 				Reason:     "closed",
-				FilePath:   "/pages/" + closed.ID,
+				FilePath:   closedPagePath,
 				FileSHA256: closed.ContentSHA256,
 			}})
 		}
 
+		closed.WebURL = closedPagePath
 		out := &ActionPageOutput{}
 		out.Body.Page = closed
-		out.Body.PagePath = "/pages/" + closed.ID
+		out.Body.PagePath = closedPagePath
 		return out, nil
 	})
 

@@ -819,3 +819,84 @@ func TestAltScreenDynamicHeightAndCleanMarkdown(t *testing.T) {
 		t.Fatalf("expected RenderMarkdown to keep heading text, got:\n%s", rendered)
 	}
 }
+
+func TestSDD101Wave3_TUICanonicalURLsAndLegacyFallback(t *testing.T) {
+	m := Model{
+		cfg: Config{
+			ControlPlaneURL: "https://ctx.internal/",
+		},
+	}
+
+	cases := []struct {
+		name string
+		item reviewItem
+		want string
+	}{
+		{
+			name: "api web_url takes precedence",
+			item: reviewItem{
+				IsSpec: true,
+				ID:     "checkout-api",
+				WebURL: "/payments/ledger/specs/checkout-api",
+			},
+			want: "https://ctx.internal/payments/ledger/specs/checkout-api",
+		},
+		{
+			name: "repo spec derived via contracts",
+			item: reviewItem{
+				IsSpec:    true,
+				ID:        "checkout-api",
+				ProjectID: "payments",
+				RepoName:  "payments/ledger",
+			},
+			want: "https://ctx.internal/payments/ledger/specs/checkout-api",
+		},
+		{
+			name: "project proposal derived via contracts",
+			item: reviewItem{
+				Kind:      "proposal",
+				ID:        "prop-123",
+				ProjectID: "payments",
+			},
+			want: "https://ctx.internal/payments/proposals/prop-123",
+		},
+		{
+			name: "legacy proposal without project uses safe fallback",
+			item: reviewItem{
+				Kind: "proposal",
+				ID:   "prop-legacy",
+			},
+			want: "https://ctx.internal/proposals/prop-legacy",
+		},
+		{
+			name: "legacy global spec without repo uses safe fallback",
+			item: reviewItem{
+				IsSpec: true,
+				ID:     "global-spec",
+			},
+			want: "https://ctx.internal/specs/global-spec",
+		},
+		{
+			name: "unsafe api web_url falls back to contracts",
+			item: reviewItem{
+				Kind:      "proposal",
+				ID:        "prop-99",
+				ProjectID: "payments",
+				WebURL:    "javascript:alert(1)",
+			},
+			want: "https://ctx.internal/payments/proposals/prop-99",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := m.canonicalReviewURL(tc.item)
+			if got != tc.want {
+				t.Fatalf("canonicalReviewURL(%+v) = %q, want %q", tc.item, got, tc.want)
+			}
+			if strings.Contains(strings.TrimPrefix(got, "https://"), "//") {
+				t.Fatalf("canonicalReviewURL(%+v) produced double slash: %q", tc.item, got)
+			}
+		})
+	}
+}

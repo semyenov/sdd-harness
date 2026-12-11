@@ -340,16 +340,22 @@
     const keyLower = (ev.key || "").toLowerCase();
     if (pendingG && now - pendingG < 900) {
       pendingG = 0;
-      const codeMap = {
-        KeyI: "/inbox", KeyT: "/tasks", KeyA: "/agents", KeyL: "/timeline", KeyP: "/proposals",
-        KeyS: "/specs", KeyD: "/adrs", KeyR: "/architecture", KeyE: "/events", KeyM: "/team"
+      const codeSectionMap = {
+        KeyI: "inbox", KeyT: "tasks", KeyA: "agents", KeyL: "timeline", KeyP: "proposals",
+        KeyS: "specs", KeyD: "adrs", KeyR: "architecture", KeyE: "events", KeyM: "team", KeyO: "projects"
       };
-      const keyMap = { i: "/inbox", t: "/tasks", a: "/agents", l: "/timeline", p: "/proposals", s: "/specs", d: "/adrs", r: "/architecture", e: "/events", m: "/team" };
-      const dest = codeMap[code] || keyMap[keyLower];
-      if (dest) {
-        ev.preventDefault();
-        window.location.href = dest;
-        return;
+      const keySectionMap = {
+        i: "inbox", t: "tasks", a: "agents", l: "timeline", p: "proposals",
+        s: "specs", d: "adrs", r: "architecture", e: "events", m: "team", o: "projects"
+      };
+      const section = codeSectionMap[code] || keySectionMap[keyLower];
+      if (section) {
+        const dest = resolveScopedNavHref(section);
+        if (isSafeCmdkHref(dest)) {
+          ev.preventDefault();
+          window.location.href = dest;
+          return;
+        }
       }
     }
 

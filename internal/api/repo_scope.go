@@ -208,6 +208,202 @@ func sanitizeRepoReturnTo(raw string) string {
 	return out
 }
 
+// extractLogicalReturnSection maps a validated relative return_to path (flat or hierarchical, list or detail)
+// to its logical section key and reports whether the path was a detail page (whose query params should be cleared).
+func extractLogicalReturnSection(p string) (section string, isDetail bool) {
+	trimmed := strings.Trim(strings.TrimSpace(p), "/")
+	if trimmed == "" {
+		return "inbox", false
+	}
+	parts := strings.Split(trimmed, "/")
+	// Global root paths and flat sections.
+	switch parts[0] {
+	case "inbox", "projects", "team":
+		return parts[0], len(parts) > 1
+	case "tasks", "proposals", "specs", "adrs", "agents", "architecture", "events", "timeline":
+		return parts[0], len(parts) > 1
+	case "pages", "reviews", "review":
+		return "inbox", true
+	}
+	// Hierarchical project or project/repo paths: /{project}[/{repo}][/{section}[/{id}...]].
+	if contracts.ValidateProjectSegment(parts[0]) == nil {
+		if len(parts) == 1 {
+			return "overview", false
+		}
+		if sec, detail, ok := matchScopedSection(parts[1:]); ok {
+			return sec, detail
+		}
+		if len(parts) >= 2 && contracts.ValidateRepoSlug(parts[1]) == nil {
+			if len(parts) == 2 {
+				return "overview", false
+			}
+			if sec, detail, ok := matchScopedSection(parts[2:]); ok {
+				return sec, detail
+			}
+		}
+	}
+	return "inbox", true
+}
+
+func matchScopedSection(rest []string) (section string, isDetail bool, ok bool) {
+	if len(rest) == 0 {
+		return "", false, false
+	}
+	switch rest[0] {
+	case "tasks", "proposals", "specs", "adrs", "agents", "architecture", "events", "timeline":
+		return rest[0], len(rest) > 1, true
+	case "pages", "reviews", "review":
+		return "inbox", true, true
+	default:
+		return "", false, false
+	}
+}
+
+func buildCanonicalSectionPathForScope(ctx context.Context, repo store.Repository, section, repoVal string) string {
+	switch section {
+	case "inbox":
+		return contracts.URLInbox()
+	case "projects":
+		return contracts.URLProjects()
+	case "team":
+		return contracts.URLTeam()
+	}
+	scope := parseActiveScope(repoVal)
+	var proj, repoSlug string
+	switch scope.Kind {
+	case "project":
+		p := strings.ToLower(strings.TrimSpace(scope.Value))
+		if contracts.ValidateProjectSegment(p) == nil {
+			if _, exists, err := resolveProjectExists(ctx, repo, p); err == nil && exists {
+				proj = p
+			}
+		}
+	case "repo":
+		p, r := resolveRepoProjectAndSlugForRecord(ctx, repo, scope.Value, "")
+		if contracts.ValidateProjectSegment(p) == nil && contracts.ValidateRepoSlug(r) == nil {
+			if rec, err := resolveProjectRepo(ctx, repo, p, r); err == nil && rec != nil {
+				proj = p
+				repoSlug = r
+			}
+		}
+	}
+	if proj == "" {
+		switch section {
+		case "tasks", "proposals", "specs", "adrs", "agents", "architecture", "events", "timeline":
+			return "/" + section
+		case "overview":
+			return contracts.URLProjects()
+		default:
+			return defaultRepoReturn
+		}
+	}
+	if repoSlug != "" {
+		switch section {
+		case "tasks":
+			if u, err := contracts.URLRepoTasks(proj, repoSlug); err == nil {
+				return u
+			}
+		case "proposals":
+			if u, err := contracts.URLRepoProposals(proj, repoSlug); err == nil {
+				return u
+			}
+		case "specs":
+			if u, err := contracts.URLRepoSpecs(proj, repoSlug); err == nil {
+				return u
+			}
+		case "adrs":
+			if u, err := contracts.URLRepoADRs(proj, repoSlug); err == nil {
+				return u
+			}
+		case "agents":
+			if u, err := contracts.URLRepoAgents(proj, repoSlug); err == nil {
+				return u
+			}
+		case "architecture":
+			if u, err := contracts.URLRepoArchitecture(proj, repoSlug); err == nil {
+				return u
+			}
+		case "events":
+			if u, err := contracts.URLRepoEvents(proj, repoSlug); err == nil {
+				return u
+			}
+		case "timeline":
+			if u, err := contracts.URLProjectTimeline(proj); err == nil {
+				return u
+			}
+		case "overview":
+			if u, err := contracts.URLRepo(proj, repoSlug); err == nil {
+				return u
+			}
+		}
+	}
+	switch section {
+	case "tasks":
+		if u, err := contracts.URLProjectTasks(proj); err == nil {
+			return u
+		}
+	case "proposals":
+		if u, err := contracts.URLProjectProposals(proj); err == nil {
+			return u
+		}
+	case "specs":
+		if u, err := contracts.URLProjectSpecs(proj); err == nil {
+			return u
+		}
+	case "adrs":
+		if u, err := contracts.URLProjectADRs(proj); err == nil {
+			return u
+		}
+	case "agents":
+		if u, err := contracts.URLProjectAgents(proj); err == nil {
+			return u
+		}
+	case "architecture":
+		if u, err := contracts.URLProjectArchitecture(proj); err == nil {
+			return u
+		}
+	case "events":
+		if u, err := contracts.URLProjectEvents(proj); err == nil {
+			return u
+		}
+	case "timeline":
+		if u, err := contracts.URLProjectTimeline(proj); err == nil {
+			return u
+		}
+	case "overview":
+		if u, err := contracts.URLProject(proj); err == nil {
+			return u
+		}
+	}
+	return defaultRepoReturn
+}
+
+func resolveRepoSwitcherRedirect(ctx context.Context, repo store.Repository, rawReturnTo, newRepoVal string) string {
+	sanitized := sanitizeRepoReturnTo(rawReturnTo)
+	if sanitized == defaultRepoReturn {
+		// Distinguish explicit valid /inbox (possibly with query) from rejected invalid return_to.
+		s := strings.TrimSpace(rawReturnTo)
+		if s == "" || !strings.HasPrefix(s, "/") || strings.HasPrefix(s, "//") || strings.ContainsAny(s, "\r\n\\") {
+			return defaultRepoReturn
+		}
+	}
+	u, err := url.Parse(sanitized)
+	if err != nil || u.Scheme != "" || u.Host != "" {
+		return defaultRepoReturn
+	}
+	section, isDetail := extractLogicalReturnSection(u.Path)
+	targetPath := buildCanonicalSectionPathForScope(ctx, repo, section, newRepoVal)
+	if isDetail || u.RawQuery == "" {
+		return targetPath
+	}
+	q := u.Query()
+	q.Del("repo")
+	if enc := q.Encode(); enc != "" {
+		return targetPath + "?" + enc
+	}
+	return targetPath
+}
+
 func handlePostUIRepo(w http.ResponseWriter, req *http.Request, deps Dependencies) {
 	authRes, err := authenticateHTTPRequest(req.Context(), deps.Repo, req)
 	if err != nil || authRes == nil || authRes.Actor == nil {
@@ -248,7 +444,7 @@ func handlePostUIRepo(w http.ResponseWriter, req *http.Request, deps Dependencie
 	}
 	http.SetCookie(w, cookie)
 
-	target := sanitizeRepoReturnTo(req.FormValue("return_to"))
+	target := resolveRepoSwitcherRedirect(req.Context(), deps.Repo, req.FormValue("return_to"), repoVal)
 	w.Header().Set("Cache-Control", "no-store")
 	http.Redirect(w, req, target, http.StatusSeeOther)
 }

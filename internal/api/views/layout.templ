@@ -2,9 +2,17 @@ package views
 
 import (
 	"strconv"
+	"strings"
 
 	"github.com/sdd-harness/sdd-harness/internal/web"
 )
+
+func effectivePageKind(cfg LayoutConfig) string {
+	if k := strings.TrimSpace(cfg.PageKind); k != "" {
+		return k
+	}
+	return strings.TrimSpace(cfg.ActiveNav)
+}
 
 templ BaseLayout(cfg LayoutConfig) {
 	<!doctype html>
@@ -19,7 +27,7 @@ templ BaseLayout(cfg LayoutConfig) {
 		<body class="bg-bg text-text min-h-screen">
 			if cfg.Shell != nil {
 				@TopNav(cfg.ActiveNav, *cfg.Shell)
-				<main class="ctx-shell min-h-screen" hx-ext="morph" { mainStreamAttrs(*cfg.Shell, cfg.DisableHistory)... }>
+				<main class="ctx-shell min-h-screen" hx-ext="morph" { mainStreamAttrs(*cfg.Shell, effectivePageKind(cfg), cfg.DisableHistory)... }>
 					{ children... }
 				</main>
 				@UIFooter(cfg.Assets)

@@ -585,10 +585,10 @@ func TestNavAgentsIndicatorStatePriority(t *testing.T) {
 
 func TestAgentsNavigationAssetsAndSSESoftRefresh(t *testing.T) {
 	for _, want := range []string{
-		`a: "/agents"`,
+		`a: "agents"`,
 		`title: "Агенты"`,
-		`href: "/agents"`,
-		`"/agents": "#agents-list-wrap"`,
+		`resolveScopedNavHref("agents")`,
+		`"agents": "#agents-list-wrap"`,
 		`case "agent_lease.updated":`,
 		`case "action_page.created":`,
 		`case "action_page.responded":`,

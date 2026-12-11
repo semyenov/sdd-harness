@@ -19,6 +19,8 @@ var (
 	ErrReservedRepoSegment = fmt.Errorf("%w: reserved repository segment", ErrInvalidURLSegment)
 	// ErrInvalidURLIdentifier indicates an invalid leaf URL identifier or non-positive revision number.
 	ErrInvalidURLIdentifier = errors.New("invalid URL identifier")
+	// ErrInvalidBaseURL indicates a malformed or unsafe public base URL.
+	ErrInvalidBaseURL = errors.New("invalid base URL")
 )
 
 var (
@@ -482,4 +484,87 @@ func URLADR(project, repo string, scope ADRScope, id string) (string, error) {
 	default:
 		return "", fmt.Errorf("%w: unsupported ADR scope %q", ErrInvalidURLIdentifier, scope)
 	}
+}
+
+// ValidateCanonicalRelativePath validates a canonical relative browser path (optionally including safe query/fragment).
+// It fails closed on empty values, open-redirect prefixes ("//"), backslashes, control/whitespace characters,
+// duplicate empty path segments ("//"), or path traversal segments ("..").
+func ValidateCanonicalRelativePath(raw string) (string, error) {
+	s := strings.TrimSpace(raw)
+	if s == "" || s != raw {
+		return "", fmt.Errorf("%w: empty or untrimmed path", ErrInvalidURLIdentifier)
+	}
+	if !strings.HasPrefix(s, "/") || strings.HasPrefix(s, "//") {
+		return "", fmt.Errorf("%w: path must start with a single slash", ErrInvalidURLIdentifier)
+	}
+	if strings.ContainsRune(s, '\\') {
+		return "", fmt.Errorf("%w: backslash not allowed in path", ErrInvalidURLIdentifier)
+	}
+	for _, r := range s {
+		if r < 0x21 || r == 0x7f {
+			return "", fmt.Errorf("%w: control or whitespace character in path", ErrInvalidURLIdentifier)
+		}
+	}
+	u, err := url.Parse(s)
+	if err != nil || u.Scheme != "" || u.Host != "" || u.User != nil {
+		return "", fmt.Errorf("%w: path must be relative without scheme or host", ErrInvalidURLIdentifier)
+	}
+	pathOnly := u.Path
+	if !strings.HasPrefix(pathOnly, "/") || strings.HasPrefix(pathOnly, "//") || strings.Contains(pathOnly, "//") {
+		return "", fmt.Errorf("%w: malformed path segments", ErrInvalidURLIdentifier)
+	}
+	for seg := range strings.SplitSeq(strings.TrimPrefix(pathOnly, "/"), "/") {
+		if seg == ".." || seg == "." {
+			return "", fmt.Errorf("%w: path traversal segment not allowed", ErrInvalidURLIdentifier)
+		}
+	}
+	return s, nil
+}
+
+// ValidatePublicBaseURL validates an optional http/https hub public base URL without userinfo, query, or fragment.
+// An empty string is allowed and returns ("", nil).
+func ValidatePublicBaseURL(baseURL string) (string, error) {
+	raw := strings.TrimSpace(baseURL)
+	if raw == "" {
+		return "", nil
+	}
+	for _, r := range raw {
+		if r < 0x21 || r == 0x7f {
+			return "", fmt.Errorf("%w: control or whitespace character in base URL", ErrInvalidBaseURL)
+		}
+	}
+	if strings.ContainsRune(raw, '\\') {
+		return "", fmt.Errorf("%w: backslash not allowed in base URL", ErrInvalidBaseURL)
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "", fmt.Errorf("%w: %w", ErrInvalidBaseURL, err)
+	}
+	if (u.Scheme != "http" && u.Scheme != "https") || strings.TrimSpace(u.Host) == "" {
+		return "", fmt.Errorf("%w: scheme must be http or https with non-empty host", ErrInvalidBaseURL)
+	}
+	if u.User != nil {
+		return "", fmt.Errorf("%w: userinfo is not allowed in base URL", ErrInvalidBaseURL)
+	}
+	if u.RawQuery != "" || u.Fragment != "" {
+		return "", fmt.Errorf("%w: query and fragment are not allowed in base URL", ErrInvalidBaseURL)
+	}
+	return strings.TrimRight(u.String(), "/"), nil
+}
+
+// JoinBaseURL safely joins an optional hub base URL with a validated canonical relative path.
+// When baseURL is empty, it returns the validated relative path.
+func JoinBaseURL(baseURL, canonicalPath string) (string, error) {
+	cleanPath, err := ValidateCanonicalRelativePath(canonicalPath)
+	if err != nil {
+		return "", err
+	}
+	cleanBase, err := ValidatePublicBaseURL(baseURL)
+	if err != nil {
+		return "", err
+	}
+	if cleanBase == "" {
+		return cleanPath, nil
+	}
+	return cleanBase + cleanPath, nil
 }

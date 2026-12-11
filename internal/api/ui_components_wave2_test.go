@@ -162,11 +162,11 @@ func TestCmdkQuickActionsInUIEnhanceJS(t *testing.T) {
 		`action: "theme:cycle"`,
 		`function cycleTheme()`,
 		`Открыть Таймлайн`,
-		`href: "/timeline"`,
+		`href: timelineHref`,
 		`Открыть Входящие`,
 		`href: "/inbox"`,
 		`Открыть Предложения`,
-		`href: "/proposals"`,
+		`href: proposalsHref`,
 		`pushBtn.setAttribute("aria-checked"`,
 	}
 	for _, needle := range required {

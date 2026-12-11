@@ -102,6 +102,7 @@ func registerProposalRoutes(api huma.API, deps Dependencies) {
 		if err != nil {
 			return nil, huma.Error500InternalServerError("create proposal failed", err)
 		}
+		pr.WebURL = resolveProposalCanonicalURLWithFallback(ctx, deps.Repo, pr)
 		return &ProposalOutput{Body: *pr}, nil
 	})
 
@@ -117,6 +118,9 @@ func registerProposalRoutes(api huma.API, deps Dependencies) {
 		})
 		if err != nil {
 			return nil, huma.Error500InternalServerError("list proposals failed", err)
+		}
+		for i := range items {
+			items[i].WebURL = resolveProposalCanonicalURLWithFallback(ctx, deps.Repo, &items[i])
 		}
 		out := &ListProposalsOutput{}
 		out.Body.Proposals = items
@@ -138,6 +142,7 @@ func registerProposalRoutes(api huma.API, deps Dependencies) {
 		if err != nil {
 			return nil, huma.Error500InternalServerError("get proposal failed", err)
 		}
+		pr.WebURL = resolveProposalCanonicalURLWithFallback(ctx, deps.Repo, pr)
 		return &ProposalOutput{Body: *pr}, nil
 	})
 
@@ -154,6 +159,7 @@ func registerProposalRoutes(api huma.API, deps Dependencies) {
 		if status != http.StatusOK {
 			return nil, huma.NewError(status, msg)
 		}
+		approved.WebURL = resolveProposalCanonicalURLWithFallback(ctx, deps.Repo, approved)
 		return &ProposalOutput{Body: *approved}, nil
 	})
 
@@ -170,6 +176,7 @@ func registerProposalRoutes(api huma.API, deps Dependencies) {
 		if status != http.StatusOK {
 			return nil, huma.NewError(status, msg)
 		}
+		rejected.WebURL = resolveProposalCanonicalURLWithFallback(ctx, deps.Repo, rejected)
 		return &ProposalOutput{Body: *rejected}, nil
 	})
 }

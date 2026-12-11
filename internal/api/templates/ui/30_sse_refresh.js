@@ -9,22 +9,22 @@
     return document.getElementById("ctx-sse-toast");
   }
 
-  const SOFT_REFRESH_TARGETS = {
-    "/inbox": "#inbox-list-wrap",
-    "/timeline": "#timeline-list-wrap",
-    "/events": "#events-list-wrap",
-    "/tasks": "#tasks-list-wrap",
-    "/agents": "#agents-list-wrap",
-    "/proposals": "#proposals-list-wrap"
+  const SOFT_REFRESH_BY_KIND = {
+    "inbox": "#inbox-list-wrap",
+    "timeline": "#timeline-list-wrap",
+    "events": "#events-list-wrap",
+    "tasks": "#tasks-list-wrap",
+    "agents": "#agents-list-wrap",
+    "proposals": "#proposals-list-wrap",
+    "task_detail": "#task-live-region"
   };
 
   function getSoftRefreshTarget() {
-    const sel = SOFT_REFRESH_TARGETS[window.location.pathname];
+    const mainEl = getStreamMainEl();
+    const kind = mainEl ? (mainEl.getAttribute("data-page-kind") || "").trim().toLowerCase() : "";
+    const sel = SOFT_REFRESH_BY_KIND[kind];
     if (sel) {
       return document.querySelector(sel) ? sel : null;
-    }
-    if (window.location.pathname.startsWith("/tasks/") && document.querySelector("#task-live-region")) {
-      return "#task-live-region";
     }
     return null;
   }
@@ -242,6 +242,21 @@
     });
   });
 
+  function extractSafeEventHref(payload, fallbackHref) {
+    if (payload && typeof payload === "object") {
+      const candidates = [payload.web_url, payload.url_path, payload.page_path, payload.thread_path];
+      for (const raw of candidates) {
+        if (typeof raw === "string") {
+          const trimmed = raw.trim();
+          if (trimmed && isSafeCmdkHref(trimmed)) {
+            return trimmed;
+          }
+        }
+      }
+    }
+    return isSafeCmdkHref(fallbackHref) ? fallbackHref : "/inbox";
+  }
+
   function describeSSEEvent(rawData) {
     let ev = null;
     try { ev = JSON.parse(rawData); } catch (_) { return null; }
@@ -255,27 +270,27 @@
 
     switch (kind) {
       case "action_page.created":
-        return { label: "Новый запрос агента", href: entityID ? "/pages/" + encodeURIComponent(entityID) : "/inbox", taskID: payloadTaskID, kind: "action_page.created" };
+        return { label: "Новый запрос агента", href: extractSafeEventHref(payload, entityID ? "/pages/" + encodeURIComponent(entityID) : "/inbox"), taskID: payloadTaskID, kind: "action_page.created" };
       case "action_page.responded":
-        return { label: "Записан ответ по запросу", href: entityID ? "/pages/" + encodeURIComponent(entityID) : "/inbox", taskID: payloadTaskID, kind: "action_page.responded" };
+        return { label: "Записан ответ по запросу", href: extractSafeEventHref(payload, entityID ? "/pages/" + encodeURIComponent(entityID) : "/inbox"), taskID: payloadTaskID, kind: "action_page.responded" };
       case "action_page.closed":
         return { label: "", href: "", taskID: payloadTaskID, kind: "action_page.closed", silent: true };
       case "task_message.posted":
-        return { label: "Новое сообщение в треде", href: taskID ? "/tasks/" + encodeURIComponent(taskID) : "/inbox", taskID: taskID, kind: "task_message.posted" };
+        return { label: "Новое сообщение в треде", href: extractSafeEventHref(payload, taskID ? "/tasks/" + encodeURIComponent(taskID) : "/inbox"), taskID: taskID, kind: "task_message.posted" };
       case "workflow.decision_recorded":
-        return { label: "Записано решение по задаче", href: taskID ? "/tasks/" + encodeURIComponent(taskID) : "/tasks", taskID: taskID, kind: "workflow.decision_recorded" };
+        return { label: "Записано решение по задаче", href: extractSafeEventHref(payload, taskID ? "/tasks/" + encodeURIComponent(taskID) : resolveScopedNavHref("tasks")), taskID: taskID, kind: "workflow.decision_recorded" };
       case "task_handoff_updated":
         return { label: "", href: "", taskID: payloadTaskID, kind: "task_handoff_updated", silent: true };
       case "agent_lease.updated":
-        return { label: "", href: "/agents", taskID: payloadTaskID, kind: "agent_lease.updated", silent: true };
+        return { label: "", href: resolveScopedNavHref("agents"), taskID: payloadTaskID, kind: "agent_lease.updated", silent: true };
       case "proposal.created":
       case "proposal.rejected":
-        return { label: "Обновились предложения", href: "/proposals" };
+        return { label: "Обновились предложения", href: extractSafeEventHref(payload, resolveScopedNavHref("proposals")) };
       case "spec.updated":
-        return { label: "Обновилась спецификация", href: specID ? "/specs/" + encodeURIComponent(specID) : "/specs" };
+        return { label: "Обновилась спецификация", href: extractSafeEventHref(payload, specID ? "/specs/" + encodeURIComponent(specID) : resolveScopedNavHref("specs")) };
       case "task.created":
       case "task.updated":
-        return { label: "Обновилась задача", href: entityID ? "/tasks/" + encodeURIComponent(entityID) : "/tasks", taskID: taskID };
+        return { label: "Обновилась задача", href: extractSafeEventHref(payload, entityID ? "/tasks/" + encodeURIComponent(entityID) : resolveScopedNavHref("tasks")), taskID: taskID };
       default:
         // Фоновые события (admission.recorded, context.updated и т.п.) не спамят баннером.
         return null;

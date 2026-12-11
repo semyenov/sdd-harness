@@ -430,3 +430,103 @@ func TestDispatcher_MultilineAndPerFieldPIIRedaction(t *testing.T) {
 		t.Fatalf("raw PII leaked into allow audit event: %+v", audits[0])
 	}
 }
+
+func TestSDD101Wave3_NotifyCanonicalWebURLAndFailClosedValidation(t *testing.T) {
+	var hits atomic.Int32
+	var lastWebURL string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		lastWebURL, _ = body["web_url"].(string)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	achatN, err := NewAChatNotifier(AChatConfig{WebhookURL: srv.URL, ChatID: "team-chat"})
+	if err != nil {
+		t.Fatalf("NewAChatNotifier: %v", err)
+	}
+	scanner, err := security.NewScanner()
+	if err != nil {
+		t.Fatalf("NewScanner: %v", err)
+	}
+	repo := store.NewMemoryStore()
+	d := &Dispatcher{Scanner: scanner, Repo: repo, AChat: achatN}
+	ctx := context.Background()
+
+	// 1. Valid canonical relative and absolute URLs succeed.
+	for _, goodURL := range []string{
+		"/payments/pages/page-123",
+		"https://ctx.internal/payments/pages/page-123",
+	} {
+		if err := d.Dispatch(ctx, contracts.NotificationEvent{
+			GateLevel: "L2",
+			EntityID:  "page-123",
+			Title:     "Checkpoint",
+			Summary:   "Review plan",
+			WebURL:    goodURL,
+		}); err != nil {
+			t.Fatalf("Dispatch(%q) unexpected error: %v", goodURL, err)
+		}
+		if lastWebURL != goodURL {
+			t.Fatalf("sent web_url = %q, want %q", lastWebURL, goodURL)
+		}
+	}
+	if hits.Load() != 2 {
+		t.Fatalf("expected 2 valid dispatches, got %d", hits.Load())
+	}
+
+	// 2. Dangerous/malformed WebURL values fail closed with ErrInvalidWebURL, 0 extra HTTP sends, and no raw URL in audit.
+	badURLs := []string{
+		"javascript:alert(1)",
+		"//evil.example/phish",
+		"ftp://files.internal/x",
+		"https://user@ctx.internal/pages/1",
+		"/pages/../secret",
+		"https://ctx.internal/pages/1\r\nX-Test: 1",
+	}
+	for _, bad := range badURLs {
+		before := hits.Load()
+		err := d.Dispatch(ctx, contracts.NotificationEvent{
+			GateLevel: "L2",
+			EntityID:  "page-bad",
+			Title:     "Checkpoint",
+			Summary:   "Review plan",
+			WebURL:    bad,
+		})
+		if !errors.Is(err, ErrInvalidWebURL) {
+			t.Fatalf("Dispatch(%q) err = %v, want ErrInvalidWebURL", bad, err)
+		}
+		if hits.Load() != before {
+			t.Fatalf("Dispatch(%q) unexpectedly sent HTTP request", bad)
+		}
+	}
+	// URL with embedded credentials is also blocked fail-closed (either by secret scanner or URL validator).
+	if err := d.Dispatch(ctx, contracts.NotificationEvent{
+		GateLevel: "L2",
+		EntityID:  "page-cred",
+		Title:     "Checkpoint",
+		Summary:   "Review plan",
+		WebURL:    "https://user:mycredval" + "@" + "ctx.internal/pages/1",
+	}); !errors.Is(err, ErrSecretBlocked) && !errors.Is(err, ErrInvalidWebURL) {
+		t.Fatalf("expected credentials URL to be blocked fail-closed, got %v", err)
+	}
+
+	audits, err := repo.ListAuditEvents(ctx, store.AuditFilter{Limit: 20})
+	if err != nil {
+		t.Fatalf("ListAuditEvents: %v", err)
+	}
+	denyFound := false
+	for _, a := range audits {
+		if a.HookEvent == "connector.notify" && a.Decision == "deny" {
+			denyFound = true
+			if strings.Contains(a.Reason, "javascript:") || strings.Contains(a.Reason, "evil.example") || strings.Contains(a.Reason, "mycredval") {
+				t.Fatalf("raw invalid URL leaked into audit reason: %q", a.Reason)
+			}
+		}
+	}
+	if !denyFound {
+		t.Fatalf("expected connector.notify deny audit event for invalid WebURL")
+	}
+}

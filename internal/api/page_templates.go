@@ -35,6 +35,10 @@ type navShellView struct {
 	ActorName          string
 	CSRFToken          string
 	ActiveRepo         string
+	ActiveProject      string
+	ActiveRepoSlug     string
+	ScopePrefix        string
+	ProjectPrefix      string
 	RepoOptions        []views.RepoOption
 	CurrentPath        string
 	InboxCount         int
@@ -109,6 +113,7 @@ func buildNavShell(ctx context.Context, repo store.Repository, actor *store.Acto
 		opt.ActiveRepo = activeRepoFromCtx(ctx)
 	}
 	shell.ActiveRepo = normalizeRepoFilter(opt.ActiveRepo)
+	shell.ActiveProject, shell.ActiveRepoSlug, shell.ScopePrefix, shell.ProjectPrefix = deriveNavShellScopePrefixes(ctx, repo, shell.ActiveRepo)
 	shell.CurrentPath = strings.TrimSpace(opt.CurrentPath)
 	if shell.CurrentPath == "" {
 		shell.CurrentPath = defaultRepoReturn
@@ -182,12 +187,37 @@ func buildNavShell(ctx context.Context, repo store.Repository, actor *store.Acto
 	return shell
 }
 
+func deriveNavShellScopePrefixes(ctx context.Context, repo store.Repository, activeRepo string) (project, repoSlug, scopePrefix, projectPrefix string) {
+	scope := parseActiveScope(activeRepo)
+	switch scope.Kind {
+	case "project":
+		p := strings.ToLower(strings.TrimSpace(scope.Value))
+		if pURL, err := contracts.URLProject(p); err == nil {
+			return p, "", pURL, pURL
+		}
+	case "repo":
+		p, r := resolveRepoProjectAndSlugForRecord(ctx, repo, scope.Value, "")
+		if rURL, err := contracts.URLRepo(p, r); err == nil {
+			pURL, _ := contracts.URLProject(p)
+			return p, r, rURL, pURL
+		}
+		if pURL, err := contracts.URLProject(p); err == nil {
+			return p, "", pURL, pURL
+		}
+	}
+	return "", "", "", ""
+}
+
 func toViewNavShell(shell navShellView) views.NavShell {
 	return views.NavShell{
 		ActorID:            shell.ActorID,
 		ActorName:          shell.ActorName,
 		CSRFToken:          shell.CSRFToken,
 		ActiveRepo:         shell.ActiveRepo,
+		ActiveProject:      shell.ActiveProject,
+		ActiveRepoSlug:     shell.ActiveRepoSlug,
+		ScopePrefix:        shell.ScopePrefix,
+		ProjectPrefix:      shell.ProjectPrefix,
 		RepoOptions:        shell.RepoOptions,
 		CurrentPath:        shell.CurrentPath,
 		InboxCount:         shell.InboxCount,
@@ -299,6 +329,7 @@ type actionPageView struct {
 	StaleVersion                  bool
 	InboxPath                     string
 	ReturnTo                      string
+	CanonicalPath                 string
 	ThreadPath                    string
 	ReviewPath                    string
 	SpecPath                      string
@@ -369,6 +400,8 @@ type reviewSourceView struct {
 type reviewPageView struct {
 	Shell               navShellView
 	TaskID              string
+	TaskPath            string
+	CanonicalPath       string
 	Snapshot            string
 	Title               string
 	Description         string
@@ -571,6 +604,8 @@ type threadPageView struct {
 	ErrorMessage          string
 	TaskContextItems      []taskContextItemView
 	SourceProposalID      string
+	SourceProposalPath    string
+	CanonicalPath         string
 	Subscriptions         []store.TaskSubscription
 	IsSubscribed          bool
 	CanToggleSubscription bool

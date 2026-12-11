@@ -247,3 +247,104 @@ func TestURLBuilderFailClosedValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateCanonicalRelativePath(t *testing.T) {
+	valid := []string{
+		"/inbox",
+		"/payments/tasks/SDD-25",
+		"/payments/ledger/specs/checkout-api/revisions/2",
+		"/payments/tasks/SDD-25?view=docs",
+		"/payments/tasks/SDD-25#msg-123",
+		"/payments/reviews/SDD-25?snapshot=abcdef1234",
+	}
+	for _, p := range valid {
+		got, err := ValidateCanonicalRelativePath(p)
+		if err != nil {
+			t.Errorf("ValidateCanonicalRelativePath(%q) unexpected err: %v", p, err)
+		}
+		if got != p {
+			t.Errorf("ValidateCanonicalRelativePath(%q) = %q, want %q", p, got, p)
+		}
+	}
+
+	invalid := []string{
+		"",
+		"   ",
+		"inbox",
+		"//evil.example/tasks",
+		"///evil.example",
+		"https://evil.example/tasks",
+		"javascript:alert(1)",
+		"/payments/../secret",
+		"/payments/tasks\\evil",
+		"/payments/tasks\r\nX-Injected: 1",
+		"/payments/tasks/foo bar",
+		"/payments//tasks",
+	}
+	for _, p := range invalid {
+		got, err := ValidateCanonicalRelativePath(p)
+		if err == nil || got != "" {
+			t.Errorf("ValidateCanonicalRelativePath(%q) = (%q, %v), want error", p, got, err)
+		}
+	}
+}
+
+func TestJoinBaseURL(t *testing.T) {
+	got, err := JoinBaseURL("", "/payments/tasks/SDD-25")
+	if err != nil || got != "/payments/tasks/SDD-25" {
+		t.Fatalf("JoinBaseURL(empty base) = (%q, %v)", got, err)
+	}
+	got, err = JoinBaseURL("https://hub.internal/", "/payments/ledger/specs/checkout-api")
+	if err != nil || got != "https://hub.internal/payments/ledger/specs/checkout-api" {
+		t.Fatalf("JoinBaseURL(trailing slash) = (%q, %v)", got, err)
+	}
+	got, err = JoinBaseURL("http://127.0.0.1:8799", "/payments/tasks/SDD-25#msg-1")
+	if err != nil || got != "http://127.0.0.1:8799/payments/tasks/SDD-25#msg-1" {
+		t.Fatalf("JoinBaseURL(with fragment) = (%q, %v)", got, err)
+	}
+
+	badBases := []string{
+		"javascript:alert(1)",
+		"ftp://hub.internal",
+		"data:text/html,hi",
+		"https://user:secret" + "@" + "hub.internal",
+		"https://hub.internal?foo=1",
+		"https://hub.internal#frag",
+		"https://",
+		"not-a-url",
+	}
+	for _, base := range badBases {
+		got, err := JoinBaseURL(base, "/payments/tasks/SDD-25")
+		if err == nil || got != "" {
+			t.Errorf("JoinBaseURL(%q, valid) = (%q, %v), want fail-closed error", base, got, err)
+		}
+	}
+
+	badPaths := []string{
+		"//evil.example/tasks",
+		"/payments/../secret",
+		"https://evil.example/tasks",
+		"",
+	}
+	for _, p := range badPaths {
+		got, err := JoinBaseURL("https://hub.internal", p)
+		if err == nil || got != "" {
+			t.Errorf("JoinBaseURL(valid, %q) = (%q, %v), want fail-closed error", p, got, err)
+		}
+	}
+}
+
+func TestSDD101Wave3_CLIMCPFailClosedURLValidation(t *testing.T) {
+	TestValidateCanonicalRelativePath(t)
+	TestJoinBaseURL(t)
+}
+
+func TestSDD101Wave3_LegacyEntitiesSafeFallbackWithoutDoubleSlash(t *testing.T) {
+	globalSpec, err := URLSpec("", "", "legacy-spec")
+	if err != nil || globalSpec != "/specs/legacy-spec" {
+		t.Fatalf("URLSpec legacy = (%q, %v), want /specs/legacy-spec", globalSpec, err)
+	}
+	if _, err := ValidateCanonicalRelativePath(globalSpec); err != nil {
+		t.Fatalf("ValidateCanonicalRelativePath(%q): %v", globalSpec, err)
+	}
+}

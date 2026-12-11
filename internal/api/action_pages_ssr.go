@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"html/template"
 	"net/http"
-	"net/url"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
@@ -175,6 +174,7 @@ func toViewActionPageData(v actionPageRenderView) views.ActionPageData {
 		DraftAnnotationsOpen:          v.DraftAnnotationsOpen,
 		LatestOpenPagePath:            v.LatestOpenPagePath,
 		LatestOpenPageTitle:           v.LatestOpenPageTitle,
+		CanonicalPath:                 v.CanonicalPath,
 	}
 }
 
@@ -261,9 +261,11 @@ func buildActionPageView(ctx context.Context, deps Dependencies, page store.Acti
 		view.DraftAnnotationsOpen = draft.AnnotationsOpen
 	}
 
+	view.CanonicalPath = resolveActionPageCanonicalURLWithFallback(ctx, deps.Repo, page)
 	if page.Kind == store.ActionPageKindSpecApprove && strings.TrimSpace(page.TargetID) != "" {
-		view.SpecPath = "/specs/" + url.PathEscape(strings.TrimSpace(page.TargetID))
+		view.SpecPath = safeFlatEntityPath("/specs/", page.TargetID, "/specs")
 		if cur, err := deps.Repo.GetSpecBySlug(ctx, page.TargetID); err == nil && cur != nil {
+			view.SpecPath = resolveSpecCanonicalURLWithFallback(ctx, deps.Repo, cur)
 			if page.Status == store.ActionPageStatusOpen && (cur.Revision != page.TargetRevision || cur.CurrentSHA256 != page.TargetSHA256) {
 				view.StaleVersion = true
 				view.VersionRef = fmt.Sprintf("rev %d", page.TargetRevision)
@@ -273,13 +275,18 @@ func buildActionPageView(ctx context.Context, deps Dependencies, page store.Acti
 	}
 
 	if page.TaskID != "" {
-		view.ThreadPath = "/tasks/" + page.TaskID
-		if task, err := deps.Repo.GetTask(ctx, page.TaskID); err == nil && task != nil {
+		var task *contracts.Task
+		if loaded, err := deps.Repo.GetTask(ctx, page.TaskID); err == nil && loaded != nil {
+			task = loaded
 			if task.TicketKey != "" {
 				view.TaskLabel = task.TicketKey
 			} else {
 				view.TaskLabel = task.Title
 			}
+		}
+		view.ThreadPath = resolveTaskCanonicalURLWithFallback(ctx, deps.Repo, task)
+		if task == nil {
+			view.ThreadPath = safeFlatEntityPath("/tasks/", page.TaskID, "/tasks")
 		}
 		if wf, err := deps.Repo.ReadWorkflow(ctx, page.TaskID); err == nil {
 			latestVer := latestWorkflowVersion(wf)
@@ -290,10 +297,11 @@ func buildActionPageView(ctx context.Context, deps Dependencies, page store.Acti
 				view.LatestVersion = latestVer
 			}
 			if wf.Pending != nil {
+				reviewBase := resolveReviewCanonicalURLWithFallback(ctx, deps.Repo, task, page.TaskID)
 				if preview, pErr := decisionBody(page.TaskID, wf); pErr == nil {
-					view.ReviewPath = "/reviews/" + page.TaskID + "?snapshot=" + store.HashBytes([]byte(preview))
+					view.ReviewPath = reviewBase + "?snapshot=" + store.HashBytes([]byte(preview))
 				} else {
-					view.ReviewPath = "/reviews/" + page.TaskID
+					view.ReviewPath = reviewBase
 				}
 			}
 		}
@@ -301,7 +309,7 @@ func buildActionPageView(ctx context.Context, deps Dependencies, page store.Acti
 			if pm, err := deps.Repo.GetTaskMessage(ctx, page.ParentMessageID); err == nil {
 				if canAccessTaskMail(ctx, deps.Repo, res.Actor, pm.Audience, pm.AuthorActorID, pm.RecipientActorID, pm.TaskID, actionPageActorIDs(ctx, deps.Repo, pm.ActionPageID)...) {
 					view.ParentSummary = pm.AuthorActorID + ": " + truncateSnippet(pm.BodyMarkdown, 140)
-					view.ParentPath = "/tasks/" + page.TaskID + "#msg-" + pm.ID
+					view.ParentPath = resolveTaskAnchorURLWithFallback(ctx, deps.Repo, task, page.TaskID, "msg-", pm.ID)
 				}
 			}
 		}

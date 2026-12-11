@@ -319,7 +319,8 @@ func makePostTaskMessageHandler(deps Dependencies) func(context.Context, *PostTa
 				"requirement_ref":    msg.RequirementRef,
 				"version_ref":        msg.VersionRef,
 				"audience":           audience,
-				"thread_path":        "/tasks/" + task.ID,
+				"thread_path":        resolveTaskCanonicalURLWithFallback(ctx, deps.Repo, task),
+				"web_url":            resolveTaskCanonicalURLWithFallback(ctx, deps.Repo, task),
 			}
 			if authorSession != "" {
 				payload["author_session"] = authorSession
@@ -391,9 +392,11 @@ func makePostTaskMessageHandler(deps Dependencies) func(context.Context, *PostTa
 			actionPageID = linkedPageID
 		}
 		if actionPageID != "" {
-			actionPageURL = "/pages/" + actionPageID
+			actionPageURL = resolveActionPageIDCanonicalURLWithFallback(ctx, deps.Repo, actionPageID)
 		}
 
+		canonicalThreadPath := resolveTaskCanonicalURLWithFallback(ctx, deps.Repo, task)
+		canonicalMsgPath := resolveTaskAnchorURLWithFallback(ctx, deps.Repo, task, created.TaskID, "msg-", created.ID)
 		if isNew {
 			autoSubscribeTaskMessageParticipants(ctx, deps.Repo, created)
 			auditAgent, auditSession := auditAgentAndSession(ctx)
@@ -410,16 +413,16 @@ func makePostTaskMessageHandler(deps Dependencies) func(context.Context, *PostTa
 				Decision:   "allow",
 				Audience:   created.Audience,
 				Reason:     "kind=" + created.Kind,
-				FilePath:   fmt.Sprintf("/tasks/%s#msg-%s", created.TaskID, created.ID),
+				FilePath:   canonicalMsgPath,
 				FileSHA256: created.ContentSHA256,
 			}})
 		}
 
 		wf, _ := deps.Repo.ReadWorkflow(ctx, task.ID)
-		dto := toTaskMessageDTO(created, latestWorkflowVersion(wf))
+		dto := toTaskMessageDTOWithPath(created, latestWorkflowVersion(wf), canonicalMsgPath)
 		out := &PostTaskMessageOutput{}
 		out.Body.Message = dto
-		out.Body.ThreadPath = "/tasks/" + created.TaskID
+		out.Body.ThreadPath = canonicalThreadPath
 		out.Body.MessagePath = dto.MessagePath
 		out.Body.ActionPageID = actionPageID
 		out.Body.ActionPageURL = actionPageURL
@@ -552,21 +555,24 @@ func makeListTaskMessagesHandler(deps Dependencies) func(context.Context, *ListT
 		latestVer := latestWorkflowVersion(wf)
 		reviewPath := ""
 		if wf.Pending != nil {
+			reviewBase := resolveReviewCanonicalURLWithFallback(ctx, deps.Repo, task, task.ID)
 			if preview, err := decisionBody(task.ID, wf); err == nil {
-				reviewPath = "/reviews/" + task.ID + "?snapshot=" + store.HashBytes([]byte(preview))
+				reviewPath = reviewBase + "?snapshot=" + store.HashBytes([]byte(preview))
 			} else {
-				reviewPath = "/reviews/" + task.ID
+				reviewPath = reviewBase
 			}
 		}
 
 		dtos := make([]TaskMessageDTO, 0, len(msgs))
 		for _, m := range msgs {
-			dtos = append(dtos, toTaskMessageDTO(m, latestVer))
+			msgPath := resolveTaskAnchorURLWithFallback(ctx, deps.Repo, task, m.TaskID, "msg-", m.ID)
+			dtos = append(dtos, toTaskMessageDTOWithPath(m, latestVer, msgPath))
 		}
 		out := &ListTaskMessagesOutput{}
 		out.Body.TaskID = task.ID
 		out.Body.TaskLabel = taskDisplayLabel(task)
 		out.Body.LatestVersion = latestVer
+		out.Body.ThreadPath = resolveTaskCanonicalURLWithFallback(ctx, deps.Repo, task)
 		out.Body.ReviewPath = reviewPath
 		out.Body.Messages = dtos
 		return out, nil

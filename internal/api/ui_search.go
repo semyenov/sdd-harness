@@ -295,7 +295,7 @@ func handleUISearch(ctx context.Context, deps Dependencies, in *UISearchInput) (
 		openProposalPages := make(map[string]string, len(proposalDecisionPages))
 		for _, p := range proposalDecisionPages {
 			if p.TargetID != "" {
-				openProposalPages[p.TargetID] = "/pages/" + p.ID
+				openProposalPages[p.TargetID] = resolveActionPageCanonicalURLWithFallback(ctx, deps.Repo, p)
 			}
 		}
 		sort.Slice(pages, func(i, j int) bool {
@@ -335,7 +335,7 @@ func handleUISearch(ctx context.Context, deps Dependencies, in *UISearchInput) (
 				ID:        p.ID,
 				Title:     title,
 				Meta:      strings.Join(metaParts, " / "),
-				Href:      "/pages/" + p.ID,
+				Href:      resolveActionPageCanonicalURLWithFallback(ctx, deps.Repo, p),
 				MatchType: "exact",
 			})
 		}
@@ -383,7 +383,7 @@ func handleUISearch(ctx context.Context, deps Dependencies, in *UISearchInput) (
 				ID:        t.ID,
 				Title:     title,
 				Meta:      strings.Join(metaParts, " / "),
-				Href:      "/tasks/" + t.ID,
+				Href:      resolveTaskCanonicalURLWithFallback(ctx, deps.Repo, &t),
 				MatchType: "exact",
 			})
 		}
@@ -396,7 +396,7 @@ func handleUISearch(ctx context.Context, deps Dependencies, in *UISearchInput) (
 		}
 
 		// 3. Спецификации (с исключением отозванных и неактивных материалов).
-		specs, err = deps.Repo.ListSpecs(ctx)
+		specs, err = deps.Repo.ListAllSpecs(ctx)
 		if err != nil {
 			semanticWG.Wait()
 			return nil, huma.Error500InternalServerError("failed to list specs")
@@ -451,7 +451,7 @@ func handleUISearch(ctx context.Context, deps Dependencies, in *UISearchInput) (
 				ID:        s.Slug,
 				Title:     title,
 				Meta:      s.Slug + " / " + specStatusLabel(s.Status),
-				Href:      "/specs/" + url.PathEscape(s.Slug),
+				Href:      resolveSpecCanonicalURLWithFallback(ctx, deps.Repo, &s),
 				MatchType: "exact",
 			})
 		}
@@ -493,7 +493,7 @@ func handleUISearch(ctx context.Context, deps Dependencies, in *UISearchInput) (
 			}
 			href := openProposalPages[pr.ID]
 			if href == "" {
-				href = "/proposals?q=" + url.QueryEscape(title)
+				href = resolveProposalCanonicalURLWithFallback(ctx, deps.Repo, &pr)
 			}
 			metaParts := make([]string, 0, 2)
 			if kindLabel != "" {
@@ -544,11 +544,11 @@ func handleUISearch(ctx context.Context, deps Dependencies, in *UISearchInput) (
 			}
 		}
 		if specs == nil {
-			if sp, err := deps.Repo.ListSpecs(ctx); err == nil {
+			if sp, err := deps.Repo.ListAllSpecs(ctx); err == nil {
 				specs = sp
 			}
 		}
-		semanticItems := buildSemanticSearchItems(semanticHits, specs, activeMats, out.Body.Groups, limit)
+		semanticItems := buildSemanticSearchItems(ctx, deps.Repo, semanticHits, specs, activeMats, out.Body.Groups, limit)
 		if len(semanticItems) > 0 {
 			out.Body.Groups = append(out.Body.Groups, UISearchGroup{
 				Key:   "semantic",
@@ -562,6 +562,8 @@ func handleUISearch(ctx context.Context, deps Dependencies, in *UISearchInput) (
 }
 
 func buildSemanticSearchItems(
+	ctx context.Context,
+	repo store.Repository,
 	hits []openviking.SemanticHit,
 	specs []store.SpecRecord,
 	activeMats []store.MaterialRecord,
@@ -603,7 +605,7 @@ func buildSemanticSearchItems(
 			continue
 		}
 
-		title, href, id := resolveSemanticTarget(uri, specBySlug, matByURI)
+		title, href, id := resolveSemanticTarget(ctx, repo, uri, specBySlug, matByURI)
 		if href == "" {
 			continue
 		}
@@ -645,6 +647,8 @@ func buildSemanticSearchItems(
 }
 
 func resolveSemanticTarget(
+	ctx context.Context,
+	repo store.Repository,
 	uri string,
 	specBySlug map[string]store.SpecRecord,
 	matByURI map[string]store.MaterialRecord,
@@ -653,14 +657,21 @@ func resolveSemanticTarget(
 	parts := strings.Split(rel, "/")
 	if len(parts) >= 2 && parts[0] == "specs" && strings.TrimSpace(parts[1]) != "" {
 		slug := strings.TrimSpace(parts[1])
-		href = "/specs/" + url.PathEscape(slug)
 		id = slug
-		if sp, ok := specBySlug[slug]; ok && strings.TrimSpace(sp.Title) != "" {
-			title = strings.TrimSpace(sp.Title)
-		} else if mat, ok := matByURI[uri]; ok && strings.TrimSpace(mat.Title) != "" {
-			title = strings.TrimSpace(mat.Title)
+		if sp, ok := specBySlug[slug]; ok {
+			href = resolveSpecCanonicalURLWithFallback(ctx, repo, &sp)
+			if strings.TrimSpace(sp.Title) != "" {
+				title = strings.TrimSpace(sp.Title)
+			}
 		} else {
-			title = slug
+			href = "/specs/" + url.PathEscape(slug)
+		}
+		if title == "" {
+			if mat, ok := matByURI[uri]; ok && strings.TrimSpace(mat.Title) != "" {
+				title = strings.TrimSpace(mat.Title)
+			} else {
+				title = slug
+			}
 		}
 		return title, href, id
 	}

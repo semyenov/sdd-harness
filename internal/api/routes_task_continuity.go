@@ -144,7 +144,7 @@ func registerTaskContinuityUIRoutes(r chi.Router, deps Dependencies) {
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")
-		http.Redirect(w, req, "/tasks/"+task.ID+"#completion-facts", http.StatusSeeOther)
+		http.Redirect(w, req, resolveTaskCanonicalURLWithFallback(req.Context(), deps.Repo, task)+"#completion-facts", http.StatusSeeOther)
 	})
 }
 

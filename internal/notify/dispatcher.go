@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"sync"
@@ -29,6 +30,9 @@ const (
 
 // ErrSecretBlocked is returned when fail-closed scanning blocks an outbound notification.
 var ErrSecretBlocked = errors.New("outbound notification blocked by secret scanner")
+
+// ErrInvalidWebURL is returned when an outbound notification carries an unsafe or malformed WebURL.
+var ErrInvalidWebURL = errors.New("outbound notification blocked: invalid web_url")
 
 // ChannelNotifier sends a sanitized compact notification payload to one external channel.
 type ChannelNotifier interface {
@@ -186,6 +190,15 @@ func (d *Dispatcher) Dispatch(ctx context.Context, ev contracts.NotificationEven
 	if len(findings) > 0 {
 		return block(safeEntityID, findings[0].RuleID)
 	}
+	if safeURL != "" {
+		if err := validateNotificationWebURL(safeURL); err != nil {
+			d.mu.Lock()
+			d.blockedCount++
+			d.mu.Unlock()
+			d.recordAuditDeny(ctx, safeEntityID, "invalid web_url blocked")
+			return fmt.Errorf("%w: %w", ErrInvalidWebURL, err)
+		}
+	}
 
 	payload := OutboundPayload{
 		GateLevel: gate,
@@ -273,6 +286,41 @@ func (d *Dispatcher) recordAuditAllow(ctx context.Context, kind contracts.Connec
 		Reason:     fmt.Sprintf("sent %s via %s", gate, kind),
 		FilePath:   entityID,
 	}})
+}
+
+func validateNotificationWebURL(raw string) error {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return nil
+	}
+	if strings.HasPrefix(s, "/") {
+		_, err := contracts.ValidateCanonicalRelativePath(s)
+		return err
+	}
+	for _, r := range s {
+		if r < 0x21 || r == 0x7f {
+			return errors.New("control or whitespace character in web_url")
+		}
+	}
+	if strings.ContainsRune(s, '\\') {
+		return errors.New("backslash not allowed in web_url")
+	}
+	u, err := url.Parse(s)
+	if err != nil {
+		return errors.New("malformed web_url")
+	}
+	if (u.Scheme != "http" && u.Scheme != "https") || strings.TrimSpace(u.Host) == "" {
+		return errors.New("unsupported scheme or empty host")
+	}
+	if u.User != nil {
+		return errors.New("userinfo not allowed in web_url")
+	}
+	if u.Path != "" {
+		if _, err := contracts.ValidateCanonicalRelativePath(u.Path); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func truncateRunes(s string, maxLen int) string {

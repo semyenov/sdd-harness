@@ -627,12 +627,12 @@ func buildActiveAgentLeaseViewsFromLeases(
 	for _, l := range leases {
 		waitingPath := ""
 		if l.WaitingPageID != "" {
-			// Ссылку на /pages/{id} показываем строго если страница прошла SQL/store ACL в visibleOpenPages.
-			if _, ok := openByID[l.WaitingPageID]; ok {
-				waitingPath = "/pages/" + l.WaitingPageID
+			// Ссылку на страницу показываем строго если страница прошла SQL/store ACL в visibleOpenPages.
+			if wp, ok := openByID[l.WaitingPageID]; ok {
+				waitingPath = resolveActionPageCanonicalURLWithFallback(ctx, repo, wp)
 			}
 		} else if p, ok := openByActorSession[actorSessionKey{actorID: l.ActorID, sessionID: l.SessionID}]; ok {
-			waitingPath = "/pages/" + p.ID
+			waitingPath = resolveActionPageCanonicalURLWithFallback(ctx, repo, p)
 		}
 		state := l.State
 		if waitingPath != "" && (state == store.AgentLeaseStateWorking || state == store.AgentLeaseStateIdle) {
@@ -647,10 +647,12 @@ func buildActiveAgentLeaseViewsFromLeases(
 		ticketKey := ""
 		statusNote := ""
 		if l.TaskID != "" {
-			taskPath = "/tasks/" + l.TaskID
 			if t, ok := taskByID[l.TaskID]; ok {
 				taskTitle = t.Title
 				ticketKey = t.TicketKey
+				taskPath = resolveTaskCanonicalURLWithFallback(ctx, repo, t)
+			} else {
+				taskPath = resolveTaskIDCanonicalURLWithFallback(ctx, repo, l.TaskID)
 			}
 			statusNote = statusNoteByTask[l.TaskID]
 		}

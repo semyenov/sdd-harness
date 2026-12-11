@@ -612,24 +612,150 @@ func (c *DoctorCmd) Run(cli *CLI) error {
 }
 
 type OpenCmd struct {
-	Section   string `arg:"" optional:"" help:"Раздел Web UI: inbox, tasks, specs, proposals или events (по умолчанию inbox)"`
+	Section   string `arg:"" optional:"" help:"Раздел Web UI: inbox, projects, team, tasks, specs, proposals, adrs, architecture, agents, events или timeline (по умолчанию inbox)"`
+	Dir       string `default:"." help:"Каталог репозитория для определения локального проекта/репозитория"`
+	Project   string `name:"project" help:"Явный проект для канонического адреса /<project>/<section>"`
+	Repo      string `name:"repo" help:"Явный репозиторий (project/repo) для канонического адреса"`
+	AllRepos  bool   `name:"all-repos" help:"Открыть глобальный корневой раздел без проектного/репозиторного префикса"`
 	PrintOnly bool   `name:"print-only" help:"Только вывести URL без открытия системного браузера"`
 }
 
 var allowedWebSections = map[string]string{
-	"":          "/inbox",
-	"inbox":     "/inbox",
-	"tasks":     "/tasks",
-	"specs":     "/specs",
-	"proposals": "/proposals",
-	"events":    "/events",
+	"":             "/inbox",
+	"inbox":        "/inbox",
+	"projects":     "/projects",
+	"team":         "/team",
+	"tasks":        "/tasks",
+	"specs":        "/specs",
+	"proposals":    "/proposals",
+	"adrs":         "/adrs",
+	"architecture": "/architecture",
+	"agents":       "/agents",
+	"events":       "/events",
+	"timeline":     "/timeline",
+}
+
+func isValidProjectSegment(proj string) bool {
+	return proj != "" && contracts.ValidateProjectSegment(proj) == nil
+}
+
+func isValidRepoSlug(slug string) bool {
+	return slug != "" && contracts.ValidateRepoSlug(slug) == nil
+}
+
+func resolveOpenSectionPath(section, dir, explicitProject, explicitRepo string, allRepos bool) (string, error) {
+	sec := strings.ToLower(strings.TrimSpace(section))
+	basePath, ok := allowedWebSections[sec]
+	if !ok {
+		return "", fmt.Errorf("неизвестный раздел %q (допустимые: inbox, projects, team, tasks, specs, proposals, adrs, architecture, agents, events, timeline)", section)
+	}
+	if sec == "" || sec == "inbox" || sec == "projects" || sec == "team" || allRepos {
+		return basePath, nil
+	}
+	proj := strings.ToLower(strings.TrimSpace(explicitProject))
+	repoSlug := ""
+	if proj != "" {
+		if err := contracts.ValidateProjectSegment(proj); err != nil {
+			return "", fmt.Errorf("некорректный --project %q: %w", explicitProject, err)
+		}
+	}
+	repoRef := strings.TrimSpace(explicitRepo)
+	if repoRef == "" && proj == "" {
+		repoRef = strings.TrimSpace(ctxclient.ResolveRepoID(dir, ""))
+	}
+	if repoRef != "" {
+		if org, slug, hasSlash := strings.Cut(strings.ToLower(repoRef), "/"); hasSlash {
+			if proj == "" {
+				proj = strings.TrimSpace(org)
+			}
+			repoSlug = contracts.DeriveRepoSlug(slug)
+		} else if proj != "" {
+			repoSlug = contracts.DeriveRepoSlug(repoRef)
+		}
+		if explicitRepo != "" {
+			if proj == "" || contracts.ValidateProjectSegment(proj) != nil || contracts.ValidateRepoSlug(repoSlug) != nil {
+				return "", fmt.Errorf("некорректный --repo %q: ожидается <project>/<repo>", explicitRepo)
+			}
+		}
+	}
+	if !isValidProjectSegment(proj) {
+		return basePath, nil
+	}
+	if sec == "timeline" {
+		if p, err := contracts.URLProjectTimeline(proj); err == nil {
+			return p, nil
+		}
+		return basePath, nil
+	}
+	if isValidRepoSlug(repoSlug) {
+		switch sec {
+		case "tasks":
+			if p, err := contracts.URLRepoTasks(proj, repoSlug); err == nil {
+				return p, nil
+			}
+		case "specs":
+			if p, err := contracts.URLRepoSpecs(proj, repoSlug); err == nil {
+				return p, nil
+			}
+		case "proposals":
+			if p, err := contracts.URLRepoProposals(proj, repoSlug); err == nil {
+				return p, nil
+			}
+		case "adrs":
+			if p, err := contracts.URLRepoADRs(proj, repoSlug); err == nil {
+				return p, nil
+			}
+		case "architecture":
+			if p, err := contracts.URLRepoArchitecture(proj, repoSlug); err == nil {
+				return p, nil
+			}
+		case "agents":
+			if p, err := contracts.URLRepoAgents(proj, repoSlug); err == nil {
+				return p, nil
+			}
+		case "events":
+			if p, err := contracts.URLRepoEvents(proj, repoSlug); err == nil {
+				return p, nil
+			}
+		}
+	}
+	switch sec {
+	case "tasks":
+		if p, err := contracts.URLProjectTasks(proj); err == nil {
+			return p, nil
+		}
+	case "specs":
+		if p, err := contracts.URLProjectSpecs(proj); err == nil {
+			return p, nil
+		}
+	case "proposals":
+		if p, err := contracts.URLProjectProposals(proj); err == nil {
+			return p, nil
+		}
+	case "adrs":
+		if p, err := contracts.URLProjectADRs(proj); err == nil {
+			return p, nil
+		}
+	case "architecture":
+		if p, err := contracts.URLProjectArchitecture(proj); err == nil {
+			return p, nil
+		}
+	case "agents":
+		if p, err := contracts.URLProjectAgents(proj); err == nil {
+			return p, nil
+		}
+	case "events":
+		if p, err := contracts.URLProjectEvents(proj); err == nil {
+			return p, nil
+		}
+	}
+	return basePath, nil
 }
 
 func (c *OpenCmd) Run(cli *CLI) error {
-	section := strings.ToLower(strings.TrimSpace(c.Section))
-	sectionPath, ok := allowedWebSections[section]
-	if !ok {
-		return fmt.Errorf("неизвестный раздел %q (допустимые: inbox, tasks, specs, proposals, events)", c.Section)
+	sectionPath, err := resolveOpenSectionPath(c.Section, c.Dir, c.Project, c.Repo, c.AllRepos)
+	if err != nil {
+		return err
 	}
 	baseURL := cli.effectiveURL()
 	if _, err := ctxclient.NormalizeOriginURL(baseURL); err != nil {

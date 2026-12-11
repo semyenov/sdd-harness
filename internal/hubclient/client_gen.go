@@ -380,6 +380,7 @@ type ADR struct {
 	UpdatedAt        time.Time          `json:"updated_at"`
 	ValidFrom        *time.Time         `json:"valid_from,omitempty"`
 	ValidUntil       *time.Time         `json:"valid_until,omitempty"`
+	WebUrl           *string            `json:"web_url,omitempty"`
 }
 
 // ADREvidenceRef defines model for ADREvidenceRef.
@@ -482,6 +483,7 @@ type ActionPage struct {
 	TaskId           *string             `json:"task_id,omitempty"`
 	Title            string              `json:"title"`
 	VersionRef       *string             `json:"version_ref,omitempty"`
+	WebUrl           *string             `json:"web_url,omitempty"`
 }
 
 // ActionPageOption defines model for ActionPageOption.
@@ -1510,6 +1512,7 @@ type ListTaskMessagesOutputBody struct {
 	ReviewPath    *string           `json:"review_path,omitempty"`
 	TaskId        string            `json:"task_id"`
 	TaskLabel     *string           `json:"task_label,omitempty"`
+	ThreadPath    *string           `json:"thread_path,omitempty"`
 }
 
 // ListTaskSubscriptionsOutputBody defines model for ListTaskSubscriptionsOutputBody.
@@ -1567,6 +1570,7 @@ type MaterialItem struct {
 	Truncated     *bool    `json:"truncated,omitempty"`
 	TrustLevel    *string  `json:"trust_level,omitempty"`
 	VikingUri     string   `json:"viking_uri"`
+	WebUrl        *string  `json:"web_url,omitempty"`
 	Zone          string   `json:"zone"`
 }
 
@@ -1903,6 +1907,7 @@ type ProposalRecord struct {
 	Status              string     `json:"status"`
 	TaskUuid            *string    `json:"task_uuid,omitempty"`
 	Title               string     `json:"title"`
+	WebUrl              *string    `json:"web_url,omitempty"`
 }
 
 // PruneResult defines model for PruneResult.
@@ -2201,6 +2206,7 @@ type SearchHit struct {
 	SourceVersion string  `json:"source_version"`
 	Title         string  `json:"title"`
 	VikingUri     string  `json:"viking_uri"`
+	WebUrl        *string `json:"web_url,omitempty"`
 	Zone          string  `json:"zone"`
 }
 
@@ -2289,6 +2295,7 @@ type SpecRecord struct {
 	Status           string     `json:"status"`
 	Title            string     `json:"title"`
 	UpdatedAt        time.Time  `json:"updated_at"`
+	WebUrl           *string    `json:"web_url,omitempty"`
 }
 
 // SpecScenarioTraceItem defines model for SpecScenarioTraceItem.

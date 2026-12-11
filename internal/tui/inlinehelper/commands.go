@@ -119,13 +119,16 @@ func (m *Model) loadSnapshotCmd() tea.Cmd {
 				if props, pErr := cl.ListProposals(pCtx, contracts.ProposalPending); pErr == nil {
 					for _, p := range props {
 						propItems = append(propItems, reviewItem{
-							IsSpec:  false,
-							ID:      p.ID,
-							ShortID: shortID(p.ID),
-							Kind:    string(p.Kind),
-							Title:   p.Title,
-							SHA:     p.BlobSHA256,
-							Body:    p.BodyText,
+							IsSpec:    false,
+							ID:        p.ID,
+							ShortID:   shortID(p.ID),
+							Kind:      string(p.Kind),
+							Title:     p.Title,
+							SHA:       p.BlobSHA256,
+							Body:      p.BodyText,
+							ProjectID: p.ProjectID,
+							RepoName:  p.RepoName,
+							WebURL:    p.WebURL,
 						})
 					}
 				}
@@ -137,14 +140,17 @@ func (m *Model) loadSnapshotCmd() tea.Cmd {
 					for _, sp := range specs {
 						if sp.Status != contracts.SpecApproved {
 							specItems = append(specItems, reviewItem{
-								IsSpec:   true,
-								ID:       sp.Slug,
-								ShortID:  sp.Slug,
-								Kind:     "spec/" + string(sp.Status),
-								Title:    sp.Title,
-								SHA:      sp.CurrentSHA256,
-								Revision: sp.Revision,
-								Body:     sp.BodyText,
+								IsSpec:    true,
+								ID:        sp.Slug,
+								ShortID:   sp.Slug,
+								Kind:      "spec/" + string(sp.Status),
+								Title:     sp.Title,
+								SHA:       sp.CurrentSHA256,
+								Revision:  sp.Revision,
+								Body:      sp.BodyText,
+								ProjectID: sp.ProjectID,
+								RepoName:  sp.RepoName,
+								WebURL:    sp.WebURL,
 							})
 						}
 					}

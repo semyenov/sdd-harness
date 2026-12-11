@@ -373,6 +373,8 @@ func TestCLIOpenAllowlistPrintOnlyAndBrowserHook(t *testing.T) {
 	t.Setenv("SDD_CREDENTIALS_PATH", filepath.Join(t.TempDir(), "credentials.json"))
 	t.Setenv("SDD_CONFIG_PATH", filepath.Join(t.TempDir(), "config.json"))
 	t.Setenv("CONTROL_PLANE_URL", "http://127.0.0.1:8799")
+	// Изолируем рабочий каталог от репозитория, чтобы проверить глобальный fallback allowlist без scope.
+	t.Chdir(t.TempDir())
 
 	cases := []struct {
 		args []string

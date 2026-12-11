@@ -597,7 +597,7 @@ func handleGetInboxPreviewHTML(w http.ResponseWriter, req *http.Request, deps De
 		view.GateLevel = gateLevel
 		view.GateLabel = gateLevelLabel(gateLevel)
 		view.BodyHTML = string(bodyHTML)
-		view.FullURL = appendDecisionReturnTo("/pages/"+id, returnTo)
+		view.FullURL = appendDecisionReturnTo(resolveActionPageCanonicalURLWithFallback(req.Context(), deps.Repo, page), returnTo)
 		switch page.Status {
 		case store.ActionPageStatusAnswered:
 			view.StatusLabel = "Отвечен"
@@ -640,7 +640,7 @@ func handleGetInboxPreviewHTML(w http.ResponseWriter, req *http.Request, deps De
 			view.Subtitle = task.TicketKey
 		}
 		view.StatusLabel = "Согласование"
-		view.FullURL = appendDecisionReturnTo("/reviews/"+id, returnTo)
+		view.FullURL = appendDecisionReturnTo(resolveReviewCanonicalURLWithFallback(req.Context(), deps.Repo, task, id), returnTo)
 		if strings.TrimSpace(task.Description) != "" {
 			bodyHTML, _, rErr := web.RenderEditorialDocument(task.Description, make(map[string]bool), task.Title)
 			if rErr == nil {
@@ -677,7 +677,7 @@ func handleGetInboxPreviewHTML(w http.ResponseWriter, req *http.Request, deps De
 			view.Subtitle = task.TicketKey
 		}
 		view.StatusLabel = string(task.Status)
-		view.FullURL = "/tasks/" + taskID
+		view.FullURL = resolveTaskCanonicalURLWithFallback(req.Context(), deps.Repo, task)
 		actorNames := loadActorNames(req.Context(), deps.Repo)
 		if msgs, mErr := deps.Repo.ListTaskMessages(req.Context(), store.TaskMessageFilter{TaskID: taskID, Limit: 10}); mErr == nil {
 			for _, m := range msgs {

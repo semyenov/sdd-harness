@@ -40,27 +40,62 @@
     }
   }
 
+  function isSafeScopePrefix(prefix) {
+    if (typeof prefix !== "string") return false;
+    const p = prefix.trim();
+    if (!p) return false;
+    return /^\/[a-z0-9][a-z0-9._-]{0,63}(\/[a-z0-9][a-z0-9._-]{0,63})?$/.test(p);
+  }
+
+  function resolveScopedNavHref(section) {
+    const sec = String(section || "").trim().toLowerCase();
+    if (sec === "inbox") return "/inbox";
+    if (sec === "projects") return "/projects";
+    if (sec === "team") return "/team";
+    const mainEl = document.querySelector("main");
+    const rawScope = mainEl ? (mainEl.getAttribute("data-scope-prefix") || "").trim() : "";
+    const rawProj = mainEl ? (mainEl.getAttribute("data-project-prefix") || "").trim() : "";
+    const safeScope = isSafeScopePrefix(rawScope) ? rawScope : "";
+    const safeProj = isSafeScopePrefix(rawProj) ? rawProj : "";
+    if (sec === "timeline") {
+      return (safeProj || "") + "/timeline";
+    }
+    if (sec === "tasks" || sec === "proposals" || sec === "specs" || sec === "adrs" || sec === "agents" || sec === "architecture" || sec === "events") {
+      return (safeScope || "") + "/" + sec;
+    }
+    return "/inbox";
+  }
+
   function collectCmdkItems() {
+    const tasksHref = resolveScopedNavHref("tasks");
+    const agentsHref = resolveScopedNavHref("agents");
+    const timelineHref = resolveScopedNavHref("timeline");
+    const proposalsHref = resolveScopedNavHref("proposals");
+    const specsHref = resolveScopedNavHref("specs");
+    const adrsHref = resolveScopedNavHref("adrs");
+    const archHref = resolveScopedNavHref("architecture");
+    const eventsHref = resolveScopedNavHref("events");
     const base = [
       { title: "Входящие", meta: "g i · /inbox", href: "/inbox", group: "nav" },
       { title: "Входящие: Вся почта", meta: "/inbox?scope=all", href: "/inbox?scope=all", group: "nav" },
-      { title: "Командные задачи", meta: "g t · /tasks", href: "/tasks", group: "nav" },
-      { title: "Агенты", meta: "g a · /agents", href: "/agents", group: "nav" },
-      { title: "Таймлайн", meta: "g l · /timeline", href: "/timeline", group: "nav" },
-      { title: "Предложения и решения", meta: "g p · /proposals", href: "/proposals", group: "nav" },
-      { title: "Спецификации OpenSpec", meta: "g s · /specs", href: "/specs", group: "nav" },
-      { title: "Решения (ADR)", meta: "g d · /adrs", href: "/adrs", group: "nav" },
-      { title: "Архитектура", meta: "g r · /architecture", href: "/architecture", group: "nav" },
-      { title: "Лента событий", meta: "g e · /events", href: "/events", group: "nav" },
+      { title: "Проекты", meta: "g o · /projects", href: "/projects", group: "nav" },
+      { title: "Командные задачи", meta: "g t · " + tasksHref, href: tasksHref, group: "nav" },
+      { title: "Агенты", meta: "g a · " + agentsHref, href: agentsHref, group: "nav" },
+      { title: "Таймлайн", meta: "g l · " + timelineHref, href: timelineHref, group: "nav" },
+      { title: "Предложения и решения", meta: "g p · " + proposalsHref, href: proposalsHref, group: "nav" },
+      { title: "Спецификации OpenSpec", meta: "g s · " + specsHref, href: specsHref, group: "nav" },
+      { title: "Решения (ADR)", meta: "g d · " + adrsHref, href: adrsHref, group: "nav" },
+      { title: "Архитектура", meta: "g r · " + archHref, href: archHref, group: "nav" },
+      { title: "Лента событий", meta: "g e · " + eventsHref, href: eventsHref, group: "nav" },
       { title: "Команда", meta: "g m · /team", href: "/team", group: "nav" },
       { title: "Сменить тему (светлая / тёмная / система)", meta: "Оформление", action: "theme:cycle", group: "actions", keywords: "theme dark light system cycle тема темная тёмная светлая система оформление" },
-      { title: "Открыть Таймлайн", meta: "g l · /timeline", href: "/timeline", group: "actions", keywords: "timeline open таймлайн открыть вехи события" },
+      { title: "Открыть Таймлайн", meta: "g l · " + timelineHref, href: timelineHref, group: "actions", keywords: "timeline open таймлайн открыть вехи события" },
       { title: "Открыть Входящие", meta: "g i · /inbox", href: "/inbox", group: "actions", keywords: "inbox open входящие открыть запросы согласования" },
-      { title: "Открыть Предложения", meta: "g p · /proposals", href: "/proposals", group: "actions", keywords: "proposals open предложения открыть решения" },
+      { title: "Открыть Предложения", meta: "g p · " + proposalsHref, href: proposalsHref, group: "actions", keywords: "proposals open предложения открыть решения" },
       { title: "Следующий открытый запрос во входящих", meta: "/inbox", action: "next-inbox", group: "actions", keywords: "next inbox blocker следующий входящие блокер" }
     ];
     const seen = new Set(base.filter((x) => x.href).map((x) => x.href));
-    document.querySelectorAll("a.ctx-mail-title, .ctx-mail-item a[href^='/pages/'], .ctx-toc a").forEach((a) => {
+    document.querySelectorAll("a.ctx-mail-title, .ctx-mail-item a[href*='/pages/'], .ctx-toc a").forEach((a) => {
       const href = a.getAttribute("href");
       let title = (a.textContent || "").trim();
       const card = a.closest(".ctx-mail-item");
@@ -305,7 +340,17 @@
     }
     const ctrl = typeof AbortController === "function" ? new AbortController() : null;
     cmdkAbortCtrl = ctrl;
-    const url = query ? "/api/v1/ui/search?q=" + encodeURIComponent(query) : "/api/v1/ui/search";
+    const params = new URLSearchParams();
+    if (query) {
+      params.set("q", query);
+    }
+    const mainEl = document.querySelector("main[data-active-scope]");
+    const activeScope = mainEl ? (mainEl.getAttribute("data-active-scope") || "").trim() : "";
+    if (activeScope && activeScope !== "all") {
+      params.set("repo", activeScope);
+    }
+    const qs = params.toString();
+    const url = qs ? "/api/v1/ui/search?" + qs : "/api/v1/ui/search";
     fetch(url, {
       credentials: "same-origin",
       headers: { "Accept": "application/json" },
