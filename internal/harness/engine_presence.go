@@ -15,12 +15,14 @@ type sessionActivitySnapshot struct {
 	phase        contracts.SDDPhase
 	worktreeRoot string
 	leaseChanged bool
+	auditSpool   *AuditSpool
 }
 
-func (e *Engine) updateSessionActivityAndPresence(sess *SessionBinding, req hookwire.Request, now time.Time) sessionActivitySnapshot {
+func (e *Engine) updateSessionActivityAndPresence(sess *SessionBinding, req hookwire.Request) sessionActivitySnapshot {
 	const preToolRenewThrottle = 15 * time.Second
 
 	e.mu.Lock()
+	now := time.Now().UTC()
 	incomingHookSession := strings.TrimSpace(req.SessionID)
 	isOwnerEvent := req.Event == hookwire.EventSessionStart || req.Event == hookwire.EventBeforeTurn
 	ownerAgent, ownerSess, hasActiveOwner := hasActiveLocalOwnerLocked(sess, now)
@@ -36,10 +38,10 @@ func (e *Engine) updateSessionActivityAndPresence(sess *SessionBinding, req hook
 			sess.LastHookSessionID = incomingHookSession
 		}
 		sess.LeaseReleased = false
-		sess.LastActiveAt = now
+		advanceLastActiveAtLocked(sess, now)
 		leaseChanged = true
 	} else if matchesOwner {
-		sess.LastActiveAt = now
+		advanceLastActiveAtLocked(sess, now)
 	}
 	switch req.Event {
 	case hookwire.EventBeforeTurn:
@@ -70,6 +72,7 @@ func (e *Engine) updateSessionActivityAndPresence(sess *SessionBinding, req hook
 		phase:        sess.Phase,
 		worktreeRoot: sess.WorktreeRoot,
 		leaseChanged: leaseChanged,
+		auditSpool:   e.cb.AuditSpool,
 	}
 	e.mu.Unlock()
 	return snap

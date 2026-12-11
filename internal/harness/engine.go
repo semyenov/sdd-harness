@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -294,14 +295,47 @@ func (e *Engine) RegisterSession(b SessionBinding) {
 }
 
 // SessionsSnapshot возвращает все активные зарегистрированные сессии для распространения обновлений SSE.
+// Все ссылочные поля (map/slice) копируются независимо, исключая гонки при конкурентном чтении снимков.
 func (e *Engine) SessionsSnapshot() []SessionBinding {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	out := make([]SessionBinding, 0, len(e.sessions))
 	for _, s := range e.sessions {
-		out = append(out, *s)
+		if s == nil {
+			continue
+		}
+		out = append(out, cloneSessionBindingSnapshot(s))
 	}
 	return out
+}
+
+func cloneSessionBindingSnapshot(s *SessionBinding) SessionBinding {
+	cp := *s
+	cp.LastHubSpecs = maps.Clone(s.LastHubSpecs)
+	cp.LastHubProposals = maps.Clone(s.LastHubProposals)
+	cp.PendingNotices = slices.Clone(s.PendingNotices)
+	if len(s.PendingPageDecisions) > 0 {
+		cp.PendingPageDecisions = make([]PageDecision, len(s.PendingPageDecisions))
+		for i, d := range s.PendingPageDecisions {
+			d.SelectedIDs = slices.Clone(d.SelectedIDs)
+			cp.PendingPageDecisions[i] = d
+		}
+	} else {
+		cp.PendingPageDecisions = nil
+	}
+	cp.AgentWrittenHashes = maps.Clone(s.AgentWrittenHashes)
+	cp.ObservedFileHashes = maps.Clone(s.ObservedFileHashes)
+	cp.AgentWriteSeqs = maps.Clone(s.AgentWriteSeqs)
+	return cp
+}
+
+func advanceLastActiveAtLocked(s *SessionBinding, now time.Time) {
+	if s == nil {
+		return
+	}
+	if s.LastActiveAt.IsZero() || now.After(s.LastActiveAt) {
+		s.LastActiveAt = now
+	}
 }
 
 // MarkContextDelta фиксирует входящее обновление командного контекста или спецификации для соответствующей сессии worktree.
@@ -479,8 +513,7 @@ func (e *Engine) Handle(ctx context.Context, req hookwire.Request) hookwire.Resp
 			}
 		}
 	}
-	now := time.Now().UTC()
-	activity := e.updateSessionActivityAndPresence(sess, req, now)
+	activity := e.updateSessionActivityAndPresence(sess, req)
 	sessID := activity.sessionID
 	sessActorID := activity.actorID
 	sessPhase = activity.phase
@@ -488,7 +521,7 @@ func (e *Engine) Handle(ctx context.Context, req hookwire.Request) hookwire.Resp
 	if e.cb.OnLeaseDirty != nil && activity.leaseChanged {
 		e.cb.OnLeaseDirty()
 	}
-	spool := e.cb.AuditSpool
+	spool := activity.auditSpool
 
 	exemptCtxAgent := isExemptCtxAgentCall(req)
 	exemptReadOnly := (req.Event == hookwire.EventPreTool || req.Event == hookwire.EventPostTool) &&

@@ -328,11 +328,11 @@ func (e *Engine) CheckAndClaimWorktreeLease(sess *SessionBinding, req hookwire.R
 	if sess == nil {
 		return false, "", false
 	}
-	now := time.Now().UTC()
 	incomingSess := strings.TrimSpace(req.SessionID)
 
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	now := time.Now().UTC()
 
 	if c, r := e.checkWorktreeLeaseConflictLocked(sess, req, now); c {
 		return true, r, false
@@ -344,7 +344,7 @@ func (e *Engine) CheckAndClaimWorktreeLease(sess *SessionBinding, req hookwire.R
 			sess.LastHookSessionID = incomingSess
 			sess.LeaseReleased = false
 			sess.IsBusy = true
-			sess.LastActiveAt = now
+			advanceLastActiveAtLocked(sess, now)
 			return false, "", true
 		}
 	}
