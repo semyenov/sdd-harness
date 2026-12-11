@@ -97,6 +97,7 @@ type BriefSummary struct {
 	ArchL0Summary          string                    `json:"arch_l0_summary,omitempty"`
 	DiscoveryState         *openspec.DiscoveryState  `json:"discovery_state,omitempty"`
 	UnresolvedAuditMarkers *BriefAuditMarkersSummary `json:"unresolved_audit_markers,omitempty"`
+	PendingOperatorActions int                       `json:"pending_operator_actions,omitempty"`
 	Materials              []string                  `json:"materials,omitempty"`
 	SkillStep              string                    `json:"skill_step"`
 	NextStep               NextStep                  `json:"next_step"`
@@ -198,6 +199,7 @@ func BuildBriefWithOptions(ctx context.Context, client *Client, worktreeDir stri
 	}
 	discoveryState, _ := openspec.InspectDiscoveryState(absDir)
 	auditMarkers := inspectUnresolvedAuditMarkersReadOnly()
+	pendingOps := CountPendingOperatorActions(ctx, absDir)
 
 	skillStep := deriveBriefSkillStep(phase, len(changes), openTasksCount, specSlug, localDrifted)
 	if discoveryState != nil && discoveryState.Status == openspec.DiscoveryStatusNeedsDiscovery && len(changes) == 0 {
@@ -229,6 +231,7 @@ func BuildBriefWithOptions(ctx context.Context, client *Client, worktreeDir stri
 		ArchL0Summary:          archL0Summary,
 		DiscoveryState:         discoveryState,
 		UnresolvedAuditMarkers: auditMarkers,
+		PendingOperatorActions: pendingOps,
 		Materials:              materials,
 		SkillStep:              skillStep,
 		NextStep:               step,

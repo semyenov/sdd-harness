@@ -124,6 +124,9 @@ func (c *BriefCmd) Run(cli *CLI) error {
 		fmt.Fprintf(cli.stdout(), "ВНИМАНИЕ:  НЕРАЗРЕШЕННЫЕ МАРКЕРЫ АУДИТА CTX Daemon (%d): %s -> выполните `ctx unlock`\n",
 			summary.UnresolvedAuditMarkers.Count, strings.Join(summary.UnresolvedAuditMarkers.Markers, ", "))
 	}
+	if summary.PendingOperatorActions > 0 {
+		fmt.Fprintf(cli.stdout(), "Ожидающие действия оператора: %d -> выполните `ctx apply`\n", summary.PendingOperatorActions)
+	}
 	if summary.DiscoveryState != nil && (summary.DiscoveryState.Status == openspec.DiscoveryStatusNeedsDiscovery || summary.DiscoveryState.Status == openspec.DiscoveryStatusPartial) {
 		fmt.Fprintf(cli.stdout(), "Discovery: %s (отсутствуют: %s)\n", summary.DiscoveryState.Status, strings.Join(summary.DiscoveryState.MissingArtifacts, ", "))
 	}
