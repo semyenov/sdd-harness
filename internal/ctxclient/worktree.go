@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -95,6 +96,10 @@ func SaveSessionBinding(worktreeRoot string, b harness.SessionBinding) error {
 // ListWorktrees обнаруживает git worktree через `git -C <repoDir> worktree list --porcelain`
 // и обогащает каждую запись данными .context/session.json, дрейфом брифа, числом изменений и статусом harnessd.
 func ListWorktrees(ctx context.Context, repoDir, sockPath string) ([]WorktreeInfo, error) {
+	return listWorktreesWithOptions(ctx, repoDir, sockPath, true)
+}
+
+func listWorktreesWithOptions(ctx context.Context, repoDir, sockPath string, includeGitStatus bool) ([]WorktreeInfo, error) {
 	if strings.TrimSpace(repoDir) == "" {
 		repoDir = "."
 	}
@@ -120,7 +125,6 @@ func ListWorktrees(ctx context.Context, repoDir, sockPath string) ([]WorktreeInf
 			cur.IsMain = true
 		}
 		cur.HarnessdOK = sockOK
-		enrichWorktree(ctx, cur)
 		list = append(list, *cur)
 		cur = nil
 	}
@@ -134,13 +138,16 @@ func ListWorktrees(ctx context.Context, repoDir, sockPath string) ([]WorktreeInf
 		switch {
 		case strings.HasPrefix(line, "worktree "):
 			flush()
-			cur = &WorktreeInfo{Path: strings.TrimSpace(strings.TrimPrefix(line, "worktree "))}
+			after, _ := strings.CutPrefix(line, "worktree ")
+			cur = &WorktreeInfo{Path: strings.TrimSpace(after)}
 		case cur == nil:
 			continue
 		case strings.HasPrefix(line, "HEAD "):
-			cur.HeadSHA = strings.TrimSpace(strings.TrimPrefix(line, "HEAD "))
+			after, _ := strings.CutPrefix(line, "HEAD ")
+			cur.HeadSHA = strings.TrimSpace(after)
 		case strings.HasPrefix(line, "branch "):
-			ref := strings.TrimSpace(strings.TrimPrefix(line, "branch "))
+			after, _ := strings.CutPrefix(line, "branch ")
+			ref := strings.TrimSpace(after)
 			cur.Branch = strings.TrimPrefix(ref, "refs/heads/")
 		case line == "bare":
 			cur.Bare = true
@@ -152,10 +159,24 @@ func ListWorktrees(ctx context.Context, repoDir, sockPath string) ([]WorktreeInf
 		}
 	}
 	flush()
+
+	if len(list) == 0 {
+		return list, nil
+	}
+	sem := make(chan struct{}, 8)
+	var wg sync.WaitGroup
+	for i := range list {
+		wg.Go(func() {
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			enrichWorktree(ctx, &list[i], includeGitStatus)
+		})
+	}
+	wg.Wait()
 	return list, nil
 }
 
-func enrichWorktree(ctx context.Context, wt *WorktreeInfo) {
+func enrichWorktree(ctx context.Context, wt *WorktreeInfo, includeGitStatus bool) {
 	if wt.Path == "" || wt.Bare {
 		return
 	}
@@ -170,8 +191,12 @@ func enrichWorktree(ctx context.Context, wt *WorktreeInfo) {
 			wt.Drifted = true
 		}
 	}
-	if files, err := GitStatus(ctx, wt.Path); err == nil {
-		wt.DirtyCount = len(files)
+	if includeGitStatus {
+		stCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		defer cancel()
+		if files, err := GitStatus(stCtx, wt.Path); err == nil {
+			wt.DirtyCount = len(files)
+		}
 	}
 }
 

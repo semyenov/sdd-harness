@@ -364,8 +364,89 @@ func deriveBriefSkillStep(phase string, activeChangesCount, openTasksCount int, 
 	return harness.DeriveSkillStep(contracts.SDDPhase(phase), specSlug, localDrifted, activeChangesCount, openTasksCount)
 }
 
+const maxCompactGitStatusWorktrees = 16
+
+func localWorktreesDirPrefix(currentRoot string) string {
+	clean := canonicalPath(currentRoot)
+	if clean == "" {
+		return ""
+	}
+	if filepath.Base(filepath.Dir(clean)) == ".worktrees" {
+		return filepath.Dir(clean) + string(filepath.Separator)
+	}
+	return filepath.Join(clean, ".worktrees") + string(filepath.Separator)
+}
+
+func isLocalWorktreePath(localPrefix, wtPath string) bool {
+	if localPrefix == "" || wtPath == "" {
+		return false
+	}
+	return strings.HasPrefix(canonicalPath(wtPath), localPrefix)
+}
+
+func linkedWorktreePriority(localPrefix string, wt WorktreeInfo) int {
+	local := isLocalWorktreePath(localPrefix, wt.Path)
+	active := false
+	if wt.Session != nil {
+		if wt.Session.Phase == contracts.PhaseImplement || wt.Session.Phase == contracts.PhaseReview || strings.TrimSpace(wt.Session.SpecSlug) != "" {
+			active = true
+		}
+	}
+	switch {
+	case local && active:
+		return 0
+	case local:
+		return 1
+	case active:
+		return 2
+	default:
+		return 3
+	}
+}
+
+func prioritizeLinkedWorktrees(currentRoot string, list []WorktreeInfo) {
+	if len(list) < 2 {
+		return
+	}
+	localPrefix := localWorktreesDirPrefix(currentRoot)
+	sort.SliceStable(list, func(i, j int) bool {
+		return linkedWorktreePriority(localPrefix, list[i]) < linkedWorktreePriority(localPrefix, list[j])
+	})
+}
+
+func listOpenSpecChangesLight(repoRoot string) []OpenSpecChangeInfo {
+	changesDir := filepath.Join(repoRoot, "openspec", "changes")
+	entries, err := os.ReadDir(changesDir)
+	if err != nil {
+		return nil
+	}
+	var out []OpenSpecChangeInfo
+	for _, e := range entries {
+		if !e.IsDir() || e.Name() == "archive" || strings.HasPrefix(e.Name(), ".") {
+			continue
+		}
+		cDir := filepath.Join(changesDir, e.Name())
+		info := OpenSpecChangeInfo{
+			Name: e.Name(),
+			Dir:  cDir,
+		}
+		if tasks, tErr := ParseTasksFile(filepath.Join(cDir, "tasks.md")); tErr == nil {
+			info.Tasks = tasks
+			info.TotalTasks = len(tasks)
+			for _, t := range tasks {
+				if t.Checked {
+					info.DoneTasks++
+				}
+			}
+		}
+		out = append(out, info)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
+}
+
 func collectLinkedWorktreeBriefsWithOptions(ctx context.Context, currentRoot, currentBranch string, full bool) ([]BriefWorktreeSummary, []BriefConflictWarning) {
-	wts, err := ListWorktrees(ctx, currentRoot, "")
+	wts, err := listWorktreesWithOptions(ctx, currentRoot, "", full)
 	if err != nil {
 		return nil, nil
 	}
@@ -378,8 +459,11 @@ func collectLinkedWorktreeBriefsWithOptions(ctx context.Context, currentRoot, cu
 		}
 		filtered = append(filtered, wt)
 	}
+	prioritizeLinkedWorktrees(currentRoot, filtered)
+	localPrefix := localWorktreesDirPrefix(currentRoot)
+
 	out := make([]BriefWorktreeSummary, len(filtered))
-	sem := make(chan struct{}, 6)
+	sem := make(chan struct{}, 8)
 	var wtWG sync.WaitGroup
 	for idx, wt := range filtered {
 		wtWG.Go(func() {
@@ -397,13 +481,21 @@ func collectLinkedWorktreeBriefsWithOptions(ctx context.Context, currentRoot, cu
 			}
 			var doneTasks, totalTasks int
 			if full || wt.Session != nil {
-				if changes, cErr := ListOpenSpecChanges(wt.Path); cErr == nil && len(changes) > 0 {
+				if changes := listOpenSpecChangesLight(wt.Path); len(changes) > 0 {
 					if active := ResolveActiveChange(wt.Path, wt.Branch, wt.Session, changes); active != nil {
 						changeName = active.Name
 						doneTasks = active.DoneTasks
 						totalTasks = active.TotalTasks
 					}
 				}
+			}
+			dirtyCount := wt.DirtyCount
+			if !full && (isLocalWorktreePath(localPrefix, wt.Path) || idx < maxCompactGitStatusWorktrees) {
+				stCtx, cancel := context.WithTimeout(ctx, time.Second)
+				if files, sErr := GitStatus(stCtx, wt.Path); sErr == nil {
+					dirtyCount = len(files)
+				}
+				cancel()
 			}
 			var touched []string
 			isBaseWT := wt.IsMain || wt.Branch == "main" || wt.Branch == "master" || (baseBranchLocal != "" && wt.Branch == baseBranchLocal)
@@ -422,7 +514,7 @@ func collectLinkedWorktreeBriefsWithOptions(ctx context.Context, currentRoot, cu
 				TaskID:       taskID,
 				DoneTasks:    doneTasks,
 				TotalTasks:   totalTasks,
-				DirtyCount:   wt.DirtyCount,
+				DirtyCount:   dirtyCount,
 				BehindMain:   behind,
 				TouchedFiles: touched,
 			}
