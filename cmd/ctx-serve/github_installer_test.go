@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -167,7 +168,10 @@ func runGitHubPagesGenerator(ctx context.Context, cmdDir, rootDir, outDir string
 func validateGitHubPagesArtifact(repoRoot, outDir string) error {
 	legacyIndex := filepath.Join(repoRoot, "docs", "site", "index.html")
 	if _, err := os.Stat(legacyIndex); !os.IsNotExist(err) {
-		return fmt.Errorf("legacy %s must be removed (stat err=%v)", filepath.Join("docs", "site", "index.html"), err)
+		if err == nil {
+			return fmt.Errorf("legacy %s must be removed", filepath.Join("docs", "site", "index.html"))
+		}
+		return fmt.Errorf("legacy %s must be removed (stat err=%w)", filepath.Join("docs", "site", "index.html"), err)
 	}
 
 	indexBytes, err := os.ReadFile(filepath.Join(outDir, "index.html"))
@@ -202,7 +206,7 @@ func validateGitHubPagesArtifact(repoRoot, outDir string) error {
 		return fmt.Errorf("stat generated .nojekyll: %w", err)
 	}
 	if nojekyllInfo.IsDir() {
-		return fmt.Errorf("generated .nojekyll must be a file")
+		return errors.New("generated .nojekyll must be a file")
 	}
 
 	searchBytes, err := os.ReadFile(filepath.Join(outDir, "search-index.json"))
@@ -214,7 +218,7 @@ func validateGitHubPagesArtifact(repoRoot, outDir string) error {
 		return fmt.Errorf("invalid generated search-index.json: %w", err)
 	}
 	if len(searchEntries) == 0 {
-		return fmt.Errorf("generated search-index.json must not be empty")
+		return errors.New("generated search-index.json must not be empty")
 	}
 	return nil
 }

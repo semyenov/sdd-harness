@@ -29,7 +29,7 @@ flowchart LR
 
 0. **Триаж (`proposal -> task`):** идеи и запросы попадают в `/proposals`, где мейнтейнер принимает, уточняет или отклоняет их. Утверждённый proposal автоматически рождает задачу `/tasks/{id}` с сохранением всей истории.
 1. **Step 1 (Brief & Route):** `ctx agent brief` оценивает масштаб и выбирает маршрут (`Full SDD` или `One-Shot`).
-2. **Step 2 (Spec):** `ctx agent start <slug>` создает worktree `feat/<slug>` в `phase=spec` и каркас `openspec/changes/<slug>/`. После заполнения контракта агент проверяет его через `ctx agent spec validate --dir . --change <slug>`.
+2. **Step 2 (Spec):** `ctx agent start <slug>` создает worktree `feat/<slug>` в `phase=spec` и каркас `openspec/changes/<slug>/` с учетом `canonical_capabilities` (ошибки переключения фазы и синхронизации задачи в `StartFeature` обрабатываются в режиме fail-fast). После заполнения контракта агент проверяет его через `ctx agent spec validate --dir . --change <slug>`.
 3. **CHECKPOINT 1 и авто-возобновление:** агент публикует план (`ctx agent checkpoint create --stage plan --dir . --change <slug>`) и ждет решение через `ctx agent page wait --id <page-id>` (или с флагом `--wait` в атомарном вызове). Человек на `/pages/{id}` (или в ленте `/tasks/{id}`) выбирает `[A] Утвердить` (по точному `content_sha256`) или `[B] Правки спека`. После утверждения `page wait` завершается, и агент продолжает работу автоматически.
 4. **Step 3 (Implement) и Step 4 (Adversarial Review):** агент переводит worktree в `phase=implement`, выполняет пункты `tasks.md`, прогоняет `ctx agent check` и исполняемый C4 (`ctx agent arch check`), проводит внутреннее ревью (раздел 3) и снимает `ReviewSnapshot` через `ctx agent diff --sha-only`.
 5. **CHECKPOINT 2 и Step 5 (Finish & Sync):** агент публикует `ctx agent checkpoint create --stage review --dir . --change <slug>` и ожидает вердикт через `ctx agent page wait --id <page-id>`. После `[A] Принять и слить` на `/pages/{id}` агент запускает `ctx agent finish <slug> --dir . --snapshot <sha> --commit "<msg>" --merge --cleanup`: команда сверяет `SpecSHA256` и `ReviewSnapshot`, архивирует изменение, коммитит и сливает ветку, удаляет worktree и синхронизирует OpenViking.
@@ -37,9 +37,17 @@ flowchart LR
 > [!IMPORTANT]
 > Оба чекпоинта (`CHECKPOINT 1` и `CHECKPOINT 2`) обязательны для `Full SDD`. Агент не переходит в `phase=implement` до утверждения `CHECKPOINT 1` и не запускает `ctx agent finish` до подтверждения `CHECKPOINT 2` и совпадения `ReviewSnapshot`.
 
+### Сквозная трассируемость задач, спецификаций, сценариев и завершения (`SDD-99`, `0e838558`, `adea3ba4`)
+
+В `v0.5.0` жизненный цикл задачи закреплен явным графом доказательств в PostgreSQL 17 и сервисном слое `TaskTraceabilityService`:
+
+- **Связка `task_spec_links` и `admissions.task_id` (`SDD-99`):** каждая новая задача (из API, CLI или при утверждении proposal) атомарно и идемпотентно связывается с конкретной ревизией спецификации `(spec_id, spec_revision, spec_sha256, requirement_refs, scenario_ids)` либо получает осмысленную `draft`-спецификацию. Legacy-задачи без проверенной привязки явно помечаются флагом `missing_spec_link: true` и получают только несвязывающие подсказки без авто-привязки.
+- **Непереносимость проверок сценариев между ревизиями:** результаты верификации сценариев (`POST /api/v1/tasks/{id}/scenario-evidence`) сохраняются в привязке к `(spec_revision, spec_sha256)`. При публикации новой ревизии спецификации прежние доказательства остаются в истории исходной ревизии, а для актуальной ревизии сценарий автоматически переходит в статус `stale` до повторного подтверждения. Двусторонняя проекция доступна через `GET /api/v1/tasks/{id}/traceability` и `GET /api/v1/specs/{slug}/traceability`.
+- **Три факта завершения (`0e838558`) и сводка продолжения (`adea3ba4`):** закрытие задачи фиксирует три проверяемых факта завершения (связанная ревизия спецификации, подтвержденные проверки/сценарии и итоговый commit/admission), а при паузе или передаче (`handoff`) формируется структурированная сводка продолжения, позволяющая следующей сессии агента или другому участнику продолжить работу без повторного сбора контекста.
+
 ### Работа с ADR (`/adrs`) и мульти-репозиторным реестром (`ctx repo` / `ctx agent repo`)
 
-Архитектурные решения команды хранятся в Git в файлах `docs/adr/ADR-*.md` с YAML frontmatter (`title`, `status`, `scope`, `affects_c4`). При синхронизации репозитория (`ctx repo sync` или `ctx agent repo sync`) `CTX Hub` индексирует ADR через `internal/adrparser`, публикует их в экране Web UI `/adrs` (и `/adrs/{id}`, клавиша `g d`) и автоматически включает релевантные ADR в `ctx agent pack` и MCP-инструменты `sdd_list_adrs` / `sdd_get_adr`.
+Архитектурные решения команды хранятся в Git в файлах `docs/adr/ADR-*.md` с YAML frontmatter (`title`, `status`, `scope`, `affects_c4`). При синхронизации репозитория (`ctx repo sync` или `ctx agent repo sync`) `CTX Hub` индексирует ADR через `internal/adrparser`, публикует их в экране Web UI `/adrs` (и `/adrs/{id}`, клавиша `g d`), связывает с затронутыми C4-компонентами и задачами и автоматически включает релевантные ADR в `ctx agent pack` и MCP-инструменты `sdd_list_adrs` / `sdd_get_adr`. Утверждение ADR (`/api/v1/adrs/{id}/approve`) защищено RBAC-проверкой.
 
 Для кросс-репозиторной координации используются команды реестра репозиториев и мульти-репозиторный контур (`/projects`, переключатель репозитория в сайдбаре и `/architecture?mode=landscape`):
 
