@@ -259,6 +259,10 @@ func (w *Watchdog) RunOnce(ctx context.Context) {
 	w.heal(ctx, missing, materials, needsReindex)
 }
 
+func normalizeWatchdogURI(raw string) string {
+	return strings.TrimRight(strings.TrimSpace(raw), "/")
+}
+
 func (w *Watchdog) findMissingMaterials(ctx context.Context, materials []WatchdogMaterial) ([]WatchdogMaterial, int, error) {
 	browser, ok := w.ov.(Browser)
 	if !ok {
@@ -266,11 +270,32 @@ func (w *Watchdog) findMissingMaterials(ctx context.Context, materials []Watchdo
 	}
 
 	present := make(map[string]struct{}, len(materials))
+	dirCount := 0
 	entries, err := browser.Tree(ctx, "viking://resources/")
 	if err == nil {
 		for _, e := range entries {
-			if !e.IsDir && e.URI != "" {
-				present[e.URI] = struct{}{}
+			if e.IsDir {
+				dirCount++
+				continue
+			}
+			if norm := normalizeWatchdogURI(e.URI); norm != "" {
+				present[norm] = struct{}{}
+			}
+		}
+		// Защита от урезанного Tree (например, дефолтный лимит глубины сервера):
+		// если каталоги есть, но листовых файлов 0 -- пробуем Glob, затем пробный Stat.
+		if len(present) == 0 && dirCount > 0 && len(materials) > 0 {
+			if globURIs, gErr := browser.Glob(ctx, "viking://resources", "**/*"); gErr == nil {
+				for _, u := range globURIs {
+					if norm := normalizeWatchdogURI(u); norm != "" {
+						present[norm] = struct{}{}
+					}
+				}
+			}
+			if len(present) == 0 {
+				if st, statErr := browser.Stat(ctx, materials[0].VikingURI); statErr == nil && st != nil {
+					return nil, 0, errors.New("openviking tree truncated: directories present without leaf files")
+				}
 			}
 		}
 	} else {
@@ -278,7 +303,7 @@ func (w *Watchdog) findMissingMaterials(ctx context.Context, materials []Watchdo
 		for _, m := range materials {
 			st, statErr := browser.Stat(ctx, m.VikingURI)
 			if statErr == nil && st != nil {
-				present[m.VikingURI] = struct{}{}
+				present[normalizeWatchdogURI(m.VikingURI)] = struct{}{}
 				continue
 			}
 			if statErr != nil && !isNotFoundErr(statErr) {
@@ -290,7 +315,7 @@ func (w *Watchdog) findMissingMaterials(ctx context.Context, materials []Watchdo
 	var missing []WatchdogMaterial
 	indexed := 0
 	for _, m := range materials {
-		if _, exists := present[m.VikingURI]; exists {
+		if _, exists := present[normalizeWatchdogURI(m.VikingURI)]; exists {
 			indexed++
 		} else {
 			missing = append(missing, m)
