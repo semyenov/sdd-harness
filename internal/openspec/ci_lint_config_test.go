@@ -70,7 +70,7 @@ func TestMakefileLintTargetAndMissingToolDiagnostic(t *testing.T) {
 	}
 	content := string(raw)
 
-	for _, needle := range []string{"lint:", "$(GOLANGCI_LINT) run ./...", "govulncheck"} {
+	for _, needle := range []string{"lint:", "$(GOLANGCI_LINT) run ./...", "govulncheck", "$(GO) test -race -tags pagesgen ./scripts"} {
 		if !strings.Contains(content, needle) {
 			t.Errorf("Makefile missing expected lint snippet %q", needle)
 		}
@@ -138,6 +138,7 @@ func TestGitHubActionsCIWorkflow(t *testing.T) {
 		"go-version-file: go.mod",
 		"go vet ./...",
 		"go test -race ./...",
+		"go test -race -tags pagesgen ./scripts",
 		"go run ./cmd/ctx spec validate --dir .",
 		"go run ./cmd/ctx agent arch check --dir .",
 		"golangci/golangci-lint-action",
