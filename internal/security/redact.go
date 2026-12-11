@@ -33,7 +33,7 @@ var (
 	rePhoneRU   = regexp.MustCompile(`(^|[^\p{L}\p{N}_])(?:\+7|8)[\s\-]?\(?\d{3}\)?[\s\-]?\d{3}[\s\-]?\d{2}[\s\-]?\d{2}\b`)
 	reAccount20 = regexp.MustCompile(`\b[43]\d{19}\b`)
 	reCard16    = regexp.MustCompile(`\b(?:\d{4}[\s\-]?){3}\d{4}\b`)
-	reSNILS     = regexp.MustCompile(`\b\d{3}-\d{3}-\d{3}[ \t\-]\d{2}\b`)
+	reSNILS     = regexp.MustCompile(`\b\d{3}-\d{3}-\d{3}[\s\-]\d{2}\b`)
 	rePassport  = regexp.MustCompile(`(?i)(?:паспорт|passport)[^\d]{0,12}\d{2}\s?\d{2}[\s№#\-]*\d{6}`)
 	reOGRN      = regexp.MustCompile(`(?i)(^|[^\p{L}\p{N}])(?:огрн(?:\s?ип)?|ogrn(?:\s?ip)?)[^\p{L}\d]{0,8}\d{13,15}\b`)
 	reINN       = regexp.MustCompile(`(?i)(^|[^\p{L}\p{N}])(?:инн(?:\s*(?:/\s*кпп|юл|фл|ип))?|inn(?:\s*/\s*kpp)?)[^\p{L}\d]{0,8}\d{10,12}\b`)

@@ -244,6 +244,25 @@ func TestRedactPIIBoundariesAndSNILS(t *testing.T) {
 		}
 	})
 
+	t.Run("redacts multiline SNILS with newline before checksum", func(t *testing.T) {
+		cases := []struct {
+			in   string
+			want string
+		}{
+			{in: "123-456-789\n01", want: "[REDACTED:SNILS]"},
+			{in: "СНИЛС:\n123-456-789\n00", want: "СНИЛС:\n[REDACTED:SNILS]"},
+		}
+		for _, tc := range cases {
+			cleaned, stats := RedactPIIWithStats(tc.in)
+			if cleaned != tc.want {
+				t.Fatalf("RedactPIIWithStats(%q) = %q, want %q (stats=%+v)", tc.in, cleaned, tc.want, stats)
+			}
+			if stats["SNILS"] != 1 {
+				t.Fatalf("RedactPIIWithStats(%q): expected SNILS=1, got %+v", tc.in, stats)
+			}
+		}
+	})
+
 	t.Run("redacts valid russian phones, INN, OGRN variants and start-of-string/adjacent matches", func(t *testing.T) {
 		startCases := []struct {
 			in       string
@@ -293,7 +312,7 @@ func TestRedactPIIBoundariesAndSNILS(t *testing.T) {
 		}
 	})
 
-	t.Run("does not falsely redact long numeric IDs, english words with inn, overlong numbers, or multiline SNILS", func(t *testing.T) {
+	t.Run("does not falsely redact long numeric IDs, english words with inn, or overlong numbers", func(t *testing.T) {
 		raw := strings.Join([]string{
 			"timestamp=1738123456789",
 			"ts=1781234567890",
@@ -309,7 +328,6 @@ func TestRedactPIIBoundariesAndSNILS(t *testing.T) {
 			"ОГРН 12345678901234567",
 			"9123-456-789-01",
 			"123-456-789-012",
-			"123-456-789\n01",
 		}, " | ")
 		cleaned, stats := RedactPIIWithStats(raw)
 		if cleaned != raw {
