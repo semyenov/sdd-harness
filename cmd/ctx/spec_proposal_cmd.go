@@ -20,8 +20,54 @@ type SpecCmd struct {
 	Get      SpecGetCmd      `cmd:"" help:"Прочитать одну спецификацию из CTX Hub по slug"`
 	Approve  SpecApproveCmd  `cmd:"" help:"Подтвердить спецификацию по точному SHA-256 и ревизии"`
 	Validate SpecValidateCmd `cmd:"" help:"Строго проверить локальные файлы openspec/ (чистый Go)"`
+	Lang     SpecLangCmd     `cmd:"" help:"Показать или переключить язык спецификаций в openspec/config.yaml (ru|en)"`
 	Repin    SpecRepinCmd    `cmd:"" help:"Перепроверить измененную локальную спецификацию и обновить закрепленный SHA-256"`
 	Archive  SpecArchiveCmd  `cmd:"" help:"Проверить и архивировать завершенное изменение OpenSpec в openspec/specs/"`
+}
+
+type SpecLangCmd struct {
+	Language string `arg:"" optional:"" help:"Новый язык спецификаций (ru или en). Если не указан, выводится текущий."`
+	Dir      string `default:"." help:"Корень репозитория с каталогом openspec/"`
+	JSON     bool   `name:"json" help:"Вывести результат в формате JSON"`
+}
+
+func (c *SpecLangCmd) Run(cli *CLI) error {
+	target := strings.TrimSpace(c.Language)
+	if target != "" {
+		if err := openspec.SetConfigLanguage(c.Dir, target); err != nil {
+			return err
+		}
+	}
+	cfg, err := openspec.LoadConfig(c.Dir)
+	if err != nil {
+		return err
+	}
+	if _, normErr := openspec.NormalizeLanguage(cfg.Language); normErr != nil {
+		return normErr
+	}
+	effective := cfg.EffectiveLanguage()
+	if c.JSON {
+		raw, err := json.MarshalIndent(map[string]any{
+			"language":           cfg.Language,
+			"effective_language": effective,
+			"updated":            target != "",
+		}, "", "  ")
+		if err != nil {
+			return err
+		}
+		fmt.Fprintln(cli.stdout(), string(raw))
+		return nil
+	}
+	if target != "" {
+		fmt.Fprintf(cli.stdout(), "Язык спецификаций OpenSpec установлен: %s (openspec/config.yaml)\n", effective)
+		return nil
+	}
+	if cfg.Language == "" {
+		fmt.Fprintf(cli.stdout(), "Язык спецификаций OpenSpec: не задан (по умолчанию: %s)\n", effective)
+		return nil
+	}
+	fmt.Fprintf(cli.stdout(), "Язык спецификаций OpenSpec: %s\n", cfg.Language)
+	return nil
 }
 
 type SpecValidateCmd struct {

@@ -1,4 +1,4 @@
-# Specification: CLI-управление репозиториями (`ctx repo add/list/sync`) и `--dry-run`
+# Спецификация: CLI-управление репозиториями (`ctx repo add/list/sync`) и `--dry-run`
 
 ## Requirements
 

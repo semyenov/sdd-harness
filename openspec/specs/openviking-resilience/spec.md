@@ -1,29 +1,29 @@
-# Delta Specification: OpenViking Local BM25 Degraded Fallback
+# Дельта-спецификация: локальный резервный BM25-поиск OpenViking при деградации
 
 ## ADDED Requirements
 
-### Requirement: Pure-Go In-Memory BM25 Ranking Over L0/L1 Materials
-`internal/openviking` SHALL provide a pure-Go, zero-CGO, thread-safe in-memory BM25 index (`BM25Index`) that indexes `L0`/`L1` resource metadata (`URI`, `Title`, `Abstract`, `Overview`, `Tags`, `Level`) and ranks matching documents by Okapi BM25 relevance with deterministic tie-breaking.
+### Requirement: Чисто-Go in-memory BM25-ранжирование по материалам L0/L1
+`internal/openviking` SHALL предоставлять потокобезопасный in-memory индекс BM25 на чистом Go без CGO (`BM25Index`), который индексирует метаданные ресурсов `L0`/`L1` (`URI`, `Title`, `Abstract`, `Overview`, `Tags`, `Level`) и ранжирует подходящие документы по релевантности Okapi BM25 с детерминированным разрешением равенства оценок.
 
-#### Scenario: BM25 ranks more relevant documents higher and respects filters
-- GIVEN a `BM25Index` populated with multiple `L0`/`L1` documents across different `viking://resources/` subtrees and tags
-- WHEN `Search` is invoked with a multi-term query and `FindOptions` (`TargetURIs`, `Tags`, `Limit`)
-- THEN documents matching more rare query terms and title terms rank above less relevant documents, non-matching subtrees or tags are excluded, and every returned `SemanticHit` has `Degraded: true`.
+#### Scenario: BM25 ранжирует более релевантные документы выше и соблюдает фильтры
+- **GIVEN** индекс `BM25Index`, заполненный несколькими документами `L0`/`L1` из разных поддеревьев `viking://resources/` и с разными тегами
+- **WHEN** вызывается `Search` с многословным запросом и `FindOptions` (`TargetURIs`, `Tags`, `Limit`)
+- **THEN** документы, совпадающие по более редким терминам запроса и терминам заголовка, ранжируются выше менее релевантных документов, несоответствующие поддеревья и теги исключаются, а каждый возвращенный `SemanticHit` имеет `Degraded: true`.
 
-### Requirement: Automatic Degraded Fallback on OpenViking Unavailability
-`Client.Find` and `Client.FindScoped` SHALL automatically fall back to the client's local `BM25Index` when OpenViking fails with `ErrUnavailable` (including HTTP 5xx, network errors, or open circuit breaker) or `ErrPathBusy` (HTTP 409 during reindexing) and the local index is non-empty.
+### Requirement: Автоматический переход на деградированный резервный поиск при недоступности OpenViking
+`Client.Find` и `Client.FindScoped` SHALL автоматически переключаться на локальный `BM25Index` клиента, когда OpenViking завершается с ошибкой `ErrUnavailable` (включая HTTP 5xx, сетевые ошибки или открытый circuit breaker) либо `ErrPathBusy` (HTTP 409 во время переиндексации), а локальный индекс не пуст.
 
-#### Scenario: Find returns degraded BM25 hits when OpenViking is down
-- GIVEN an `openviking.Client` whose local BM25 index contains cached or seeded `L0`/`L1` documents and an OpenViking endpoint returning HTTP 503
-- WHEN `Find` or `FindScoped` is called with a matching query
-- THEN the call succeeds without error and returns ranked `SemanticHit` entries with `Degraded: true`.
+#### Scenario: Find возвращает деградированные результаты BM25 при недоступности OpenViking
+- **GIVEN** клиент `openviking.Client`, чей локальный индекс BM25 содержит кэшированные или предзагруженные документы `L0`/`L1`, и эндпоинт OpenViking, возвращающий HTTP 503
+- **WHEN** вызывается `Find` или `FindScoped` с подходящим запросом
+- **THEN** вызов завершается без ошибки и возвращает ранжированные записи `SemanticHit` с `Degraded: true`.
 
-#### Scenario: Find warms local cache on healthy search and fails over on subsequent outage
-- GIVEN an `openviking.Client` that first completes a healthy `Find` against OpenViking
-- WHEN OpenViking subsequently becomes unavailable (HTTP 503 or open circuit breaker) and `Find` is called again
-- THEN the client serves the previously cached hits from the local BM25 index with `Degraded: true`.
+#### Scenario: Find прогревает локальный кэш при успешном поиске и переключается на него при последующем сбое
+- **GIVEN** клиент `openviking.Client`, который сначала успешно выполняет `Find` к OpenViking
+- **WHEN** OpenViking впоследствии становится недоступным (HTTP 503 или открытый circuit breaker) и `Find` вызывается повторно
+- **THEN** клиент отдает ранее кэшированные результаты из локального индекса BM25 с `Degraded: true`.
 
-#### Scenario: Empty fallback index and invalid URIs preserve strict errors
-- GIVEN an `openviking.Client` with an empty local BM25 index
-- WHEN `FindScoped` is called with an invalid `TargetURI` or when OpenViking is unavailable
-- THEN invalid URIs return `ErrInvalidURI` and unavailable OpenViking returns `ErrUnavailable`.
+#### Scenario: Пустой резервный индекс и невалидные URI сохраняют строгие ошибки
+- **GIVEN** клиент `openviking.Client` с пустым локальным индексом BM25
+- **WHEN** вызывается `FindScoped` с невалидным `TargetURI` или при недоступном OpenViking
+- **THEN** невалидные URI возвращают `ErrInvalidURI`, а недоступный OpenViking возвращает `ErrUnavailable`.

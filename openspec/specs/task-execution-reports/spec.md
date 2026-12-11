@@ -1,56 +1,56 @@
-# Capability: task-execution-reports
+# Возможность: task-execution-reports
 
-Mechanical execution report publication on task close, CLI support via `ctx agent close`, and deterministic reconciliation of merged `in_review` tasks.
+Автоматическая публикация отчета о выполнении при закрытии задачи, поддержка CLI через `ctx agent close` и детерминированная сверка смерженных задач в статусе `in_review`.
 
 ## ADDED Requirements
 
-### Requirement: Format execution report as structured Markdown
+### Requirement: Форматирование отчета о выполнении в структурированный Markdown
 
-`FormatExecutionReportMarkdown` MUST format an `ExecutionReport` into a structured Markdown string containing the commit SHA, summary, changed files list, and passed checks list when those fields are present.
+`FormatExecutionReportMarkdown` MUST форматировать `ExecutionReport` в структурированную строку Markdown, содержащую SHA коммита, сводку, список измененных файлов и список пройденных проверок, когда эти поля заполнены.
 
-#### Scenario: Full execution report renders all sections
-- **GIVEN** an `ExecutionReport` with `CommitSHA`, `Summary`, `FilesChanged`, and `ChecksPassed`
-- **WHEN** `FormatExecutionReportMarkdown(r)` is called
-- **THEN** the returned Markdown contains the commit SHA, summary, each changed file, and each passed check
+#### Scenario: Полный отчет о выполнении отображает все разделы
+- **GIVEN** структура `ExecutionReport` с заполненными `CommitSHA`, `Summary`, `FilesChanged` и `ChecksPassed`
+- **WHEN** вызывается `FormatExecutionReportMarkdown(r)`
+- **THEN** возвращаемый Markdown содержит SHA коммита, сводку, каждый измененный файл и каждую пройденную проверку
 
-#### Scenario: Empty execution report returns empty string
-- **GIVEN** an `ExecutionReport` with all fields empty or whitespace-only
-- **WHEN** `FormatExecutionReportMarkdown(r)` is called
-- **THEN** the returned string is empty
+#### Scenario: Пустой отчет о выполнении возвращает пустую строку
+- **GIVEN** структура `ExecutionReport`, в которой все поля пусты или содержат только пробельные символы
+- **WHEN** вызывается `FormatExecutionReportMarkdown(r)`
+- **THEN** возвращаемая строка пуста
 
-### Requirement: Publish execution report on task close via PATCH /api/v1/tasks/{id}
+### Requirement: Публикация отчета о выполнении при закрытии задачи через PATCH /api/v1/tasks/{id}
 
-When `PATCH /api/v1/tasks/{id}` updates a task's status to `done` and includes a non-empty `execution_report`, the server MUST publish a structured `task_message` (`kind="status_note"`, `to_address="team@all"`) to the task thread and emit a timeline event.
+Когда `PATCH /api/v1/tasks/{id}` обновляет статус задачи на `done` и включает непустой `execution_report`, сервер MUST публиковать структурированное сообщение задачи `task_message` (`kind="status_note"`, `to_address="team@all"`) в ветку задачи и генерировать событие ленты времени.
 
-#### Scenario: Closing a task with execution_report posts a task_message
-- **GIVEN** an existing task in status `in_progress`
-- **WHEN** `PATCH /api/v1/tasks/{id}` is called with `status: "done"` and a populated `execution_report`
-- **THEN** the task status becomes `done` and `GET /api/v1/tasks/{id}/messages` contains a `status_note` message with `to_address="team@all"` and the formatted execution report
+#### Scenario: Закрытие задачи с execution_report публикует task_message
+- **GIVEN** существующая задача в статусе `in_progress`
+- **WHEN** вызывается `PATCH /api/v1/tasks/{id}` с `status: "done"` и заполненным `execution_report`
+- **THEN** статус задачи меняется на `done`, а `GET /api/v1/tasks/{id}/messages` содержит сообщение `status_note` с `to_address="team@all"` и отформатированным отчетом о выполнении
 
-#### Scenario: Updating a task without closing to done does not post an execution report
-- **GIVEN** an existing task in status `in_progress`
-- **WHEN** `PATCH /api/v1/tasks/{id}` is called with `status: "in_review"` and an `execution_report`
-- **THEN** no execution report `task_message` is posted to the task thread
+#### Scenario: Обновление задачи без перевода в done не публикует отчет о выполнении
+- **GIVEN** существующая задача в статусе `in_progress`
+- **WHEN** вызывается `PATCH /api/v1/tasks/{id}` с `status: "in_review"` и полем `execution_report`
+- **THEN** сообщение `task_message` с отчетом о выполнении не публикуется в ветку задачи
 
-### Requirement: CLI ctx agent close collects commit files and closes task
+### Requirement: CLI ctx agent close собирает файлы коммита и закрывает задачу
 
-`ctx agent close` MUST resolve the target commit's changed files via `git diff-tree --no-commit-id --name-only -r <sha>` and send `PATCH /api/v1/tasks/{id}` with `status: "done"` and `execution_report`.
+Команда `ctx agent close` MUST определять список измененных файлов целевого коммита с помощью `git diff-tree --no-commit-id --name-only -r <sha>` и отправлять `PATCH /api/v1/tasks/{id}` с `status: "done"` и `execution_report`.
 
-#### Scenario: Closing a task by ticket key with commit and checks
-- **GIVEN** a git repository with a commit modifying files and a CTX Hub task with ticket key `SDD-42`
-- **WHEN** `ctx agent close --task SDD-42 --commit HEAD --summary "Done" --checks "go test -race,arch check"` is executed
-- **THEN** the CLI resolves `SDD-42`, reads changed files from git, and sends `PATCH /api/v1/tasks/{id}` with `status: "done"` and the populated `execution_report`
+#### Scenario: Закрытие задачи по ключу тикета с коммитом и проверками
+- **GIVEN** git-репозиторий с коммитом, изменяющим файлы, и задача в CTX Hub с ключом тикета `SDD-42`
+- **WHEN** выполняется `ctx agent close --task SDD-42 --commit HEAD --summary "Done" --checks "go test -race,arch check"`
+- **THEN** CLI находит задачу `SDD-42`, считывает измененные файлы из git и отправляет `PATCH /api/v1/tasks/{id}` с `status: "done"` и заполненным `execution_report`
 
-### Requirement: Deterministic reconciliation of merged in_review tasks
+### Requirement: Детерминированная сверка смерженных задач в статусе in_review
 
-`ReconcileMergedInReviewTasks` MUST identify `in_review` task slugs that already exist in `openspec/changes/archive/` (exact or date-prefixed `<YYYY-MM-DD>-<slug>`) or appear in merged commit subjects on `main`.
+`ReconcileMergedInReviewTasks` MUST выявлять slug-идентификаторы задач в статусе `in_review`, которые уже существуют в `openspec/changes/archive/` (точное совпадение или с префиксом даты `<YYYY-MM-DD>-<slug>`) или встречаются в заголовках смерженных коммитов в `main`.
 
-#### Scenario: In-review slug present in archived slugs is returned with source archive
-- **GIVEN** `inReviewSlugs: ["my-feature", "still-open"]` and `archivedSlugs: ["2026-12-10-my-feature"]`
-- **WHEN** `ReconcileMergedInReviewTasks` is called
-- **THEN** the result contains a `ReconcileCandidate` with `Slug: "my-feature"` and `Source: "archive"`, and does not contain `"still-open"`
+#### Scenario: Slug задачи в статусе in_review, присутствующий в архивных slug, возвращается с источником archive
+- **GIVEN** `inReviewSlugs: ["my-feature", "still-open"]` и `archivedSlugs: ["2026-12-10-my-feature"]`
+- **WHEN** вызывается `ReconcileMergedInReviewTasks`
+- **THEN** результат содержит `ReconcileCandidate` с `Slug: "my-feature"` и `Source: "archive"` и не содержит `"still-open"`
 
-#### Scenario: In-review slug present in merged commit subjects is returned with source git_log
-- **GIVEN** `inReviewSlugs: ["auth-fix"]`, empty `archivedSlugs`, and `mergedCommitSubjects: ["feat(auth): implement auth-fix"]`
-- **WHEN** `ReconcileMergedInReviewTasks` is called
-- **THEN** the result contains a `ReconcileCandidate` with `Slug: "auth-fix"` and `Source: "git_log"`
+#### Scenario: Slug задачи в статусе in_review, присутствующий в заголовках смерженных коммитов, возвращается с источником git_log
+- **GIVEN** `inReviewSlugs: ["auth-fix"]`, пустой список `archivedSlugs` и `mergedCommitSubjects: ["feat(auth): implement auth-fix"]`
+- **WHEN** вызывается `ReconcileMergedInReviewTasks`
+- **THEN** результат содержит `ReconcileCandidate` с `Slug: "auth-fix"` и `Source: "git_log"`

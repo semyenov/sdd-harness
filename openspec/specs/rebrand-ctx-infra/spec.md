@@ -1,17 +1,17 @@
-# Spec: rebrand-ctx-infra
+# Спецификация: rebrand-ctx-infra
 
 ## Requirements
 
-### Requirement: Unified ctx Naming for Docker Infrastructure and MCP Alias
-Docker Compose manifests MUST define the control-plane server service and container using unified `ctx-serve` naming (preserving existing data volumes), and client MCP configuration generation MUST register the server under the unified `ctx` alias instead of `sdd-control-plane`.
+### Requirement: Единое именование ctx для Docker-инфраструктуры и псевдонима MCP
+Манифесты Docker Compose MUST определять серверный сервис и контейнер control-plane с единым именованием `ctx-serve` (сохраняя существующие тома данных), а генерация клиентской конфигурации MCP MUST регистрировать сервер под единым псевдонимом `ctx` вместо `sdd-control-plane`.
 
-#### Scenario: Starting the stack with unified service name
-- **GIVEN** the updated Docker Compose configuration
-- **WHEN** an operator starts the server service with `docker compose up -d ctx-serve`
-- **THEN** the control-plane container runs under the `ctx-serve` service name without creating a duplicate `sdd-control-plane` service
-- **AND** existing PostgreSQL volumes remain attached.
+#### Scenario: Запуск стека с единым именем сервиса
+- **GIVEN** обновленная конфигурация Docker Compose
+- **WHEN** оператор запускает серверный сервис командой `docker compose up -d ctx-serve`
+- **THEN** контейнер control-plane запускается под именем сервиса `ctx-serve` без создания дублирующего сервиса `sdd-control-plane`
+- **AND** существующие тома PostgreSQL остаются подключенными.
 
-#### Scenario: Generating MCP configuration with unified ctx alias
-- **GIVEN** a developer runs `ctx` client setup on a clean environment
-- **WHEN** MCP server entries are written to the agent configuration
-- **THEN** the server is registered under the `ctx` alias and no legacy `sdd-control-plane` entry is added.
+#### Scenario: Генерация конфигурации MCP с единым псевдонимом ctx
+- **GIVEN** разработчик запускает настройку клиента `ctx` в чистом окружении
+- **WHEN** записи MCP-сервера записываются в конфигурацию агента
+- **THEN** сервер регистрируется под псевдонимом `ctx`, и устаревшая запись `sdd-control-plane` не добавляется.

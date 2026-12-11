@@ -1,70 +1,70 @@
-# Capability: ctx-skill-refresh
+# Возможность: ctx-skill-refresh
 
 ## Requirements
 
-### Requirement: Complete `ctx agent` CLI Reference Coverage
-The skill reference `.agents/skills/ctx/references/cli-and-ops.md` SHALL document all 28 top-level `ctx agent` commands defined in `cmd/ctx/agent_cmd.go` (`team-task`, `page`, `mail`, `log`, `propose`, `brief`, `start`, `phase`, `task`, `spec`, `pack`, `search`, `proposal`, `check`, `diff`, `finish`, `close`, `merge-sync`, `sync`, `lease`, `handoff`, `maintainers`, `audit`, `checkpoint`, `wave`, `ov`, `arch`, `discover`) and their agent-accessible subcommands (`spec audit`, `arch init`, `ov status|consistency|skills`, `wave plan|status`, `maintainers list|resolve`, `handoff create|list|accept|complete|decline`).
+### Requirement: Полное покрытие справочника CLI `ctx agent`
+Справочник навыка `.agents/skills/ctx/references/cli-and-ops.md` SHALL документировать все 28 команд верхнего уровня `ctx agent`, определенных в `cmd/ctx/agent_cmd.go` (`team-task`, `page`, `mail`, `log`, `propose`, `brief`, `start`, `phase`, `task`, `spec`, `pack`, `search`, `proposal`, `check`, `diff`, `finish`, `close`, `merge-sync`, `sync`, `lease`, `handoff`, `maintainers`, `audit`, `checkpoint`, `wave`, `ov`, `arch`, `discover`), а также их подкоманды, доступные агенту (`spec audit`, `arch init`, `ov status|consistency|skills`, `wave plan|status`, `maintainers list|resolve`, `handoff create|list|accept|complete|decline`).
 
-#### Scenario: Agent looks up coordination and diagnostic commands
-- GIVEN an agent reading `.agents/skills/ctx/references/cli-and-ops.md`
-- WHEN the agent needs to check parallel wave overlaps, resolve capability maintainers, hand off a task, audit OpenSpec canonicality, or diagnose OpenViking
-- THEN the reference lists the exact `ctx agent` subcommands (`wave plan|status`, `maintainers list|resolve`, `handoff create|list|accept|complete|decline`, `spec audit`, `ov status|consistency|skills`) and key `ctx agent start` coordination flags (`--ticket`, `--wave`, `--owned-path`, `--depends-on`) without exposing operator-only governance commands as agent-callable.
+#### Scenario: Агент обращается к справочнику за командами координации и диагностики
+- **GIVEN** агент, читающий `.agents/skills/ctx/references/cli-and-ops.md`
+- **WHEN** агенту нужно проверить пересечения параллельных волн, определить мейнтейнеров возможности, передать задачу, провести аудит каноничности OpenSpec или диагностировать OpenViking
+- **THEN** справочник содержит точные подкоманды `ctx agent` (`wave plan|status`, `maintainers list|resolve`, `handoff create|list|accept|complete|decline`, `spec audit`, `ov status|consistency|skills`) и ключевые флаги координации `ctx agent start` (`--ticket`, `--wave`, `--owned-path`, `--depends-on`), не представляя операторские команды управления как доступные для вызова агентом.
 
-#### Scenario: Operator-only commands remain separated
-- GIVEN `.agents/skills/ctx/references/cli-and-ops.md`
-- WHEN an agent checks which commands are restricted to human operators
-- THEN governance and admin commands (`ctx approve`, `ctx unlock`, `ctx ov reindex`, `ctx wave up|merge`, `ctx maintainers set|remove`) are clearly marked as human-only.
+#### Scenario: Операторские команды остаются отделенными
+- **GIVEN** файл `.agents/skills/ctx/references/cli-and-ops.md`
+- **WHEN** агент проверяет, какие команды ограничены только для операторов-людей
+- **THEN** команды управления и администрирования (`ctx approve`, `ctx unlock`, `ctx ov reindex`, `ctx wave up|merge`, `ctx maintainers set|remove`) явно помечены как предназначенные только для человека.
 
-### Requirement: Lean Progressive Disclosure in `SKILL.md` and Step Files
-`.agents/skills/ctx/SKILL.md` SHALL remain a concise router (<= 100 lines) following Progressive Disclosure, delegating flag-level syntax to `references/cli-and-ops.md`, while step files (`step-01`, `step-02`, `step-04`, `step-05`) SHALL reference the updated `ctx agent` workflow commands (`brief --dir .` without `--json` by default, `wave plan`, `maintainers resolve`, `handoff create`, `spec audit`).
+### Requirement: Компактное прогрессивное раскрытие в `SKILL.md` и файлах шагов
+Файл `.agents/skills/ctx/SKILL.md` SHALL оставаться кратким маршрутизатором (<= 100 строк) в соответствии с принципом прогрессивного раскрытия (Progressive Disclosure), делегируя синтаксис флагов в `references/cli-and-ops.md`, тогда как файлы шагов (`step-01`, `step-02`, `step-04`, `step-05`) SHALL ссылаться на обновленные команды рабочего процесса `ctx agent` (`brief --dir .` без `--json` по умолчанию, `wave plan`, `maintainers resolve`, `handoff create`, `spec audit`).
 
-#### Scenario: Default briefing avoids JSON context bloat
-- GIVEN an agent following `.agents/skills/ctx/step-01-brief-and-route.md`
-- WHEN performing the interactive session briefing
-- THEN the step instructs using text `ctx agent brief --dir .` by default rather than `--json` to avoid large JSON payloads in the agent context.
+#### Scenario: Брифинг по умолчанию избегает раздувания контекста JSON-выводом
+- **GIVEN** агент, следующий инструкциям `.agents/skills/ctx/step-01-brief-and-route.md`
+- **WHEN** выполняется интерактивный брифинг сессии
+- **THEN** шаг предписывает использовать текстовый вывод `ctx agent brief --dir .` по умолчанию вместо `--json`, чтобы избегать попадания объемных JSON-данных в контекст агента.
 
-### Requirement: Skill Evals Coverage for Updated `ctx agent` Capabilities
-`.agents/skills/ctx/evals/evals.json` SHALL use `skill_name: "ctx"`, remain valid JSON with all referenced fixture files present, and include evaluation scenarios covering parallel wave/handoff coordination and OpenViking/OpenSpec diagnostics (`ov consistency`, `spec audit`).
+### Requirement: Покрытие тестами оценки навыка для обновленных возможностей `ctx agent`
+Файл `.agents/skills/ctx/evals/evals.json` SHALL использовать `skill_name: "ctx"`, оставаться валидным JSON с наличием всех упоминаемых файлов фикстур и включать сценарии оценки, покрывающие координацию параллельных волн и передачи задач (handoff), а также диагностику OpenViking/OpenSpec (`ov consistency`, `spec audit`).
 
-#### Scenario: Evals manifest integrity check
-- GIVEN `.agents/skills/ctx/evals/evals.json`
-- WHEN validated for JSON syntax and referenced `files` paths
-- THEN the manifest parses cleanly, has `skill_name == "ctx"`, preserves existing eval cases, and every file listed in `evals[].files` exists under `.agents/skills/ctx/`.
+#### Scenario: Проверка целостности манифеста оценок
+- **GIVEN** файл `.agents/skills/ctx/evals/evals.json`
+- **WHEN** проверяется синтаксис JSON и пути к файлам в поле `files`
+- **THEN** манифест разбирается без ошибок, имеет `skill_name == "ctx"`, сохраняет существующие сценарии оценки, и каждый файл, перечисленный в `evals[].files`, существует в каталоге `.agents/skills/ctx/`.
 
-### Requirement: Self-Consistent Skill Router and Non-Feature Routing Table
-`.agents/skills/ctx/SKILL.md` SHALL stay within 85 lines, contain zero dangling cross-references or phantom artifacts (such as `tasks.json`, `progress.jsonl`, `BlindReviewBundle`, or removed sections), provide a concise routing table for non-feature requests (knowledge search, diagnostics, parallel waves, handoff/maintainers, team tasks), and define the single canonical `CHECKPOINT` formatting and SSE wait protocol referenced by step files without copy-paste duplication.
+### Requirement: Непротиворечивый маршрутизатор навыка и таблица маршрутизации нефичевых запросов
+Файл `.agents/skills/ctx/SKILL.md` SHALL укладываться в 85 строк, не содержать битых перекрестных ссылок и фантомных артефактов (таких как `tasks.json`, `progress.jsonl`, `BlindReviewBundle` или удаленные разделы), предоставлять краткую таблицу маршрутизации для нефичевых запросов (поиск знаний, диагностика, параллельные волны, передача задач и мейнтейнеры, командные задачи) и определять единый канонический формат `CHECKPOINT` и протокол ожидания SSE, на который ссылаются файлы шагов без копипастного дублирования.
 
-#### Scenario: No dangling references or missing required CLI flags across skill files
-- **GIVEN** all markdown files under `.agents/skills/ctx/`
-- **WHEN** audited for internal cross-references and `ctx agent start` invocations
-- **THEN** no file references removed `SKILL.md` sections (`Scope Standard`, `Actionable, Logical, Testable`) or unimplemented artifacts (`tasks.json`, `BlindReviewBundle`)
-- **AND** every `ctx agent start <slug>` example includes `--why` (and mentions `--capability` where applicable)
+#### Scenario: Отсутствие битых ссылок и пропущенных обязательных флагов CLI в файлах навыка
+- **GIVEN** все Markdown-файлы в каталоге `.agents/skills/ctx/`
+- **WHEN** проводится аудит внутренних перекрестных ссылок и вызовов `ctx agent start`
+- **THEN** ни один файл не ссылается на удаленные разделы `SKILL.md` (`Scope Standard`, `Actionable, Logical, Testable`) или нереализованные артефакты (`tasks.json`, `BlindReviewBundle`)
+- **AND** каждый пример `ctx agent start <slug>` включает `--why` (и упоминает `--capability`, где это применимо)
 
-### Requirement: Operational Failure Modes and Updated Agent DX Coverage
-`.agents/skills/ctx/references/cli-and-ops.md` and `step-01`..`step-05` SHALL document updated `ctx agent` defaults (`start --capability`, compact `brief` with `--full`, compact `page wait` with `--full`, text default for `maintainers list`, `--task`/`--task-id` aliases) and explicit recovery procedures for real operational failure modes: switching worktree to `phase=review` before waiting on `CHECKPOINT 2`, handling `dirty main` during `finish --merge` without discarding user work, and respecting `ctx hook` read-only shell rules and `oversight_protected_path`.
+### Requirement: Покрытие операционных режимов отказа и обновленного агентского DX
+Файлы `.agents/skills/ctx/references/cli-and-ops.md` и `step-01`..`step-05` SHALL документировать обновленные значения по умолчанию `ctx agent` (`start --capability`, компактный `brief` с `--full`, компактный `page wait` с `--full`, текстовый вывод по умолчанию для `maintainers list`, псевдонимы `--task`/`--task-id`) и явные процедуры восстановления для реальных операционных режимов отказа: переключение worktree в `phase=review` перед ожиданием `CHECKPOINT 2`, обработку `dirty main` во время `finish --merge` без потери работы пользователя и соблюдение правил read-only shell для `ctx hook` и `oversight_protected_path`.
 
-#### Scenario: Recovery guidance covers dirty main and oversight blocks
-- **GIVEN** an agent consulting `step-05-finalize-and-sync.md` or `references/cli-and-ops.md`
-- **WHEN** `ctx agent finish --merge` fails due to uncommitted changes on `main` or `ctx hook` blocks a write with `oversight_protected_path`
-- **THEN** the instructions explicitly forbid silently resetting `main` or bypassing hooks and provide safe operator handoff steps (`git stash` / `[K]` or patch bundle)
+#### Scenario: Руководство по восстановлению покрывает dirty main и блокировки oversight
+- **GIVEN** агент, обращающийся к `step-05-finalize-and-sync.md` или `references/cli-and-ops.md`
+- **WHEN** `ctx agent finish --merge` завершается ошибкой из-за незафиксированных изменений в `main` или `ctx hook` блокирует запись с причиной `oversight_protected_path`
+- **THEN** инструкции явно запрещают скрытый сброс `main` или обход хуков и предоставляют безопасные шаги передачи оператору (`git stash` / `[K]` или пакет патчей)
 
-### Requirement: Structured `team-task-chat.md` and Expanded Failure-Mode Evals
-`.agents/skills/ctx/team-task-chat.md` SHALL organize its instructions under clear Markdown sections while preserving all existing workflow rules, and `.agents/skills/ctx/evals/evals.json` SHALL include scenarios and existing fixture files covering `start --capability`, `oversight_protected_path`, and `dirty main` handling.
+### Requirement: Структурированный `team-task-chat.md` и расширенные сценарии оценки режимов отказа
+Файл `.agents/skills/ctx/team-task-chat.md` SHALL структурировать инструкции в понятных разделах Markdown с сохранением всех существующих правил рабочего процесса, а `.agents/skills/ctx/evals/evals.json` SHALL включать сценарии и существующие файлы фикстур, покрывающие `start --capability`, `oversight_protected_path` и обработку `dirty main`.
 
-#### Scenario: All 11 eval scenarios and fixtures validate cleanly
-- **GIVEN** `.agents/skills/ctx/evals/evals.json`
-- **WHEN** parsed as JSON and checked against `.agents/skills/ctx/`
-- **THEN** it contains all prior scenarios (`id: 1..8`) plus new failure-mode scenarios (`id: 9, 10, 11`), and every referenced fixture file exists
+#### Scenario: Все 11 сценариев оценки и фикстуры проходят валидацию без ошибок
+- **GIVEN** файл `.agents/skills/ctx/evals/evals.json`
+- **WHEN** он разбирается как JSON и проверяется относительно `.agents/skills/ctx/`
+- **THEN** он содержит все прежние сценарии (`id: 1..8`) плюс новые сценарии режимов отказа (`id: 9, 10, 11`), и каждый указанный файл фикстуры существует
 
-### Requirement: Explicit Work Visibility Protocol for the User
-`.agents/skills/ctx/SKILL.md` and `step-02`..`step-05` SHALL enforce a detailed, structured progress-reporting protocol so the user clearly observes every stage of work in both chat and `CTX Hub`:
-- maintaining a live step checklist (`update_steps` when available);
-- emitting a structured 5-10 line progress update at each stage transition and logical task batch containing: stage/progress marker (`[Шаг X/5 · этап · M/N]`), concrete findings (`path:line` / logs), changed files with rationale, exact verification commands with `PASS`/`FAIL` and duration (including root cause and fix if anything failed), and next action / background status;
-- removing artificial `<= 15-20 lines` compression on checkpoints in favor of structured scannability in chat while keeping full OpenSpec documents on `/pages/{id}`;
-- logging milestone L0 notes via `ctx agent log --dir <wt>` into `/tasks/{id}` at 4 milestones: post-research findings, per-batch implementation + test outcomes, review triage results, and blockers/waits.
+### Requirement: Явный протокол видимости работы для пользователя
+Файлы `.agents/skills/ctx/SKILL.md` и `step-02`..`step-05` SHALL обеспечивать подробный структурированный протокол видимости работы, чтобы пользователь отчетливо наблюдал каждый этап работы агента в чате и в `CTX Hub`:
+- ведение живого чеклиста шагов (`update_steps`, если клиент это поддерживает);
+- вывод структурированного мини-отчета (5-10 строк по делу) на каждом переходе между этапами и после каждой логической группы задач с маркером `[Шаг X/5 · этап · M/N]`, конкретными находками (`path:line` / логи), измененными файлами и обоснованием, фактическими командами проверок (`PASS`/`FAIL` с таймингами, а при сбое -- первопричина и способ исправления) и следующим шагом / статусом фоновых процессов;
+- отказ от искусственного ограничения `<= 15-20 строк` на чекпоинтах в пользу четкой структурированности в чате с сохранением полных документов OpenSpec на `/pages/{id}`, а также выдачу ручных операторских команд в TUI-чате одной строкой `<= 72` символов без переносов `\` (или через самоудаляющийся `apply.sh`);
+- запись этапных L0-заметок через `ctx agent log --dir <wt>` в `/tasks/{id}` на 4 вехах: итог исследования, завершение группы задач + тесты, итог ревью/триажа и блокеры/ожидания.
 
-#### Scenario: Agent reports detailed stage progress and logs milestones to CTX Hub
-- **GIVEN** an agent executing `step-02-spec.md` through `step-05-finalize-and-sync.md`
-- **WHEN** completing research, an implementation batch, or review triage (including recovering from a failed test)
-- **THEN** the agent outputs a structured progress report with `[Шаг X/5]`, concrete `path:line` findings, per-file change rationale, actual check results (`PASS`/`FAIL` with timing), and the next step
-- **AND** records milestone L0 updates via `ctx agent log --dir <wt>` so the `/tasks/{id}` timeline reflects live progress
+#### Scenario: Агент подробно отчитывается по этапам и фиксирует вехи в CTX Hub
+- **GIVEN** агент, выполняющий `step-02-spec.md`..`step-05-finalize-and-sync.md`
+- **WHEN** завершается исследование, пакет задач реализации или триаж ревью (включая восстановление после падения теста)
+- **THEN** агент выводит структурированный отчет с маркером `[Шаг X/5]`, конкретными `path:line`, обоснованием правок по файлам, фактическими результатами проверок (`PASS`/`FAIL` с таймингами) и следующим шагом
+- **AND** фиксирует этапные L0-заметки через `ctx agent log --dir <wt>`, чтобы лента `/tasks/{id}` отражала актуальный прогресс

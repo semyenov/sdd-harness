@@ -1,53 +1,53 @@
-# Specification: God-Files Decomposition and Harness Modularization
+# Спецификация: декомпозиция god-файлов и модульная организация harness
 
 ## Requirements
 
-### Requirement: Pure-Go Embedded JS Bundle Assembly
-The web UI enhancement script MUST be authored as modular vanilla JavaScript files under `internal/api/templates/ui/` and assembled deterministically into the `/assets/ui_enhance.<hash>.js` asset in pure Go using `go:embed`, without Node.js, external bundlers, or SPA frameworks.
+### Requirement: Сборка встроенного JS-бандла на чистом Go
+Скрипт улучшения веб-интерфейса MUST разрабатываться в виде модульных файлов на чистом JavaScript в каталоге `internal/api/templates/ui/` и детерминированно собираться в ресурс `/assets/ui_enhance.<hash>.js` на чистом Go с использованием `go:embed`, без Node.js, внешних сборщиков или SPA-фреймворков.
 
-#### Scenario: Deterministic bundle assembly and content-addressed serving
-- **WHEN** the server initializes UI assets via `go:embed`
-- **THEN** all modules in `internal/api/templates/ui/` are concatenated in deterministic order into a single `ui_enhance` JavaScript asset
-- **AND** the asset is served at `/assets/ui_enhance.<sha256-prefix>.js` with `Content-Type: application/javascript; charset=utf-8`
-- **AND** the assembled bundle contains no `innerHTML` assignments and preserves all existing DOM, SSE, Command Palette, Inbox Triage, Inline Annotation, and Notification Center behaviors.
+#### Scenario: Детерминированная сборка бандла и раздача с адресацией по содержимому
+- **WHEN** сервер инициализирует ресурсы веб-интерфейса через `go:embed`
+- **THEN** все модули в `internal/api/templates/ui/` объединяются в детерминированном порядке в единый JavaScript-ресурс `ui_enhance`
+- **AND** ресурс отдается по пути `/assets/ui_enhance.<sha256-prefix>.js` с заголовком `Content-Type: application/javascript; charset=utf-8`
+- **AND** собранный бандл не содержит присваиваний `innerHTML` и сохраняет все существующие поведения DOM, SSE, командной палитры (Command Palette), разбора входящих (Inbox Triage), встроенных аннотаций (Inline Annotation) и центра уведомлений (Notification Center).
 
-#### Scenario: Each JS module remains bounded in size
-- **WHEN** line counts of files under `internal/api/templates/ui/` are measured
-- **THEN** every `.js` module file contains strictly fewer than 1000 lines.
+#### Scenario: Каждый JS-модуль остается ограниченным по размеру
+- **WHEN** измеряется количество строк в файлах каталога `internal/api/templates/ui/`
+- **THEN** каждый `.js`-модуль содержит строго менее 1000 строк.
 
-### Requirement: Decomposition of Oversized Go Production Files
-Hand-written Go production files in `internal/api/`, `internal/contextpack/`, and `internal/harness/` that previously exceeded 1000 lines (`thread_page.go`, `decision_actions.go`, `server.go`, `pack.go`, `recovery_cursor.go`) MUST be split into cohesive, single-responsibility files within their respective packages without altering external HTTP, CLI, or Go API contracts.
+### Requirement: Декомпозиция перегруженных production-файлов Go
+Написанные вручную production-файлы Go в пакетах `internal/api/`, `internal/contextpack/` и `internal/harness/`, ранее превышавшие 1000 строк (`thread_page.go`, `decision_actions.go`, `server.go`, `pack.go`, `recovery_cursor.go`), MUST быть разделены на связные файлы с единой ответственностью внутри соответствующих пакетов без изменения внешних контрактов HTTP, CLI или Go API.
 
-#### Scenario: No hand-written production file exceeds 1000 lines
-- **WHEN** line counts are measured across non-generated, non-test `.go` and `.js` files in `cmd/` and `internal/`
-- **THEN** none of the decomposed files (`thread_page*.go`, `decision_*.go`, `proposals_page.go`, `server.go`, `routes_*.go`, `pack*.go`, `recovery_*.go`, `templates/ui/*.js`) exceeds 1000 lines.
+#### Scenario: Ни один написанный вручную production-файл не превышает 1000 строк
+- **WHEN** измеряется количество строк в негенерируемых нетестовых файлах `.go` и `.js` в `cmd/` и `internal/`
+- **THEN** ни один из декомпозированных файлов (`thread_page*.go`, `decision_*.go`, `proposals_page.go`, `server.go`, `routes_*.go`, `pack*.go`, `recovery_*.go`, `templates/ui/*.js`) не превышает 1000 строк.
 
-#### Scenario: Full behavioral parity across decomposed packages
-- **WHEN** `go test -race ./internal/api/... ./internal/contextpack/... ./internal/harness/...` is executed
-- **THEN** all existing unit and integration tests pass without weakening assertions or modifying external API contracts.
+#### Scenario: Полный поведенческий паритет по всем декомпозированным пакетам
+- **WHEN** выполняется `go test -race ./internal/api/... ./internal/contextpack/... ./internal/harness/...`
+- **THEN** все существующие модульные и интеграционные тесты проходят без ослабления проверок и без изменения внешних контрактов API.
 
-### Requirement: Modular Subpackages in internal/harness
-Pure, self-contained concerns within `internal/harness` (event notice formatting/sanitization and recovery cursor/snapshot persistence) MUST be extracted into dedicated internal subpackages (`internal/harness/notice` and `internal/harness/cursor`) while preserving full backward compatibility of the `internal/harness` package API.
+### Requirement: Модульные подпакеты в internal/harness
+Чистые самодостаточные компоненты внутри `internal/harness` (форматирование и санитизация уведомлений о событиях, а также сохранение курсора восстановления и снимков состояния) MUST быть выделены в отдельные внутренние подпакеты (`internal/harness/notice` и `internal/harness/cursor`) с сохранением полной обратной совместимости API пакета `internal/harness`.
 
-#### Scenario: Notice formatting and cursor persistence are independently testable
-- **WHEN** `go test -race ./internal/harness/notice/... ./internal/harness/cursor/...` is executed
-- **THEN** notice formatting/sanitization and atomic cursor checkpoint persistence pass unit tests without requiring a running `Daemon` instance.
+#### Scenario: Форматирование уведомлений и сохранение курсора тестируются независимо
+- **WHEN** выполняется `go test -race ./internal/harness/notice/... ./internal/harness/cursor/...`
+- **THEN** модульные тесты форматирования/санитизации уведомлений и атомарного сохранения контрольных точек курсора проходят без необходимости запуска экземпляра `Daemon`.
 
-#### Scenario: Architecture boundaries remain valid
-- **WHEN** `ctx agent arch check --dir .` is executed after modularization
-- **THEN** the architecture check completes with zero errors and no cyclic imports.
+#### Scenario: Архитектурные границы остаются валидными
+- **WHEN** после модуляризации выполняется `ctx agent arch check --dir .`
+- **THEN** архитектурная проверка завершается с нулем ошибок и без циклических импортов.
 
-### Requirement: Decomposition of Oversized C4 Trace Engine in internal/openspec
-The oversized production file `internal/openspec/c4_trace.go` (2,314 lines) MUST be decomposed into four cohesive, single-responsibility files within package `openspec` -- `c4_trace.go` (public DTOs, validators, entrypoints), `c4_trace_snapshot.go` (worktree and Git revision snapshot loaders), `c4_trace_index.go` (Go AST index, symbol/route/DI lookups, ownership resolution), and `c4_trace_graph.go` (C1-to-C4 trace graph builder and AST helpers) -- with zero exported API or runtime behavioral changes. Every resulting `c4_trace*.go` file MUST contain strictly fewer than 1000 lines, and every newly created or decomposed helper function MUST contain at most 120 lines.
+### Requirement: Декомпозиция перегруженного движка C4-трассировки в internal/openspec
+Перегруженный production-файл `internal/openspec/c4_trace.go` (2 314 строк) MUST быть разделен на четыре связных файла с единой ответственностью внутри пакета `openspec` -- `c4_trace.go` (публичные DTO, валидаторы, точки входа), `c4_trace_snapshot.go` (загрузчики снимков worktree и Git-ревизий), `c4_trace_index.go` (AST-индекс Go, поиск символов/маршрутов/DI, разрешение владения) и `c4_trace_graph.go` (построитель графа трассировки C1-C4 и AST-хелперы) -- без изменения экспортируемого API или поведения во время выполнения. Каждый получившийся файл `c4_trace*.go` MUST содержать строго менее 1000 строк, а каждая новая или декомпозированная вспомогательная функция MUST содержать не более 120 строк.
 
-#### Scenario: All decomposed c4_trace files stay below 1000 lines and helpers stay within 120 lines
-- **GIVEN** the decomposed production files `internal/openspec/c4_trace.go`, `internal/openspec/c4_trace_snapshot.go`, `internal/openspec/c4_trace_index.go`, and `internal/openspec/c4_trace_graph.go`
-- **WHEN** line counts of each file and of each newly created or decomposed helper function are measured via Go AST/line inspection
-- **THEN** every `c4_trace*.go` file has strictly fewer than 1000 lines
-- **AND** every newly created or decomposed helper function has at most 120 lines
+#### Scenario: Все декомпозированные файлы c4_trace меньше 1000 строк, а хелперы укладываются в 120 строк
+- **GIVEN** декомпозированные production-файлы `internal/openspec/c4_trace.go`, `internal/openspec/c4_trace_snapshot.go`, `internal/openspec/c4_trace_index.go` и `internal/openspec/c4_trace_graph.go`
+- **WHEN** измеряется количество строк в каждом файле и в каждой новой или декомпозированной вспомогательной функции с помощью инспекции Go AST/строк
+- **THEN** каждый файл `c4_trace*.go` содержит строго менее 1000 строк
+- **AND** каждая новая или декомпозированная вспомогательная функция содержит не более 120 строк
 
-#### Scenario: Full behavioral and architectural parity after c4_trace decomposition
-- **GIVEN** the existing `internal/openspec/c4_trace_test.go` test suite and `openspec/architecture.yaml` C3 boundary manifest
-- **WHEN** `go test -race ./internal/openspec/...` and `ctx agent arch check --dir .` are executed
-- **THEN** all existing tests pass without weakening assertions or changing exported signatures
-- **AND** `ctx agent arch check --dir .` passes with zero violations and no cyclic imports
+#### Scenario: Полный поведенческий и архитектурный паритет после декомпозиции c4_trace
+- **GIVEN** существующий набор тестов `internal/openspec/c4_trace_test.go` и манифест C3-границ `openspec/architecture.yaml`
+- **WHEN** выполняются `go test -race ./internal/openspec/...` и `ctx agent arch check --dir .`
+- **THEN** все существующие тесты проходят без ослабления проверок и без изменения экспортируемых сигнатур
+- **AND** `ctx agent arch check --dir .` проходит с нулем нарушений и без циклических импортов

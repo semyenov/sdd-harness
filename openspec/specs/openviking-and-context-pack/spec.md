@@ -102,124 +102,124 @@ OpenViking MUST разворачиваться как немодифициров
 - **THEN** стартовая горутина дожидается успешного `Health` и публикует встроенные скиллы SDD
 - **AND** `PUT` проходит fail-closed сканирование секретов, `ValidateSkill`, обновляет скилл под `WithSystemPublisher` и пишет событие `openviking.skill.updated` в `audit_events`
 
-### Requirement: Canonical Project ID Resolution
-The system MUST resolve a repository's `project_id` deterministically via `openspec.ResolveProjectID(cfg, arch, repoID)` using the precedence order: `openspec/config.yaml` (`project_id`), then `openspec/architecture.yaml` (`project_id`), then `lower(split_part(repo_id, '/', 1))`, and finally `"default"`.
+### Requirement: Каноническое разрешение идентификатора проекта (project_id)
+Система MUST детерминированно определять `project_id` репозитория через `openspec.ResolveProjectID(cfg, arch, repoID)` в следующем порядке приоритета: сначала `openspec/config.yaml` (`project_id`), затем `openspec/architecture.yaml` (`project_id`), затем `lower(split_part(repo_id, '/', 1))` и, наконец, `"default"`.
 
-#### Scenario: Config project_id takes highest precedence
-- **GIVEN** `openspec/config.yaml` sets `project_id: "Payments"` and `openspec/architecture.yaml` sets `project_id: "Platform"` for `repo_id: "acme/billing-api"`
-- **WHEN** `openspec.ResolveProjectID(cfg, arch, repoID)` is called
-- **THEN** it returns `"payments"`
+#### Scenario: Поле project_id в config.yaml имеет наивысший приоритет
+- **GIVEN** `openspec/config.yaml` задает `project_id: "Payments"`, а `openspec/architecture.yaml` задает `project_id: "Platform"` для `repo_id: "acme/billing-api"`
+- **WHEN** вызывается `openspec.ResolveProjectID(cfg, arch, repoID)`
+- **THEN** функция возвращает `"payments"`
 
-#### Scenario: Architecture project_id is used when config omits it
-- **GIVEN** `openspec/config.yaml` has no `project_id` and `openspec/architecture.yaml` sets `project_id: "CorePlatform"` for `repo_id: "acme/billing-api"`
-- **WHEN** `openspec.ResolveProjectID(cfg, arch, repoID)` is called
-- **THEN** it returns `"coreplatform"`
+#### Scenario: Поле project_id из architecture.yaml используется, когда config.yaml его не задает
+- **GIVEN** в `openspec/config.yaml` отсутствует `project_id`, а `openspec/architecture.yaml` задает `project_id: "CorePlatform"` для `repo_id: "acme/billing-api"`
+- **WHEN** вызывается `openspec.ResolveProjectID(cfg, arch, repoID)`
+- **THEN** функция возвращает `"coreplatform"`
 
-#### Scenario: Repo namespace fallback when configs omit project_id
-- **GIVEN** neither `openspec/config.yaml` nor `openspec/architecture.yaml` sets `project_id` and `repo_id` is `"AlfaOrg/checkout-service"`
-- **WHEN** `openspec.ResolveProjectID(cfg, arch, repoID)` is called
-- **THEN** it returns `"alfaorg"`
+#### Scenario: Резервное извлечение из пространства имен репозитория при отсутствии project_id в конфигах
+- **GIVEN** ни `openspec/config.yaml`, ни `openspec/architecture.yaml` не задают `project_id`, а `repo_id` равен `"AlfaOrg/checkout-service"`
+- **WHEN** вызывается `openspec.ResolveProjectID(cfg, arch, repoID)`
+- **THEN** функция возвращает `"alfaorg"`
 
-#### Scenario: Default fallback when repo_id has no namespace
-- **GIVEN** neither config sets `project_id` and `repo_id` is `"standalone-repo"` without a slash
-- **WHEN** `openspec.ResolveProjectID(cfg, arch, repoID)` is called
-- **THEN** it returns `"default"`
+#### Scenario: Значение по умолчанию default, когда в repo_id нет пространства имен
+- **GIVEN** ни один из конфигов не задает `project_id`, а `repo_id` равен `"standalone-repo"` без косой черты
+- **WHEN** вызывается `openspec.ResolveProjectID(cfg, arch, repoID)`
+- **THEN** функция возвращает `"default"`
 
-### Requirement: Repository Roles and Archive/Ignore Path Filtering
-`openspec/config.yaml` MUST support `repo_role` with allowed values `service`, `architecture`, and `analytics` (defaulting to `service`), as well as configurable `archive_paths` and `ignore_paths` glob lists. Files matching `archive_paths` or `ignore_paths` MUST be excluded from C4/C3 extraction and active `ContextPack` retrieval. For `analytics` repositories, files under `<TICKET-KEY>/...` MUST be bound to `ticket_key` for Layer 3 task evidence, and files under `Inbox/` MUST be classified with `trust_level = external_evidence`.
+### Requirement: Роли репозиториев и фильтрация архивных и игнорируемых путей
+`openspec/config.yaml` MUST поддерживать поле `repo_role` с допустимыми значениями `service`, `architecture` и `analytics` (по умолчанию `service`), а также настраиваемые glob-списки `archive_paths` и `ignore_paths`. Файлы, попадающие под `archive_paths` или `ignore_paths`, MUST исключаться из извлечения C4/C3 и активной выборки `ContextPack`. Для репозиториев с ролью `analytics` файлы внутри `<TICKET-KEY>/...` MUST привязываться к `ticket_key` как доказательства задачи слоя 3 (Layer 3), а файлы внутри `Inbox/` MUST классифицироваться с `trust_level = external_evidence`.
 
-#### Scenario: Archived notes are excluded from C4/C3 and active ContextPack
-- **GIVEN** an `analytics` repository configures `archive_paths: ["notes/архив/**"]`
-- **WHEN** C4/C3 extraction or active `ContextPack` indexing runs on `notes/архив/2025/old-spec.md`
-- **THEN** the file is excluded from C4/C3 graphs and is not included in active `ContextPack` results
+#### Scenario: Архивные заметки исключаются из C4/C3 и активного ContextPack
+- **GIVEN** репозиторий с ролью `analytics` задает `archive_paths: ["notes/архив/**"]`
+- **WHEN** для файла `notes/архив/2025/old-spec.md` выполняется извлечение C4/C3 или индексация активного `ContextPack`
+- **THEN** файл исключается из графов C4/C3 и не включается в результаты активного `ContextPack`
 
-#### Scenario: Analytics ticket folder binds to Layer 3 task evidence
-- **GIVEN** a repository with `repo_role: analytics` contains `PROJ-421/analysis.md`
-- **WHEN** the repository is indexed
-- **THEN** the material is associated with `ticket_key = "PROJ-421"`, assigned `trust_level = task_evidence`, and eligible for Layer 3 of `ContextPack`
+#### Scenario: Каталог тикета в analytics-репозитории привязывается к слою 3 (task_evidence)
+- **GIVEN** репозиторий с `repo_role: analytics` содержит файл `PROJ-421/analysis.md`
+- **WHEN** репозиторий индексируется
+- **THEN** материал связывается с `ticket_key = "PROJ-421"`, получает `trust_level = task_evidence` и допускается в слой 3 `ContextPack`
 
-#### Scenario: Analytics Inbox folder is classified as external evidence
-- **GIVEN** a repository with `repo_role: analytics` contains `Inbox/vendor-notes.md`
-- **WHEN** the repository is indexed
-- **THEN** the material is assigned `trust_level = external_evidence`
+#### Scenario: Каталог Inbox в analytics-репозитории классифицируется как внешнее свидетельство
+- **GIVEN** репозиторий с `repo_role: analytics` содержит файл `Inbox/vendor-notes.md`
+- **WHEN** репозиторий индексируется
+- **THEN** материалу присваивается `trust_level = external_evidence`
 
-### Requirement: Backward-Compatible Schema Migration and Trust Levels
-A Goose SQL migration MUST add `project_id`, `repo_id`, and `trust_level` (constrained to `CHECK (trust_level IN ('canonical', 'task_evidence', 'external_evidence'))`) across `repositories`, `materials`, `specs`, and `sources` as applicable, with deterministic SQL backfill for existing rows so no legacy data is lost or rejected.
+### Requirement: Обратно совместимая миграция схемы БД и уровни доверия
+SQL-миграция Goose MUST добавлять столбцы `project_id`, `repo_id` и `trust_level` (с ограничением `CHECK (trust_level IN ('canonical', 'task_evidence', 'external_evidence'))`) в таблицы `repositories`, `materials`, `specs` и `sources` в применимой части с детерминированным SQL-заполнением (backfill) для существующих строк, чтобы старые данные не терялись и не отклонялись.
 
-#### Scenario: Existing rows are backfilled without data loss
-- **GIVEN** a PostgreSQL 17 database containing pre-migration rows in `repositories`, `materials`, `specs`, and `sources`
-- **WHEN** the Goose migration runs
-- **THEN** every existing row receives a non-null `project_id` derived from its repository or `lower(split_part(repo_id, '/', 1))` (or `'default'`) and a valid `trust_level` in `('canonical', 'task_evidence', 'external_evidence')`
+#### Scenario: Существующие строки заполняются без потери данных
+- **GIVEN** база данных PostgreSQL 17, содержащая строки до миграции в таблицах `repositories`, `materials`, `specs` и `sources`
+- **WHEN** выполняется миграция Goose
+- **THEN** каждая существующая строка получает непустой `project_id`, выведенный из ее репозитория или `lower(split_part(repo_id, '/', 1))` (либо `'default'`), и валидный `trust_level` из `('canonical', 'task_evidence', 'external_evidence')`
 
-#### Scenario: Invalid trust_level is rejected by database constraint
-- **GIVEN** the migration has been applied
-- **WHEN** a caller attempts to insert a row into `materials` with `trust_level = 'untrusted'`
-- **THEN** PostgreSQL rejects the statement with a check constraint violation
+#### Scenario: Недопустимый trust_level отклоняется ограничением базы данных
+- **GIVEN** миграция применена
+- **WHEN** вызывающая сторона пытается вставить строку в `materials` со значением `trust_level = 'untrusted'`
+- **THEN** PostgreSQL отклоняет запрос с ошибкой нарушения check-ограничения
 
-### Requirement: Unified OpenViking URIs and Provenance Normalization
-All OpenViking resource URIs managed by the control plane MUST follow the unified project-scoped hierarchy:
+### Requirement: Унифицированные URI OpenViking и нормализация provenance
+Все URI ресурсов OpenViking, управляемые `control-plane`, MUST следовать унифицированной иерархии в области проекта:
 - `viking://resources/projects/<project_id>/platform/...`
 - `viking://resources/projects/<project_id>/repos/<repo_id>/specs/<slug>/...`
 - `viking://resources/projects/<project_id>/repos/<repo_id>/docs/...`
 - `viking://resources/projects/<project_id>/external/<source_kind>/...`
 
-Provenance metadata MUST consistently populate `repo_id` alongside `provenance["repo"]`, and `extractRepoFromPath` MUST extract two-segment `org/repo` identifiers accurately.
+Метаданные provenance MUST согласованно заполнять `repo_id` наряду с `provenance["repo"]`, а функция `extractRepoFromPath` MUST точно извлекать двухсегментные идентификаторы `org/repo`.
 
-#### Scenario: Spec upload uses unified project and org/repo URI
-- **GIVEN** a spec with slug `"checkout-flow"` in repository `"acme/payments-api"` resolved to `project_id = "payments"`
-- **WHEN** the control plane constructs its OpenViking URI
-- **THEN** the URI starts with `viking://resources/projects/payments/repos/acme/payments-api/specs/checkout-flow/`
+#### Scenario: Загрузка спецификации использует унифицированный URI с проектом и org/repo
+- **GIVEN** спецификация со slug `"checkout-flow"` в репозитории `"acme/payments-api"`, для которого разрешен `project_id = "payments"`
+- **WHEN** `control-plane` формирует ее URI в OpenViking
+- **THEN** URI начинается с `viking://resources/projects/payments/repos/acme/payments-api/specs/checkout-flow/`
 
-#### Scenario: extractRepoFromPath preserves org/repo
-- **GIVEN** a unified URI `viking://resources/projects/payments/repos/acme/payments-api/docs/runbook.md`
-- **WHEN** `extractRepoFromPath` parses the URI
-- **THEN** it returns `"acme/payments-api"`
+#### Scenario: extractRepoFromPath сохраняет формат org/repo
+- **GIVEN** унифицированный URI `viking://resources/projects/payments/repos/acme/payments-api/docs/runbook.md`
+- **WHEN** `extractRepoFromPath` разбирает URI
+- **THEN** функция возвращает `"acme/payments-api"`
 
-#### Scenario: Provenance repo and repo_id remain consistent
-- **GIVEN** a material ingested from repository `"acme/payments-api"`
-- **WHEN** provenance metadata is written and read back during retrieval
-- **THEN** `repo_id` and `provenance["repo"]` both resolve to `"acme/payments-api"`
+#### Scenario: Поля provenance repo и repo_id остаются согласованными
+- **GIVEN** материал, загруженный из репозитория `"acme/payments-api"`
+- **WHEN** метаданные provenance записываются и читаются обратно при выборке
+- **THEN** и `repo_id`, и `provenance["repo"]` разрешаются в `"acme/payments-api"`
 
-### Requirement: Four-Layer ContextPack Assembly with Quotas and Trust Priority
-`ContextPack` assembly MUST partition its token budget into four layers with hard upper bounds: `L0 <= 15%`, `L1 <= 20%`, `L2 <= 45%`, and `L3 <= 20%`. `L0` MUST reserve space for `ArchitectureOverview`. `L1` graph traversal MUST use a `visited` set with `depth=1` strictly within the active `project_id`. `FindScoped` MUST restrict `TargetURIs` strictly to `viking://resources/projects/<project_id>/...`. `uShapePriority` MUST rank items by trust level `canonical > task_evidence > external_evidence`.
+### Requirement: Четырехслойная сборка ContextPack с квотами и приоритетом доверия
+Сборка `ContextPack` MUST разбивать бюджет токенов на четыре слоя с жесткими верхними границами: `L0 <= 15%`, `L1 <= 20%`, `L2 <= 45%` и `L3 <= 20%`. Слой `L0` MUST резервировать место для `ArchitectureOverview`. Обход графа в слое `L1` MUST использовать множество `visited` с глубиной `depth=1` строго в рамках активного `project_id`. `FindScoped` MUST ограничивать `TargetURIs` строго префиксом `viking://resources/projects/<project_id>/...`. Функция `uShapePriority` MUST ранжировать элементы по уровню доверия в порядке `canonical > task_evidence > external_evidence`.
 
-#### Scenario: Layer quotas and ArchitectureOverview reservation are enforced
-- **GIVEN** a `ContextPack` request with a fixed token budget and abundant candidates in all four layers
-- **WHEN** the pack is assembled
-- **THEN** `L0` includes `ArchitectureOverview` within `<= 15%` of the budget, `L1 <= 20%`, `L2 <= 45%`, and `L3 <= 20%`
+#### Scenario: Соблюдаются квоты слоев и резервирование ArchitectureOverview
+- **GIVEN** запрос `ContextPack` с фиксированным бюджетом токенов и избыточным числом кандидатов во всех четырех слоях
+- **WHEN** собирается пакет контекста
+- **THEN** слой `L0` включает `ArchitectureOverview` в пределах `<= 15%` бюджета, `L1 <= 20%`, `L2 <= 45%` и `L3 <= 20%`
 
-#### Scenario: L1 traversal prevents cycles and cross-project leakage
-- **GIVEN** a graph with a cycle `A -> B -> A` in project `"alpha"` and an edge `A -> C` where `C` belongs to project `"beta"`
-- **WHEN** `L1` expansion runs from `A` with `depth=1` in project `"alpha"`
-- **THEN** each visited node is included at most once and node `C` from project `"beta"` is excluded
+#### Scenario: Обход L1 предотвращает циклы и утечку между проектами
+- **GIVEN** граф с циклом `A -> B -> A` в проекте `"alpha"` и ребром `A -> C`, где `C` принадлежит проекту `"beta"`
+- **WHEN** выполняется расширение `L1` от узла `A` с `depth=1` в проекте `"alpha"`
+- **THEN** каждый посещенный узел включается не более одного раза, а узел `C` из проекта `"beta"` исключается
 
-#### Scenario: FindScoped restricts TargetURIs to active project_id
-- **GIVEN** an active `project_id` of `"payments"`
-- **WHEN** `FindScoped` constructs `TargetURIs` for OpenViking search
-- **THEN** every target URI is prefixed with `viking://resources/projects/payments/`
+#### Scenario: FindScoped ограничивает TargetURIs активным project_id
+- **GIVEN** активный `project_id`, равный `"payments"`
+- **WHEN** `FindScoped` формирует `TargetURIs` для поиска в OpenViking
+- **THEN** каждый целевой URI имеет префикс `viking://resources/projects/payments/`
 
-#### Scenario: uShapePriority orders canonical above task_evidence and external_evidence
-- **GIVEN** candidate items with trust levels `external_evidence`, `task_evidence`, and `canonical`
-- **WHEN** `uShapePriority` ranks the candidates
-- **THEN** `canonical` items take priority over `task_evidence` items, which take priority over `external_evidence` items
+#### Scenario: uShapePriority располагает canonical выше task_evidence и external_evidence
+- **GIVEN** кандидаты с уровнями доверия `external_evidence`, `task_evidence` и `canonical`
+- **WHEN** `uShapePriority` ранжирует кандидатов
+- **THEN** элементы `canonical` получают более высокий приоритет, чем `task_evidence`, которые, в свою очередь, выше `external_evidence`
 
-### Requirement: Two-Level Project and Repo Web UI Scope
-`repo_scope.go` MUST represent the active Web UI scope as `ActiveScope{Kind: all | project | repo}` parsed from the `ctx_repo` cookie, supporting `"project:<ns>"` for project scope and `"org/repo"` for repository scope. `SidebarRepoSwitcher` MUST group repositories by `project_id` and expose project-level selection entries.
+### Requirement: Двухуровневая область видимости проекта и репозитория в Web UI
+Файл `repo_scope.go` MUST представлять активную область видимости Web UI как `ActiveScope{Kind: all | project | repo}`, разбираемую из cookie `ctx_repo`, с поддержкой `"project:<ns>"` для области проекта и `"org/repo"` для области репозитория. Компонент `SidebarRepoSwitcher` MUST группировать репозитории по `project_id` и предоставлять пункты выбора на уровне проекта.
 
-#### Scenario: Project cookie value resolves to project scope
-- **GIVEN** an HTTP request with cookie `ctx_repo=project:payments`
-- **WHEN** `repo_scope.go` parses the active scope
-- **THEN** it returns `ActiveScope` with `Kind = "project"` and `ProjectID = "payments"`
+#### Scenario: Значение cookie проекта разрешается в область видимости project
+- **GIVEN** HTTP-запрос с cookie `ctx_repo=project:payments`
+- **WHEN** `repo_scope.go` разбирает активную область видимости
+- **THEN** возвращается `ActiveScope` с `Kind = "project"` и `ProjectID = "payments"`
 
-#### Scenario: Repo cookie value resolves to repo scope
-- **GIVEN** an HTTP request with cookie `ctx_repo=acme/payments-api`
-- **WHEN** `repo_scope.go` parses the active scope
-- **THEN** it returns `ActiveScope` with `Kind = "repo"` and `RepoID = "acme/payments-api"`
+#### Scenario: Значение cookie репозитория разрешается в область видимости repo
+- **GIVEN** HTTP-запрос с cookie `ctx_repo=acme/payments-api`
+- **WHEN** `repo_scope.go` разбирает активную область видимости
+- **THEN** возвращается `ActiveScope` с `Kind = "repo"` и `RepoID = "acme/payments-api"`
 
-#### Scenario: SidebarRepoSwitcher groups repositories by project_id
-- **GIVEN** repositories belonging to projects `"payments"` and `"platform"`
-- **WHEN** `SidebarRepoSwitcher` renders
-- **THEN** repositories are grouped under their respective `project_id` headings with selectable `project:<project_id>` entries
+#### Scenario: SidebarRepoSwitcher группирует репозитории по project_id
+- **GIVEN** репозитории, принадлежащие проектам `"payments"` и `"platform"`
+- **WHEN** отрисовывается `SidebarRepoSwitcher`
+- **THEN** репозитории сгруппированы под заголовками соответствующих `project_id` с доступными для выбора пунктами `project:<project_id>`
 
 ### Requirement: Provenance Gate и политика no-write-up при записи в OpenViking
 Клиент `internal/openviking.Client` SHALL предоставлять метод `WriteResourceWithProvenance(ctx, uri, content, meta WriteProvenance)`, который вызывает `ValidateWriteProvenance(uri, meta)` до выполнения любого HTTP-запроса к OpenViking. Запись материала с уровнем целостности `untrusted_external` в `viking://resources/` без `Endorsed == true` и непустого `ProposalID` MUST блокироваться fail-closed с ошибкой `ErrUntrustedWriteBlocked` без отправки сетевых запросов. Опциональный флаг `ClientConfig.EnforceProvenance` SHALL позволять включать строгую проверку provenance на клиенте для `PutResource`.
@@ -245,71 +245,71 @@ Provenance metadata MUST consistently populate `repo_id` alongside `provenance["
 - **THEN** `adrOld` получает статус `superseded`, `valid_until == ts` и `superseded_by == adrNew.ID`
 - **AND** повторное чтение `GetADR(ctx, adrOld.ID)` возвращает обновленные bi-temporal поля
 
-### Requirement: TrustLevel classification on ContextPack materials
-`contextpack.Assemble` SHALL populate `MaterialItem.TrustLevel` on every assembled material (`canonical` for specs and platform ADRs, `task_evidence` for repo docs, pinned items, and team decisions, `external_evidence` for external sources) so `trustLevelWeight` actively governs U-shaped ordering.
+### Requirement: Классификация TrustLevel для материалов ContextPack
+`contextpack.Assemble` SHALL заполнять поле `MaterialItem.TrustLevel` для каждого включенного материала (`canonical` для спецификаций и платформенных ADR, `task_evidence` для документации репозитория, закрепленных элементов и командных решений, `external_evidence` для внешних источников), чтобы `trustLevelWeight` активно управлял U-образным упорядочением.
 
-#### Scenario: Canonical specs outrank external evidence in U-shaped ordering
-- **GIVEN** a ContextPack with a canonical spec material and an external evidence material
-- **WHEN** `contextpack.Assemble` builds the response
-- **THEN** the spec material has `TrustLevel == "canonical"` and the external material has `TrustLevel == "external_evidence"`
-- **AND** canonical materials receive higher `uShapePriority` than external evidence
+#### Scenario: Канонические спецификации превосходят внешние свидетельства при U-образном упорядочении
+- **GIVEN** пакет `ContextPack` с материалом канонической спецификации и материалом внешнего свидетельства
+- **WHEN** `contextpack.Assemble` формирует ответ
+- **THEN** материал спецификации получает `TrustLevel == "canonical"`, а внешний материал -- `TrustLevel == "external_evidence"`
+- **AND** канонические материалы получают более высокий `uShapePriority`, чем внешние свидетельства
 
-### Requirement: Strict project and unified repo scoping in ContextPack and HybridSearch
-`contextpack.Assemble` and `contextpack.HybridSearch` SHALL filter active materials (FTS, team decisions, and relations) by `ProjectID` when provided, and SHALL extract repository identifiers using `openviking.ExtractRepoFromPath` supporting both unified (`viking://resources/projects/<project>/repos/<repo>/...`) and legacy (`viking://resources/repos/<repo>/...`) URIs.
+### Requirement: Строгая изоляция по проекту и унифицированному репозиторию в ContextPack и HybridSearch
+`contextpack.Assemble` и `contextpack.HybridSearch` SHALL фильтровать активные материалы (FTS, командные решения и связи) по `ProjectID`, когда он указан, и SHALL извлекать идентификаторы репозиториев через `openviking.ExtractRepoFromPath` с поддержкой как унифицированных (`viking://resources/projects/<project>/repos/<repo>/...`), так и устаревших (`viking://resources/repos/<repo>/...`) URI.
 
-#### Scenario: Cross-project materials are excluded when ProjectID is set
-- **GIVEN** active materials belonging to `project-a` and `project-b`
-- **WHEN** `contextpack.Assemble` or `contextpack.HybridSearch` is called with `ProjectID: "project-a"`
-- **THEN** only `project-a` materials are returned in results, team decisions, and relations
+#### Scenario: Межпроектные материалы исключаются, когда задан ProjectID
+- **GIVEN** активные материалы, принадлежащие `project-a` и `project-b`
+- **WHEN** вызывается `contextpack.Assemble` или `contextpack.HybridSearch` с `ProjectID: "project-a"`
+- **THEN** в результатах, командных решениях и связях возвращаются только материалы из `project-a`
 
-### Requirement: Phase-adaptive ranking and layered budget enforcement in Assemble
-`contextpack.Assemble` SHALL apply `FilterAndRankCandidates` (using `Phase` and `PathScopes`) to search candidates and `ApplyLayeredBudget` (reserving L0 C4 architecture overview before L1-L3 quotas) while preserving backward compatibility when `ProjectID` and `Phase` are empty.
+### Requirement: Фазово-адаптивное ранжирование и послойное соблюдение бюджета в Assemble
+`contextpack.Assemble` SHALL применять `FilterAndRankCandidates` (с использованием `Phase` и `PathScopes`) к кандидатам поиска и `ApplyLayeredBudget` (резервируя C4-обзор архитектуры L0 до квот L1-L3), сохраняя обратную совместимость при пустых `ProjectID` и `Phase`.
 
-#### Scenario: Layered budget reserves L0 architecture overview before L1-L3 materials
-- **GIVEN** a request with `ProjectID` or `Phase` set and a store containing C4 architecture metadata and materials
-- **WHEN** `contextpack.Assemble` runs within `MaxBytes`
-- **THEN** `ArchitectureOverview` is reserved within the L0 quota before L1-L3 materials are selected
-- **AND** phase and path scopes boost matching candidates during ranking
+#### Scenario: Послойный бюджет резервирует обзор архитектуры L0 до материалов L1-L3
+- **GIVEN** запрос с заданным `ProjectID` или `Phase` и хранилище, содержащее метаданные архитектуры C4 и материалы
+- **WHEN** `contextpack.Assemble` выполняется в рамках `MaxBytes`
+- **THEN** `ArchitectureOverview` резервируется в пределах квоты L0 до отбора материалов L1-L3
+- **AND** фаза и области путей повышают рейтинг подходящих кандидатов при ранжировании
 
-### Requirement: Relevant ADRs surfaced in ContextPack and synced from Git
-`contextpack.Assemble` SHALL include relevant ADRs from `ADRStore.ListADRs` in `Response.ADRs` when `ProjectID` or `RepoName` is specified. `gitsource.Sync` SHALL parse ADR Markdown files using `internal/adrparser` and upsert them into `ADRStore` without affecting repositories that have no ADRs.
+### Requirement: Отображение релевантных ADR в ContextPack и их синхронизация из Git
+`contextpack.Assemble` SHALL включать релевантные ADR из `ADRStore.ListADRs` в `Response.ADRs`, когда указаны `ProjectID` или `RepoName`. `gitsource.Sync` SHALL парсить Markdown-файлы ADR с помощью `internal/adrparser` и выполнять их upsert в `ADRStore`, не затрагивая репозитории без ADR.
 
-#### Scenario: Git sync parses and upserts ADR files into ADRStore
-- **GIVEN** a Git repository containing `docs/adr/0001-use-postgres.md`
-- **WHEN** `gitsource.Sync` runs against an `ADRStore`-capable repository
-- **THEN** the ADR is parsed via `adrparser.ParseBytes` and upserted via `UpsertADR`
-- **AND** `contextpack.Assemble` returns the ADR in `Response.ADRs`
+#### Scenario: Синхронизация Git парсит и сохраняет файлы ADR в ADRStore
+- **GIVEN** Git-репозиторий, содержащий `docs/adr/0001-use-postgres.md`
+- **WHEN** `gitsource.Sync` запускается для репозитория с поддержкой `ADRStore`
+- **THEN** ADR парсится через `adrparser.ParseBytes` и сохраняется через `UpsertADR`
+- **AND** `contextpack.Assemble` возвращает этот ADR в `Response.ADRs`
 
-### Requirement: MCP repo persistence and phase/project parameters
-`sdd_propose_note` SHALL call `CreateProposalForRepo` to persist `repo_id` in `proposals.repo_name`. `decisionMatchesRepo` SHALL use `openviking.ExtractRepoFromPath`. `sdd_get_context_pack` SHALL accept `project_id`, `phase`, and `path_scopes`, and `sdd_search_context` SHALL accept `project_id`.
+### Requirement: Сохранение репозитория в MCP и параметры фазы/проекта
+`sdd_propose_note` SHALL вызывать `CreateProposalForRepo` для сохранения `repo_id` в `proposals.repo_name`. Функция `decisionMatchesRepo` SHALL использовать `openviking.ExtractRepoFromPath`. Инструмент `sdd_get_context_pack` SHALL принимать параметры `project_id`, `phase` и `path_scopes`, а `sdd_search_context` SHALL принимать `project_id`.
 
-#### Scenario: sdd_propose_note persists repo_id on the created proposal
-- **GIVEN** an authenticated MCP call to `sdd_propose_note` with `repo_id: "org/repo-a"`
-- **WHEN** the proposal is created
-- **THEN** the stored proposal has `RepoName == "org/repo-a"`
+#### Scenario: sdd_propose_note сохраняет repo_id в созданном предложении
+- **GIVEN** аутентифицированный MCP-вызов `sdd_propose_note` с `repo_id: "org/repo-a"`
+- **WHEN** создается предложение
+- **THEN** сохраненное предложение имеет `RepoName == "org/repo-a"`
 
-### Requirement: Modular ContextPack Assembly Pipeline
+### Requirement: Модульный конвейер сборки ContextPack
 
-`internal/contextpack` SHALL decompose `Assemble` into focused stage helpers while preserving identical scoring, deduplication, budget enforcement, and U-shaped ordering.
+Пакет `internal/contextpack` SHALL декомпозировать `Assemble` на специализированные вспомогательные функции этапов, сохраняя идентичное ранжирование, дедупликацию, контроль бюджета и U-образное упорядочение.
 
-#### Scenario: All existing ContextPack tests pass unchanged
-- **GIVEN** the decomposed `pack.go` and `pack_stages.go` in `internal/contextpack/`
-- **WHEN** `go test -race ./internal/contextpack/...` is executed
-- **THEN** all unit, U-shaped packing, and BM25/OpenViking fallback tests pass with zero regressions.
+#### Scenario: Все существующие тесты ContextPack проходят без изменений
+- **GIVEN** декомпозированные файлы `pack.go` и `pack_stages.go` в `internal/contextpack/`
+- **WHEN** выполняется `go test -race ./internal/contextpack/...`
+- **THEN** все модульные тесты, тесты U-образной упаковки и тесты BM25/OpenViking fallback проходят без регрессий
 
-### Requirement: Idempotent Directory Index Trigger on ResourceBusyError
+### Requirement: Идемпотентный запуск индексации каталога при ResourceBusyError
 
-`Client.EnsureDirectoryIndex` (`internal/openviking`) SHALL treat HTTP `409` (`ResourceBusyError` / `CONFLICT`) responses from `/api/v1/content/ensure_directory_index` as benign (`nil` error) while continuing to return errors on `5xx` or network failures.
+`Client.EnsureDirectoryIndex` (`internal/openviking`) SHALL трактовать ответы HTTP `409` (`ResourceBusyError` / `CONFLICT`) от `/api/v1/content/ensure_directory_index` как допустимые (возвращать `nil`), продолжая возвращать ошибки при `5xx` или сетевых сбоях.
 
-#### Scenario: 409 ResourceBusyError returns nil
-- **GIVEN** an OpenViking server returning HTTP `409` with `ResourceBusyError` for `/api/v1/content/ensure_directory_index`
-- **WHEN** `Client.EnsureDirectoryIndex` is called
-- **THEN** it returns `nil`.
+#### Scenario: Ответ 409 ResourceBusyError возвращает nil
+- **GIVEN** сервер OpenViking, возвращающий HTTP `409` с `ResourceBusyError` для `/api/v1/content/ensure_directory_index`
+- **WHEN** вызывается `Client.EnsureDirectoryIndex`
+- **THEN** метод возвращает `nil`
 
-#### Scenario: 500 Internal Server Error still fails
-- **GIVEN** an OpenViking server returning HTTP `500` for `/api/v1/content/ensure_directory_index`
-- **WHEN** `Client.EnsureDirectoryIndex` is called
-- **THEN** it returns a non-nil error.
+#### Scenario: Ответ 500 Internal Server Error по-прежнему завершается ошибкой
+- **GIVEN** сервер OpenViking, возвращающий HTTP `500` для `/api/v1/content/ensure_directory_index`
+- **WHEN** вызывается `Client.EnsureDirectoryIndex`
+- **THEN** метод возвращает ненулевую ошибку
 
 ### Requirement: Принудительная передача OpenViking Actor Identity на `/mcp` и проверка Provenance в `BatchPutResources`
 
@@ -328,46 +328,46 @@ HTTP-обработчик `/mcp` в `internal/api/server.go` MUST прикреп
 
 ### Requirement: Изоляция скоупа `ProjectID` и `RepoName` в MCP-инструментах `sdd_list_adrs` и `sdd_get_adr`
 
-MCP tools `sdd_list_adrs` and `sdd_get_adr` (`internal/mcp/server.go`) MUST enforce project isolation, support the `repo_id` alias alongside `repo_name` (preferring explicit `repo_id`, then explicit `repo_name`), and preserve platform ADR accessibility for service-repo agents carrying `X-CTX-Repo-ID`:
-- When `sdd_list_adrs` is called with an empty or whitespace-only `project_id`, the handler MUST reject the call with a clear validation error without querying `repo.ListADRs`.
-- When `sdd_list_adrs` is called with `scope == "platform"` (`contracts.ADRScopePlatform`) and neither explicit `repo_id` nor `repo_name` is supplied, the handler MUST NOT apply the `X-CTX-Repo-ID` header/context filter (`ADRFilter.RepoName` MUST remain empty) so service-repo agents can list platform ADRs within their `project_id`. If explicit `repo_id` or `repo_name` IS supplied, the handler MUST filter by that explicit repository.
-- When `sdd_list_adrs` is called with any other `scope` (empty or `"service"`), the handler MUST apply `effectiveRepoID(ctx, in.RepoID, in.RepoName)` (falling back to `X-CTX-Repo-ID`) alongside the trimmed `project_id`.
-- When `sdd_get_adr` is called with a non-empty `id` (`repo.GetADR`):
-  - If `project_id` is supplied and does not match `rec.ProjectID` (case-insensitive trimmed comparison), the handler MUST reject with `store.ErrNotFound` without disclosing cross-project ADR existence.
-  - If `rec.Scope == contracts.ADRScopePlatform` and `strings.TrimSpace(rec.RepoName) == ""` and no explicit `repo_id` or `repo_name` argument was supplied, the handler MUST NOT reject the ADR solely because `X-CTX-Repo-ID` is set on the request (while still enforcing `project_id`).
-  - Otherwise, if an explicit `repo_id`/`repo_name` or header-derived `X-CTX-Repo-ID` is present and does not match `rec.RepoName`, the handler MUST reject with `store.ErrNotFound`.
-- When `sdd_get_adr` is called without `id` (lookup by `source_path`), the handler MUST require non-empty trimmed `project_id` and non-empty trimmed `source_path`, returning a validation error if either is missing, and MUST pass resolved `project_id` and `effectiveRepoID(ctx, in.RepoID, in.RepoName)` to `repo.GetADRBySource`.
+MCP-инструменты `sdd_list_adrs` и `sdd_get_adr` (`internal/mcp/server.go`) MUST обеспечивать изоляцию по проектам, поддерживать псевдоним `repo_id` наряду с `repo_name` (с приоритетом явного `repo_id`, затем явного `repo_name`) и сохранять доступность платформенных ADR для агентов сервисных репозиториев, передающих `X-CTX-Repo-ID`:
+- Когда `sdd_list_adrs` вызывается с пустым или состоящим только из пробелов `project_id`, обработчик MUST отклонять вызов с понятной ошибкой валидации без обращения к `repo.ListADRs`.
+- Когда `sdd_list_adrs` вызывается со `scope == "platform"` (`contracts.ADRScopePlatform`) и не переданы ни явный `repo_id`, ни `repo_name`, обработчик MUST NOT применять фильтр из заголовка/контекста `X-CTX-Repo-ID` (`ADRFilter.RepoName` MUST оставаться пустым), чтобы агенты сервисных репозиториев могли получать список платформенных ADR внутри своего `project_id`. Если явный `repo_id` или `repo_name` передан, обработчик MUST фильтровать по этому явному репозиторию.
+- Когда `sdd_list_adrs` вызывается с любым другим `scope` (пустым или `"service"`), обработчик MUST применять `effectiveRepoID(ctx, in.RepoID, in.RepoName)` (с резервным чтением `X-CTX-Repo-ID`) совместно с очищенным от пробелов `project_id`.
+- Когда `sdd_get_adr` вызывается с непустым `id` (`repo.GetADR`):
+  - Если передан `project_id` и он не совпадает с `rec.ProjectID` (сравнение без учета регистра и крайних пробелов), обработчик MUST возвращать `store.ErrNotFound`, не раскрывая факт существования ADR в другом проекте.
+  - Если `rec.Scope == contracts.ADRScopePlatform` и `strings.TrimSpace(rec.RepoName) == ""`, и при этом не передан явный аргумент `repo_id` или `repo_name`, обработчик MUST NOT отклонять ADR только из-за наличия заголовка `X-CTX-Repo-ID` в запросе (при сохранении проверки `project_id`).
+  - В остальных случаях, если присутствует явный `repo_id`/`repo_name` или полученный из заголовка `X-CTX-Repo-ID`, и он не совпадает с `rec.RepoName`, обработчик MUST возвращать `store.ErrNotFound`.
+- Когда `sdd_get_adr` вызывается без `id` (поиск по `source_path`), обработчик MUST требовать непустые после обрезки пробелов `project_id` и `source_path`, возвращая ошибку валидации при отсутствии любого из них, и MUST передавать разрешенный `project_id` и `effectiveRepoID(ctx, in.RepoID, in.RepoName)` в `repo.GetADRBySource`.
 
-#### Scenario: sdd_list_adrs rejects empty project_id
-- **GIVEN** ADRs exist in `proj-a` and `proj-b`
-- **WHEN** an MCP client calls `sdd_list_adrs` with an empty or whitespace-only `project_id`
-- **THEN** the tool returns a validation error stating `project_id` is required and returns no ADRs from any project
+#### Scenario: sdd_list_adrs отклоняет пустой project_id
+- **GIVEN** ADR существуют в `proj-a` и `proj-b`
+- **WHEN** MCP-клиент вызывает `sdd_list_adrs` с пустым или состоящим только из пробелов `project_id`
+- **THEN** инструмент возвращает ошибку валидации о том, что `project_id` обязателен, и не возвращает ADR ни из одного проекта
 
-#### Scenario: sdd_list_adrs allows service-repo agents to list platform ADRs under X-CTX-Repo-ID
-- **GIVEN** a `scope=platform` ADR with empty `RepoName` in `proj-a`, a `scope=platform` ADR in `proj-b`, and a service-repo MCP request with `X-CTX-Repo-ID: org/repo-a`
-- **WHEN** the client calls `sdd_list_adrs` with `project_id: "proj-a"`, `scope: "platform"`, and no explicit `repo_name` or `repo_id`
-- **THEN** the `proj-a` platform ADR is returned without being filtered out by `X-CTX-Repo-ID`
-- **AND** the `proj-b` platform ADR is excluded
+#### Scenario: sdd_list_adrs позволяет агентам сервисных репозиториев получать платформенные ADR при наличии X-CTX-Repo-ID
+- **GIVEN** платформенный ADR (`scope=platform`) с пустым `RepoName` в `proj-a`, платформенный ADR (`scope=platform`) в `proj-b` и MCP-запрос сервисного репозитория с заголовком `X-CTX-Repo-ID: org/repo-a`
+- **WHEN** клиент вызывает `sdd_list_adrs` с `project_id: "proj-a"`, `scope: "platform"` и без явных `repo_name` или `repo_id`
+- **THEN** платформенный ADR из `proj-a` возвращается и не отфильтровывается заголовком `X-CTX-Repo-ID`
+- **AND** платформенный ADR из `proj-b` исключается
 
-#### Scenario: sdd_list_adrs applies X-CTX-Repo-ID for service scope and honors repo_id alias
-- **GIVEN** service ADRs exist for `org/repo-a` and `org/repo-b` in `proj-a` and the request carries `X-CTX-Repo-ID: org/repo-a`
-- **WHEN** the client calls `sdd_list_adrs` with `project_id: "proj-a"` and omitted `repo_name`/`repo_id`, and then calls `sdd_list_adrs` with `project_id: "proj-a"` and `repo_id: "org/repo-b"`
-- **THEN** the first call returns only `org/repo-a` ADRs and the second call returns only `org/repo-b` ADRs
+#### Scenario: sdd_list_adrs применяет X-CTX-Repo-ID для scope service и учитывает псевдоним repo_id
+- **GIVEN** сервисные ADR существуют для `org/repo-a` и `org/repo-b` в `proj-a`, а запрос передает заголовок `X-CTX-Repo-ID: org/repo-a`
+- **WHEN** клиент вызывает `sdd_list_adrs` с `project_id: "proj-a"` и опущенными `repo_name`/`repo_id`, а затем вызывает `sdd_list_adrs` с `project_id: "proj-a"` и `repo_id: "org/repo-b"`
+- **THEN** первый вызов возвращает только ADR из `org/repo-a`, а второй вызов возвращает только ADR из `org/repo-b`
 
-#### Scenario: sdd_get_adr by id allows platform ADR with empty RepoName under X-CTX-Repo-ID while enforcing project_id
-- **GIVEN** a `scope=platform` ADR `adrPlatA` with empty `RepoName` in `proj-a`, a `scope=platform` ADR `adrPlatB` with empty `RepoName` in `proj-b`, and a request carrying `X-CTX-Repo-ID: org/repo-a`
-- **WHEN** the client calls `sdd_get_adr` with `id: adrPlatA.ID, project_id: "proj-a"` and then with `id: adrPlatB.ID, project_id: "proj-a"`
-- **THEN** the first call succeeds and returns `adrPlatA`, while the second call is rejected with `store.ErrNotFound`
+#### Scenario: sdd_get_adr по id допускает платформенный ADR с пустым RepoName при наличии X-CTX-Repo-ID и проверяет project_id
+- **GIVEN** платформенный ADR (`scope=platform`) `adrPlatA` с пустым `RepoName` в `proj-a`, платформенный ADR (`scope=platform`) `adrPlatB` с пустым `RepoName` в `proj-b` и запрос с заголовком `X-CTX-Repo-ID: org/repo-a`
+- **WHEN** клиент вызывает `sdd_get_adr` с `id: adrPlatA.ID, project_id: "proj-a"`, а затем с `id: adrPlatB.ID, project_id: "proj-a"`
+- **THEN** первый вызов завершается успешно и возвращает `adrPlatA`, тогда как второй отклоняется с `store.ErrNotFound`
 
-#### Scenario: sdd_get_adr by id rejects cross-repo service ADR and cross-project ADR
-- **GIVEN** a service ADR `adrB` in `(proj-a, org/repo-b)` and an ADR `adrOtherProj` in `(proj-b, org/repo-a)`, and a request carrying `X-CTX-Repo-ID: org/repo-a`
-- **WHEN** the client calls `sdd_get_adr` with `id: adrB.ID, project_id: "proj-a"` or `id: adrOtherProj.ID, project_id: "proj-a"`
-- **THEN** both calls return `store.ErrNotFound` without disclosing ADR content
+#### Scenario: sdd_get_adr по id отклоняет сервисный ADR другого репозитория и ADR другого проекта
+- **GIVEN** сервисный ADR `adrB` в `(proj-a, org/repo-b)` и ADR `adrOtherProj` в `(proj-b, org/repo-a)`, а также запрос с заголовком `X-CTX-Repo-ID: org/repo-a`
+- **WHEN** клиент вызывает `sdd_get_adr` с `id: adrB.ID, project_id: "proj-a"` или `id: adrOtherProj.ID, project_id: "proj-a"`
+- **THEN** оба вызова возвращают `store.ErrNotFound` без раскрытия содержимого ADR
 
-#### Scenario: sdd_get_adr by source_path requires project_id and supports repo_id alias
-- **GIVEN** an ADR at `(proj-a, org/repo-b, docs/adr/0001-b.md)` and a request carrying `X-CTX-Repo-ID: org/repo-a`
-- **WHEN** the client calls `sdd_get_adr` with `source_path: "docs/adr/0001-b.md"` and empty `project_id`, and then calls with `project_id: "proj-a"`, `repo_id: "org/repo-b"`, `source_path: "docs/adr/0001-b.md"`
-- **THEN** the first call fails with a validation error requiring `project_id`, and the second call returns the `org/repo-b` ADR
+#### Scenario: sdd_get_adr по source_path требует project_id и поддерживает псевдоним repo_id
+- **GIVEN** ADR по пути `(proj-a, org/repo-b, docs/adr/0001-b.md)` и запрос с заголовком `X-CTX-Repo-ID: org/repo-a`
+- **WHEN** клиент вызывает `sdd_get_adr` с `source_path: "docs/adr/0001-b.md"` и пустым `project_id`, а затем вызывает с `project_id: "proj-a"`, `repo_id: "org/repo-b"`, `source_path: "docs/adr/0001-b.md"`
+- **THEN** первый вызов завершается ошибкой валидации с требованием указать `project_id`, а второй возвращает ADR из `org/repo-b`
 
 ### Requirement: Строгая изоляция `ContextPack` для спеков, `combinedPinnedURIs` и C4 L1 `ArchitectureOverview`
 
@@ -479,27 +479,27 @@ MCP tools `sdd_list_adrs` and `sdd_get_adr` (`internal/mcp/server.go`) MUST enfo
 - **THEN** `err.Error()` содержит только безопасную диагностическую категорию и идентификатор источника без исходной чувствительной подстроки
 - **AND** `errors.Is(err, originalErr)` возвращает `true`
 
-### Requirement: MCP Limit Clamping, Empty-Slug Validation, and NewHandler Modularization
+### Requirement: Ограничение лимитов MCP, валидация пустого slug и модульность NewHandler
 
-The MCP server (`internal/mcp/server.go`) MUST bound list limits, validate required spec slugs, and keep handler construction modular:
-- When `sdd_list_adrs` or `sdd_list_decisions` is called, the handler MUST normalize `limit` so that values `<= 0` (omitted, zero, or negative) default to `20` and values `> 100` are clamped to `100`.
-- When `sdd_get_spec` is called with an empty or whitespace-only `slug`, the handler MUST return a clear validation error without querying the store.
-- `NewHandler` in `internal/mcp/server.go` MUST be decomposed into cohesive per-tool registration helpers so every non-test function in `internal/mcp/server.go` remains within the `120 LOC` erosion budget while preserving all registered MCP tool names and contracts.
+MCP-сервер (`internal/mcp/server.go`) MUST ограничивать лимиты списков, валидировать обязательные slug спецификаций и поддерживать модульность построения обработчиков:
+- Когда вызывается `sdd_list_adrs` или `sdd_list_decisions`, обработчик MUST нормализовать `limit` так, чтобы значения `<= 0` (пропущенные, нулевые или отрицательные) принимали значение по умолчанию `20`, а значения `> 100` ограничивались `100`.
+- Когда `sdd_get_spec` вызывается с пустым или состоящим только из пробелов `slug`, обработчик MUST возвращать понятную ошибку валидации без обращения к хранилищу.
+- Функция `NewHandler` в `internal/mcp/server.go` MUST быть декомпозирована на связные вспомогательные функции регистрации по каждому инструменту, чтобы каждая не-тестовая функция в `internal/mcp/server.go` укладывалась в бюджет эрозии `120 LOC` при сохранении всех зарегистрированных имен и контрактов MCP-инструментов.
 
-#### Scenario: sdd_list_adrs and sdd_list_decisions clamp omitted, negative, and oversized limits
-- **GIVEN** more than 105 ADRs in `proj-a` and more than 105 team decisions in the store
-- **WHEN** a client calls `sdd_list_adrs` and `sdd_list_decisions` with `limit: 0`, `limit: -5`, and `limit: 500`
-- **THEN** calls with `limit: 0` and `limit: -5` each return at most 20 items without error, and calls with `limit: 500` return at most 100 items
+#### Scenario: sdd_list_adrs и sdd_list_decisions ограничивают пропущенные, отрицательные и завышенные лимиты
+- **GIVEN** более 105 ADR в `proj-a` и более 105 командных решений в хранилище
+- **WHEN** клиент вызывает `sdd_list_adrs` и `sdd_list_decisions` с `limit: 0`, `limit: -5` и `limit: 500`
+- **THEN** вызовы с `limit: 0` и `limit: -5` возвращают не более 20 элементов без ошибки, а вызовы с `limit: 500` возвращают не более 100 элементов
 
-#### Scenario: sdd_get_spec rejects empty or whitespace-only slug
-- **GIVEN** a running MCP handler backed by a store containing specs
-- **WHEN** a client calls `sdd_get_spec` with `slug: ""` or `slug: "   "`
-- **THEN** the tool returns a validation error indicating `slug` is required
+#### Scenario: sdd_get_spec отклоняет пустой или состоящий из пробелов slug
+- **GIVEN** запущенный MCP-обработчик поверх хранилища со спецификациями
+- **WHEN** клиент вызывает `sdd_get_spec` со `slug: ""` или `slug: "   "`
+- **THEN** инструмент возвращает ошибку валидации с указанием, что `slug` обязателен
 
-#### Scenario: NewHandler decomposition satisfies 120 LOC non-test function budget
-- **GIVEN** the refactored `internal/mcp/server.go` with per-tool registration helpers
-- **WHEN** `ctx agent arch check --dir .` evaluates function line-count erosion budgets
-- **THEN** `NewHandler` and every other non-test function in `internal/mcp/server.go` are at most 120 LOC and all existing MCP tools remain registered and functional
+#### Scenario: Декомпозиция NewHandler удовлетворяет бюджету 120 LOC для не-тестовых функций
+- **GIVEN** отрефакторенный файл `internal/mcp/server.go` со вспомогательными функциями регистрации для каждого инструмента
+- **WHEN** `ctx agent arch check --dir .` оценивает бюджеты эрозии по числу строк в функциях
+- **THEN** `NewHandler` и любая другая не-тестовая функция в `internal/mcp/server.go` содержат не более 120 строк кода, а все существующие MCP-инструменты остаются зарегистрированными и работоспособными
 
 ### Requirement: Full-depth Tree scan and extended scan timeout in OpenViking client
 `openviking.Client.Tree` SHALL pass explicit `TreeOptions` with deep traversal limits (`LevelLimit >= 16`, `NodeLimit >= 10000`, `IncludeAbstract = false`, `IncludeOverview = false`) and use `scanTimeout()` (at least `writeTimeout`, default `30s`) instead of the short `2s` `readTimeout`. `openviking.Client.CheckConsistency` SHALL also use `scanTimeout()`.

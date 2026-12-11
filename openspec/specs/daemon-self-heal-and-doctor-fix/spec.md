@@ -55,32 +55,32 @@
 - **WHEN** при выполнении `ctx doctor` демон доступен, но dry-run цикл для любого из диалектов завершается ошибкой парсинга, IPC или форматирования
 - **THEN** проверка `hooks_ipc` завершается со статусом `fail` и указывает проблемный диалект
 
-### Requirement: Single-instance socket lock in `harness.Daemon.Start`
-`harness.Daemon.Start` SHALL acquire an exclusive non-blocking advisory lock (`flock` on `<SocketPath>.lock` with mode `0600` on Unix) before removing `SocketPath`, binding the Unix socket, or starting background loops (`auditLoop`, `sseLoop`, `leaseLoop`). If another live daemon holds the lock, `Start` MUST fail immediately with an error wrapping `ErrDaemonAlreadyRunning` without removing or disrupting the existing socket.
+### Requirement: Блокировка единственного экземпляра сокета в `harness.Daemon.Start`
+`harness.Daemon.Start` SHALL захватывать эксклюзивную неблокирующую рекомендательную блокировку (`flock` на файле `<SocketPath>.lock` с правами `0600` в Unix) до удаления `SocketPath`, привязки Unix-сокета или запуска фоновых циклов (`auditLoop`, `sseLoop`, `leaseLoop`). Если другой работающий демон удерживает блокировку, `Start` MUST немедленно завершиться ошибкой, оборачивающей `ErrDaemonAlreadyRunning`, без удаления или нарушения работы существующего сокета.
 
-#### Scenario: Second daemon instance fails fast without disrupting active socket
-- **GIVEN** a running `harness.Daemon` listening on `<tmp>/daemon.sock`
-- **WHEN** a second `harness.Daemon` calls `Start` with the same `SocketPath`
-- **THEN** the second `Start` returns an error matching `errors.Is(err, harness.ErrDaemonAlreadyRunning)`
-- **AND** the first daemon's Unix socket remains reachable and functional
+#### Scenario: Второй экземпляр демона немедленно завершается ошибкой без нарушения активного сокета
+- **GIVEN** запущенный `harness.Daemon`, принимающий подключения на `<tmp>/daemon.sock`
+- **WHEN** второй экземпляр `harness.Daemon` вызывает `Start` с тем же `SocketPath`
+- **THEN** второй вызов `Start` возвращает ошибку, удовлетворяющую `errors.Is(err, harness.ErrDaemonAlreadyRunning)`
+- **AND** Unix-сокет первого демона остается доступным и работоспособным
 
-#### Scenario: Lock is released on clean shutdown allowing restart
-- **GIVEN** a running `harness.Daemon` listening on `<tmp>/daemon.sock`
-- **WHEN** the first daemon's context is canceled and `Start` returns
-- **THEN** a subsequent `harness.Daemon.Start` on the same `SocketPath` acquires the lock and starts cleanly
+#### Scenario: Блокировка освобождается при корректном завершении, позволяя перезапуск
+- **GIVEN** запущенный `harness.Daemon`, принимающий подключения на `<tmp>/daemon.sock`
+- **WHEN** контекст первого демона отменяется и `Start` завершает работу
+- **THEN** последующий вызов `harness.Daemon.Start` на том же `SocketPath` захватывает блокировку и запускается без ошибок
 
-### Requirement: Single-writer lumberjack logging when daemon stdout targets daemon.log
-When `newDaemonLogger` in `cmd/ctx/daemon_cmd.go` initializes the JSON `slog.Logger` for `ctx daemon`, it SHALL compare `os.Stdout` and `ctxpaths.DaemonLogPath()` using `os.Stat` and `os.SameFile`.
-If `os.Stdout` targets the same underlying file as `ctxpaths.DaemonLogPath()` (for example when launched by LaunchAgent, `ctx doctor --fix`, `ctx hook`, or `ctx chat`), `newDaemonLogger` MUST route `slog` output exclusively to the `lumberjack.Logger` rotator and MUST NOT wrap it in `io.MultiWriter(os.Stdout, rotator)`, preventing duplicate or interleaved JSON lines and unrotated file descriptor leaks after log rotation.
-When `os.Stdout` points to a distinct target (such as an interactive foreground terminal, pipe, or container stdout), `newDaemonLogger` SHALL continue writing to both `os.Stdout` and `lumberjack.Logger` via `io.MultiWriter`.
+### Requirement: Однопоточное логирование через lumberjack при перенаправлении stdout демона в daemon.log
+Когда `newDaemonLogger` в `cmd/ctx/daemon_cmd.go` инициализирует JSON-логгер `slog.Logger` для `ctx daemon`, он SHALL сравнивать `os.Stdout` и `ctxpaths.DaemonLogPath()` с помощью `os.Stat` и `os.SameFile`.
+Если `os.Stdout` указывает на тот же базовый файл, что и `ctxpaths.DaemonLogPath()` (например, при запуске через LaunchAgent, `ctx doctor --fix`, `ctx hook` или `ctx chat`), `newDaemonLogger` MUST направлять вывод `slog` исключительно в ротатор `lumberjack.Logger` и MUST NOT оборачивать его в `io.MultiWriter(os.Stdout, rotator)`, предотвращая дублирование или перемешивание JSON-строк и утечку неротированного файлового дескриптора после ротации логов.
+Когда `os.Stdout` указывает на другую цель (например, интерактивный терминал, pipe или stdout контейнера), `newDaemonLogger` SHALL продолжать писать одновременно в `os.Stdout` и `lumberjack.Logger` через `io.MultiWriter`.
 
-#### Scenario: Daemon stdout redirected to daemon.log writes each log line once via lumberjack only
-- **GIVEN** a hermetic `CTX_HOME` where the daemon `stdout` file descriptor is opened on `ctxpaths.DaemonLogPath()`
-- **WHEN** `newDaemonLogger` initializes the logger and logs one structured JSON record
-- **THEN** `daemon.log` contains exactly 1 JSON line for that record with no duplicate or interleaved output
-- **AND** writes pass exclusively through `lumberjack.Logger` so log rotation does not leave `stdout` writing to an unrotated file descriptor
+#### Scenario: Перенаправленный в daemon.log stdout демона записывает каждую строку лога ровно один раз только через lumberjack
+- **GIVEN** герметичный `CTX_HOME`, где файловый дескриптор `stdout` демона открыт на `ctxpaths.DaemonLogPath()`
+- **WHEN** `newDaemonLogger` инициализирует логгер и записывает одну структурированную JSON-запись
+- **THEN** `daemon.log` содержит ровно 1 JSON-строку для этой записи без дублирования и перемешивания
+- **AND** запись идет исключительно через `lumberjack.Logger`, поэтому ротация логов не оставляет `stdout` пишущим в старый дескриптор
 
-#### Scenario: Daemon stdout pointing to a separate pipe or terminal writes to both stdout and daemon.log
-- **GIVEN** a hermetic `CTX_HOME` where `stdout` is a separate file or pipe distinct from `ctxpaths.DaemonLogPath()`
-- **WHEN** `newDaemonLogger` initializes the logger and logs one structured JSON record
-- **THEN** the JSON record appears once in `stdout` and once in `daemon.log`
+#### Scenario: Направленный в отдельный pipe или терминал stdout демона пишет и в stdout, и в daemon.log
+- **GIVEN** герметичный `CTX_HOME`, где `stdout` является отдельным файлом или pipe, отличным от `ctxpaths.DaemonLogPath()`
+- **WHEN** `newDaemonLogger` инициализирует логгер и записывает одну структурированную JSON-запись
+- **THEN** JSON-запись появляется один раз в `stdout` и один раз в `daemon.log`

@@ -194,23 +194,23 @@ CLI-команды `ctx pack`, `ctx search`, `ctx agent propose`, `ctx agent pag
 - **WHEN** выполняется `ctx agent finish <change> --auto-snapshot --snapshot deadbeef`, а затем `ctx agent finish <change> --auto-snapshot --commit "msg"`
 - **THEN** первый вызов завершается ошибкой взаимоисключимости флагов до модификации репозитория, а второй детерминированно вычисляет снимок ревью и успешно финализирует изменение с заполнением `snapshot_sha`
 
-### Requirement: Modular FinishChange Preflight Validation
+### Requirement: Модульная предварительная валидация FinishChange
 
-`internal/ctxclient` SHALL encapsulate `FinishChange` preflight validation (`prepareFinishPreflight`) in `agent_ops_preflight.go` while preserving identical fail-closed checks for spec drift, merge conflicts, staged entries, and review snapshots.
+Пакет `internal/ctxclient` SHALL инкапсулировать предварительную валидацию `FinishChange` (`prepareFinishPreflight`) в файле `agent_ops_preflight.go`, сохраняя идентичные fail-closed проверки дрейфа спецификации, конфликтов слияния, индексированных изменений (staged entries) и снимков ревью.
 
-#### Scenario: All existing ctxclient finish tests pass unchanged
-- **GIVEN** `FinishChange` delegating preflight validation to `prepareFinishPreflight`
-- **WHEN** `go test -race ./internal/ctxclient/...` is executed
-- **THEN** all finish, snapshot, merge, and archive tests pass with zero regressions.
+#### Scenario: Все существующие тесты завершения ctxclient проходят без изменений
+- **GIVEN** функция `FinishChange` делегирует предварительную валидацию функции `prepareFinishPreflight`
+- **WHEN** выполняется команда `go test -race ./internal/ctxclient/...`
+- **THEN** все тесты завершения, снимков ревью, слияния и архивации проходят без единой регрессии.
 
-### Requirement: Canonical Capability Fallback in OpenSpec Scaffolding
+### Requirement: Откат к канонической возможности при генерации каркаса OpenSpec
 
-When `ScaffoldOpenSpecChange` is called without an explicit capability in a repository whose `openspec/config.yaml` defines `canonical_capabilities`, it SHALL fall back to a configured canonical capability so the scaffolded change passes `openspec.ValidateChange`.
+Когда функция `ScaffoldOpenSpecChange` вызывается без явного указания возможности в репозитории, где `openspec/config.yaml` задает `canonical_capabilities`, она SHALL выполнять откат к настроенной канонической возможности, чтобы сгенерированное изменение проходило проверку `openspec.ValidateChange`.
 
-#### Scenario: Scaffolding unknown slug with canonical_capabilities succeeds
-- **GIVEN** a repository with `canonical_capabilities: [ctx-cli-and-home]` in `openspec/config.yaml`
-- **WHEN** `ScaffoldOpenSpecChange(root, "my-custom-fix", "", "", "fix bug")` is called
-- **THEN** it scaffolds `openspec/changes/my-custom-fix/specs/ctx-cli-and-home/spec.md` and passes validation without error.
+#### Scenario: Генерация каркаса для неизвестного slug с заданным canonical_capabilities завершается успешно
+- **GIVEN** репозиторий с параметром `canonical_capabilities: [ctx-cli-and-home]` в `openspec/config.yaml`
+- **WHEN** вызывается `ScaffoldOpenSpecChange(root, "my-custom-fix", "", "", "fix bug")`
+- **THEN** создается каркас `openspec/changes/my-custom-fix/specs/ctx-cli-and-home/spec.md`, и он проходит валидацию без ошибок.
 
 ### Requirement: Безопасный старт фичи с canonical_capabilities и откатом ветки при ошибке
 
@@ -431,74 +431,161 @@ When `ScaffoldOpenSpecChange` is called without an explicit capability in a repo
 - **WHEN** выполняется `ctx agent start offline-warn --why "Проверка офлайн-предупреждения" --repo <repo>` (или прямой вызов `StartFeature`)
 - **THEN** worktree и валидный каркас OpenSpec успешно создаются (`TaskID == ""`), поле `StartFeatureResult.SyncError` содержит диагностику сбоя синхронизации, а `cli.stderr()` содержит строку предупреждения `ПРЕДУПРЕЖДЕНИЕ:` без раскрытия токенов или PII
 
-### Requirement: Compact default output for `ctx agent page wait`
-`ctx agent page wait` SHALL omit `page.body_markdown` (set to empty string) from its JSON output by default so that checkpoint decisions do not re-inject multi-kilobyte OpenSpec bodies into agent context, while preserving all decision fields (`page.id`, `page.status`, `page.response`, `page_url`). Passing `--full` SHALL retain the full `page.body_markdown`.
+### Requirement: Компактный вывод по умолчанию для `ctx agent page wait`
+Команда `ctx agent page wait` SHALL исключать `page.body_markdown` (устанавливать пустую строку) из своего JSON-вывода по умолчанию, чтобы решения по чекпоинтам не инжектировали повторно многокилобайтные тексты OpenSpec в контекст агента, сохраняя при этом все поля решения (`page.id`, `page.status`, `page.response`, `page_url`). Передача флага `--full` SHALL сохранять полное содержимое `page.body_markdown`.
 
-#### Scenario: Default page wait strips body_markdown while keeping response fields
-- **GIVEN** an answered action page with a large `body_markdown`
-- **WHEN** an agent runs `ctx agent page wait --id <uuid>` without `--full`
-- **THEN** the JSON output contains `page.status == "answered"`, `page.response.selected_ids`, `page.response.comment`, and `page_url`
-- **AND** `page.body_markdown` is empty
+#### Scenario: Вызов page wait по умолчанию очищает body_markdown, сохраняя поля ответа
+- **GIVEN** страница действия с полученным ответом и объемным полем `body_markdown`
+- **WHEN** агент запускает `ctx agent page wait --id <uuid>` без флага `--full`
+- **THEN** JSON-вывод содержит `page.status == "answered"`, `page.response.selected_ids`, `page.response.comment` и `page_url`
+- **AND** поле `page.body_markdown` является пустым
 
-#### Scenario: Full page wait preserves body_markdown
-- **GIVEN** an answered action page with non-empty `body_markdown`
-- **WHEN** an agent runs `ctx agent page wait --id <uuid> --full`
-- **THEN** the JSON output preserves the original `page.body_markdown`
+#### Scenario: Вызов page wait с флагом --full сохраняет body_markdown
+- **GIVEN** страница действия с полученным ответом и непустым полем `body_markdown`
+- **WHEN** агент запускает `ctx agent page wait --id <uuid> --full`
+- **THEN** JSON-вывод сохраняет исходное значение `page.body_markdown`
 
-### Requirement: Fast and compact `ctx agent brief` with agent-oriented hints
-`ctx agent brief` SHALL support `--full` (default `false`). When `--full` and `--json` are not set, `ctx agent brief` SHALL skip cross-worktree `O(N^2)` pairwise `merge-tree` scans and multi-worktree wave scans, cap printed linked worktrees to 5 prioritized entries with an overflow hint, summarize `WavePlan` in a single compact line, and emit `ctx agent ...` commands in `NextStep` / drift hints instead of human-only commands.
+### Requirement: Быстрый и компактный `ctx agent brief` с подсказками для агентов
+Команда `ctx agent brief` SHALL поддерживать флаг `--full` (по умолчанию `false`). Когда флаги `--full` и `--json` не заданы, `ctx agent brief` SHALL пропускать попарные межworktree-сканирования `merge-tree` сложности `O(N^2)` и мультиworktree-сканирования волн, ограничивать выводимый список связанных worktree 5 приоритетными записями с подсказкой о переполнении, сводить `WavePlan` к одной компактной строке и выдавать команды `ctx agent ...` в подсказках `NextStep` и подсказках по дрейфу вместо команд, предназначенных только для человека.
 
-#### Scenario: Agent brief prints agent CLI hints and compact wave summary
-- **GIVEN** a repository with active changes and no `--full` flag
-- **WHEN** an agent runs `ctx agent brief --dir .`
-- **THEN** the `Следующий:` hint references `ctx agent start <slug> --why "..."` (not `ctx start <slug>`)
-- **AND** linked worktrees beyond 5 and full wave lists are summarized compactly with pointer commands
+#### Scenario: Агентский brief выводит подсказки агентского CLI и компактную сводку волн
+- **GIVEN** репозиторий с активными изменениями и без флага `--full`
+- **WHEN** агент запускает `ctx agent brief --dir .`
+- **THEN** подсказка `Следующий:` ссылается на `ctx agent start <slug> --why "..."` (а не на `ctx start <slug>`)
+- **AND** связанные worktree сверх 5 и полные списки волн сворачиваются компактно с командами-указателями
 
-### Requirement: Explicit `--capability` flag on `ctx agent start`
-`ctx agent start` SHALL accept an optional `--capability` (alias `--cap`) flag and pass it to `ScaffoldOpenSpecChange` so the initial delta spec is created directly under `specs/<capability>/spec.md`. When omitted, existing canonical fallback behavior SHALL be preserved.
+### Requirement: Явный флаг `--capability` в `ctx agent start`
+Команда `ctx agent start` SHALL принимать опциональный флаг `--capability` (алиас `--cap`) и передавать его в `ScaffoldOpenSpecChange`, чтобы исходная дельта-спецификация создавалась непосредственно в `specs/<capability>/spec.md`. При отсутствии флага SHALL сохраняться существующее поведение отката к канонической возможности.
 
-#### Scenario: Start scaffolds directly into requested capability
-- **GIVEN** a repository with `canonical_capabilities` containing `ctx-cli-and-home` and `context-pack`
-- **WHEN** an agent runs `ctx agent start my-pack-fix --why "Fix pack" --capability context-pack`
-- **THEN** `openspec/changes/my-pack-fix/specs/context-pack/spec.md` is created
-- **AND** no extra `specs/ctx-cli-and-home/spec.md` placeholder is generated
+#### Scenario: Команда start создает каркас непосредственно в запрошенной возможности
+- **GIVEN** репозиторий с `canonical_capabilities`, содержащим `ctx-cli-and-home` и `context-pack`
+- **WHEN** агент запускает `ctx agent start my-pack-fix --why "Fix pack" --capability context-pack`
+- **THEN** создается файл `openspec/changes/my-pack-fix/specs/context-pack/spec.md`
+- **AND** лишняя заглушка `specs/ctx-cli-and-home/spec.md` не создается
 
-### Requirement: Consistent `maintainers list` default output and `--task`/`--task-id` flag aliases
-`ctx agent maintainers list` SHALL output compact human/agent-readable text by default and clean JSON without `$schema` when `--json` is passed. `ctx agent` subcommands accepting a task identifier (`page create`, `mail`, `close`, `lease register`, `handoff`, `maintainers resolve`) SHALL accept both `--task` and `--task-id`.
+### Requirement: Согласованный вывод по умолчанию в `maintainers list` и алиасы флагов `--task`/`--task-id`
+Команда `ctx agent maintainers list` SHALL выводить компактный текст, удобный для человека и агента, по умолчанию и чистый JSON без `$schema` при передаче `--json`. Подкоманды `ctx agent`, принимающие идентификатор задачи (`page create`, `mail`, `close`, `lease register`, `handoff`, `maintainers resolve`), SHALL принимать как `--task`, так и `--task-id`.
 
-#### Scenario: Maintainers list defaults to compact text and strips schema in JSON
-- **GIVEN** a configured capability maintainer in CTX Hub
-- **WHEN** an agent runs `ctx agent maintainers list` without `--json`
-- **THEN** compact text listing `capability -> reviewer` is printed
-- **AND** with `--json`, valid JSON without `$schema` is printed
+#### Scenario: Команда maintainers list по умолчанию выводит компактный текст и удаляет схему в JSON
+- **GIVEN** настроенный мейнтейнер возможности в CTX Hub
+- **WHEN** агент запускает `ctx agent maintainers list` без флага `--json`
+- **THEN** выводится компактный текст со списком `capability -> reviewer`
+- **AND** с флагом `--json` выводится валидный JSON без `$schema`
 
-#### Scenario: Task flag aliases accepted across agent commands
-- **GIVEN** an agent invoking `ctx agent page create --task <uuid>` or `ctx agent close --task-id <uuid>`
-- **WHEN** the CLI parses arguments
-- **THEN** both `--task` and `--task-id` bind to the task identifier without unknown-flag errors
+#### Scenario: Алиасы флага задачи принимаются во всех агентских командах
+- **GIVEN** агент вызывает `ctx agent page create --task <uuid>` или `ctx agent close --task-id <uuid>`
+- **WHEN** CLI разбирает аргументы
+- **THEN** оба флага `--task` и `--task-id` привязываются к идентификатору задачи без ошибок неизвестного флага
 
-### Requirement: Bounded SSE response header timeout and non-200 body draining
-When `Client.StreamEvents` (`internal/ctxclient/sse.go`) opens an SSE stream, it MUST use a cloned `*http.Transport` configured with a bounded `ResponseHeaderTimeout` (default `15s`, overridable via `SSEOptions.ResponseHeaderTimeout`) without mutating `http.DefaultTransport` or the caller's `Client.HTTP.Transport`, so stalled servers that accept TCP without sending HTTP headers trigger timeout and reconnect instead of blocking forever.
-When `streamOnce` or `ListEventsOnce` receives a non-200 (or `>= 400`) HTTP response, it SHALL read a capped error body (up to `4096` bytes), drain any small remainder up to a safe cap before closing `resp.Body` for connection reuse, and populate `*APIError.Body` with the trimmed non-empty response body (falling back to `resp.Status`).
+### Requirement: Ограниченный таймаут заголовков ответа SSE и чтение тела ошибок non-200
+Когда `Client.StreamEvents` (`internal/ctxclient/sse.go`) открывает SSE-поток, он MUST использовать клонированный `*http.Transport` с ограниченным `ResponseHeaderTimeout` (по умолчанию `15s`, переопределяется через `SSEOptions.ResponseHeaderTimeout`) без мутации `http.DefaultTransport` или `Client.HTTP.Transport` вызывающей стороны, чтобы зависшие серверы, принимающие TCP без отправки HTTP-заголовков, срабатывали по таймауту и переподключались вместо бесконечного ожидания.
+Когда `streamOnce` или `ListEventsOnce` получает HTTP-ответ не 200 (или `>= 400`), он SHALL прочитать ограниченное тело ошибки (до `4096` байт), вычитать небольшой остаток в пределах безопасного лимита перед закрытием `resp.Body` для переиспользования соединения и заполнить `*APIError.Body` обрезанным непустым текстом ответа (с откатом к `resp.Status`).
 
-#### Scenario: Stalled SSE response headers trigger timeout and reconnect
-- **GIVEN** an `httptest.Server` whose first `/api/v1/events` request blocks before writing response headers and whose second request streams a valid SSE event
-- **WHEN** `Client.StreamEvents` runs with a short `ResponseHeaderTimeout` and `InitialBackoff`
-- **THEN** the first attempt times out and emits `SSEReconnecting`
-- **AND** the second attempt connects and delivers the SSE event
+#### Scenario: Зависшие заголовки SSE-ответа вызывают таймаут и переподключение
+- **GIVEN** сервер `httptest.Server`, первый запрос которого к `/api/v1/events` блокируется до отправки заголовков ответа, а второй запрос отдает валидное SSE-событие
+- **WHEN** `Client.StreamEvents` запускается с короткими `ResponseHeaderTimeout` и `InitialBackoff`
+- **THEN** первая попытка завершается по таймауту и порождает `SSEReconnecting`
+- **AND** вторая попытка подключается и доставляет SSE-событие
 
-#### Scenario: Non-200 SSE response drains capped body and surfaces error text
-- **GIVEN** an `httptest.Server` returning HTTP `503` with response body `backend overloaded` on `/api/v1/events`
-- **WHEN** `streamOnce` or `ListEventsOnce` calls `/api/v1/events`
-- **THEN** the returned `*APIError` has `StatusCode == 503` and `Body` containing `backend overloaded`
-- **AND** the response body is drained and closed within the bounded read cap
+#### Scenario: Ответ SSE с кодом non-200 вычитывает ограниченное тело и возвращает текст ошибки
+- **GIVEN** сервер `httptest.Server`, возвращающий HTTP `503` с телом `backend overloaded` на `/api/v1/events`
+- **WHEN** `streamOnce` или `ListEventsOnce` обращается к `/api/v1/events`
+- **THEN** возвращенный `*APIError` имеет `StatusCode == 503` и `Body`, содержащий `backend overloaded`
+- **AND** тело ответа вычитывается и закрывается в пределах ограниченного лимита чтения
 
-### Requirement: Parallel post-health Hub queries in BuildBrief
-When `BuildBriefWithOptions` (`internal/ctxclient/brief.go`) receives a healthy response from `client.Health`, it SHALL execute the three independent post-health Hub queries (`client.ListProposals` for pending proposals, `GET /api/v1/inbox?scope=mine`, and `GET /api/v1/leases?active_only=true`) concurrently using `sync.WaitGroup`.
-Each goroutine MUST apply its own bounded per-call timeout (`1500ms`) derived from `ctx` and MUST write exclusively to its own local variable, assigning results to `cpSummary` and `activeLeases` only after `Wait()` completes so execution is race-free under `go test -race`.
+### Requirement: Параллельные запросы к CTX Hub после проверки health в BuildBrief
+Когда `BuildBriefWithOptions` (`internal/ctxclient/brief.go`) получает успешный ответ от `client.Health`, он SHALL выполнять три независимых последующих запроса к Hub (`client.ListProposals` для ожидающих предложений, `GET /api/v1/inbox?scope=mine` и `GET /api/v1/leases?active_only=true`) параллельно с помощью `sync.WaitGroup`.
+Каждая горутина MUST применять собственный ограниченный таймаут на вызов (`1500ms`), производный от `ctx`, и MUST писать исключительно в собственную локальную переменную, присваивая результаты в `cpSummary` и `activeLeases` только после завершения `Wait()`, чтобы выполнение было свободно от гонок под `go test -race`.
 
-#### Scenario: BuildBrief runs post-health Hub queries concurrently without data races
-- **GIVEN** an `httptest.Server` where `/api/v1/proposals`, `/api/v1/inbox`, and `/api/v1/leases` each delay `150ms` before returning valid JSON payloads
-- **WHEN** `BuildBrief` runs against that server under `-race`
-- **THEN** `PendingProposals`, `OpenInboxCount`, and `ActiveLeases` are all populated accurately
-- **AND** total post-health wall time is materially shorter than the sum of all three sequential delays
+#### Scenario: BuildBrief выполняет post-health запросы к Hub конкурентно без гонок данных
+- **GIVEN** сервер `httptest.Server`, на котором `/api/v1/proposals`, `/api/v1/inbox` и `/api/v1/leases` задерживаются на `150ms` перед возвратом валидного JSON
+- **WHEN** `BuildBrief` выполняется против этого сервера под `-race`
+- **THEN** `PendingProposals`, `OpenInboxCount` и `ActiveLeases` заполняются точно
+- **AND** суммарное время post-health запросов существенно меньше суммы всех трех последовательных задержек
+
+### Requirement: Read-only merge-tree conflict precheck before OpenSpec archive in FinishChange
+
+When `FinishChange` (`internal/ctxclient/agent_ops.go`) is called with `opts.Merge == true` and the feature worktree `HEAD` is not already an ancestor of the resolved target base branch (`AlreadyMerged`), `FinishChange` MUST execute a read-only `git merge-tree --write-tree` conflict precheck (`preflightFinishMergeConflicts` in `internal/ctxclient/agent_finish_paths.go`, <= 120 LOC) comparing the target base branch in `mainRoot` against the current worktree `HEAD` BEFORE calling `ArchiveChange` or creating any commit.
+
+If `merge-tree` detects a conflict that cannot be cleanly resolved by semantic 3-way OpenSpec spec merging (`tryResolveSemanticSpecMergeForRefs`), or if `git merge-tree` returns an unexpected execution error, `FinishChange` MUST fail fast immediately before archiving. On fail-fast rejection, `FinishChange` MUST leave `openspec/changes/<slug>/`, `openspec/specs/`, `.ctx/session.json` (`phase`, `spec_slug`, and `spec_sha256`), the feature branch `HEAD`, and `mainRoot` completely untouched, and MUST return an actionable error listing the conflicting file paths and instructing the user or agent to run `ctx agent merge-sync --dir <worktree>`.
+
+When `opts.Merge == false`, `FinishChange` MUST NOT run `preflightFinishMergeConflicts`. When `opts.Merge == true` and the precheck passes, `FinishChange` MUST retain the post-commit `GitMergeTreeCheckRefs` check inside the merge lock prior to `git merge` as defense-in-depth.
+
+#### Scenario: Production file conflict aborts FinishChange before archive and preserves session
+- **GIVEN** a linked feature worktree on `feat/<slug>` in `phase=implement` or `phase=review` with active `openspec/changes/<slug>/`, a pinned `.ctx/session.json`, and a committed edit to a production file (e.g. `internal/app.go`) that conflicts with a newer commit on the target base branch `main`
+- **WHEN** `FinishChange` is invoked with `Merge: true`
+- **THEN** `preflightFinishMergeConflicts` detects the conflict via read-only `git merge-tree --write-tree` and fails fast BEFORE `ArchiveChange` runs
+- **AND** `openspec/changes/<slug>/` remains unarchived, `.ctx/session.json` retains its original `phase`, `spec_slug`, and `spec_sha256`, feature `HEAD` and `main` remain completely clean and unchanged (no `MERGE_HEAD`), and the returned error lists `internal/app.go` and instructs `ctx agent merge-sync --dir <worktree>`
+
+#### Scenario: Clean diverged feature branch passes precheck and merges cleanly
+- **GIVEN** a linked feature worktree on `feat/<slug>` with a committed non-conflicting change diverged from `main` and an active valid `openspec/changes/<slug>/`
+- **WHEN** `FinishChange` is invoked with `CommitMessage` and `Merge: true`
+- **THEN** `preflightFinishMergeConflicts` succeeds without modifying `main` or the feature worktree
+- **AND** `FinishChange` archives OpenSpec, commits the archive, and merges `feat/<slug>` into `main` cleanly (`Merged == true`)
+
+#### Scenario: Already-merged branch skips precheck failure and completes idempotently
+- **GIVEN** a linked feature worktree whose `HEAD` is already an ancestor of `main` and whose change is already archived
+- **WHEN** `FinishChange` is invoked with `Merge: true`
+- **THEN** `preflightFinishMergeConflicts` recognizes the ancestor relationship and returns `nil`
+- **AND** `FinishChange` completes idempotently with `Merged == true` and `AlreadyMerged == true`
+
+#### Scenario: Semantic spec-only conflicts allow clean merge while true spec conflicts fail before archive
+- **GIVEN** a linked feature worktree whose committed `HEAD` conflicts with `main` exclusively in `openspec/specs/<cap>/spec.md`
+- **WHEN** `FinishChange` is invoked with `Merge: true` for (a) non-overlapping requirements that resolve cleanly via `tryResolveSemanticSpecMergeForRefs` and (b) overlapping edits to the same requirement that fail semantic 3-way merge
+- **THEN** case (a) passes `preflightFinishMergeConflicts` and completes semantic merge cleanly
+- **AND** case (b) fails fast before `ArchiveChange`, leaving `openspec/changes/<slug>/` and `.ctx/session.json` untouched with an error citing the conflicting requirement and `ctx agent merge-sync --dir <worktree>`
+
+#### Scenario: FinishChange without Merge skips merge-tree precheck
+- **GIVEN** a linked feature worktree with a committed production file conflicting with `main` and an active `openspec/changes/<slug>/`
+- **WHEN** `FinishChange` is invoked with `CommitMessage` and `Merge: false`
+- **THEN** `preflightFinishMergeConflicts` is skipped and `FinishChange` archives and commits on the feature branch without a merge-conflict error
+
+#### Scenario: Post-commit merge-tree check still guards archive-induced or uncommitted conflicts
+- **GIVEN** a linked feature worktree whose `HEAD` is clean relative to `main`, but whose archive commit or newly committed working-tree edit introduces a conflict with `main`
+- **WHEN** `FinishChange` is invoked with `CommitMessage` and `Merge: true`
+- **THEN** the post-commit `GitMergeTreeCheckRefs` check inside `sdd-merge.lock` catches the conflict before `git merge`
+- **AND** `FinishChange` returns a merge conflict error instructing `ctx agent merge-sync --dir <worktree>` while leaving `main` completely clean and at its previous `HEAD`
+
+### Requirement: Выбор языка спецификаций при инициализации репозитория (ctx init --lang)
+Команда `ctx init` SHALL поддерживать необязательный флаг `--lang` (алиас `--language`) со значениями `ru` или `en`. При указании флага команда MUST валидировать значение до внесения изменений на диск и записывать `language: <lang>` в `openspec/config.yaml` как при создании нового файла, так и при обновлении существующего `openspec/config.yaml` без перезаписи остальных секций.
+
+#### Scenario: Инициализация нового репозитория с флагом --lang ru
+- **GIVEN** новый Git-репозиторий без каталога `openspec/`
+- **WHEN** разработчик запускает `ctx init --dir <repo> --lang ru`
+- **THEN** создается `openspec/config.yaml` с полем `language: ru`, а `InitRepoResult.Language` содержит `"ru"`
+
+#### Scenario: Обновление языка в существующем репозитории без --force
+- **GIVEN** Git-репозиторий с существующим `openspec/config.yaml`, содержащим `canonical_capabilities` и `rules`
+- **WHEN** разработчик запускает `ctx init --dir <repo> --lang ru`
+- **THEN** в `openspec/config.yaml` добавляется или обновляется `language: ru` без потери существующих секций, а шаг `openspec_config` получает статус `updated`
+
+#### Scenario: Неподдерживаемое значение --lang отклоняется до записи файлов
+- **GIVEN** Git-репозиторий
+- **WHEN** разработчик запускает `ctx init --dir <repo> --lang fr`
+- **THEN** команда завершается с ненулевым кодом возврата и понятным сообщением об ошибке, не создавая и не изменяя файлы
+
+### Requirement: Просмотр и переключение языка спецификаций (ctx spec lang / ctx agent spec lang)
+Команды `ctx spec lang` и `ctx agent spec lang` SHALL позволять просмотреть текущий настроенный и эффективный язык из `openspec/config.yaml` (без позиционного аргумента) либо переключить его на `ru` или `en` (с позиционным аргументом).
+
+#### Scenario: Просмотр текущего языка спецификаций
+- **GIVEN** репозиторий с `openspec/config.yaml`, где задано `language: ru`
+- **WHEN** выполняется `ctx agent spec lang --dir <repo>`
+- **THEN** команда выводит текущий язык `ru` и завершается с кодом 0
+
+#### Scenario: Переключение языка спецификаций командой spec lang
+- **GIVEN** репозиторий с `openspec/config.yaml`
+- **WHEN** выполняется `ctx spec lang en --dir <repo>`
+- **THEN** поле `language` в `openspec/config.yaml` обновляется на `en`, а все остальные секции конфигурации сохраняются
+
+### Requirement: Переопределение языка каркаса в ctx agent start и локализация черновика AGENTS.md
+Команда `ctx agent start` SHALL поддерживать необязательный флаг `--lang` (алиас `--language`) для явного выбора языка создаваемого каркаса OpenSpec поверх значения в `openspec/config.yaml`. Генератор черновиков `openspec.GenerateDiscoverDrafts` SHOULD формировать стартовый `AGENTS.md` на языке `cfg.EffectiveLanguage()`.
+
+#### Scenario: Запуск ctx agent start с явным --lang ru
+- **GIVEN** репозиторий без поля `language` в `openspec/config.yaml`
+- **WHEN** агент запускает `ctx agent start demo-feature --why "Тест" --lang ru`
+- **THEN** каркас изменения в `openspec/changes/demo-feature/` создается на русском языке и проходит `ctx agent spec validate`
+
+#### Scenario: Генерация черновика AGENTS.md учитывает language=ru
+- **GIVEN** репозиторий с `openspec/config.yaml`, содержащим `language: ru`
+- **WHEN** вызывается `openspec.GenerateDiscoverDrafts`
+- **THEN** созданный `AGENTS.md` содержит русскоязычные заголовки и инструкции верификации

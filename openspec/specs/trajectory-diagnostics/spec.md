@@ -1,61 +1,61 @@
-# Capability: trajectory-diagnostics
+# Возможность: trajectory-diagnostics
 
-Deterministic diagnosis of agent execution trajectories in `internal/contracts`, detecting repeatable anti-patterns and tracking error recovery versus unresolved root-cause errors.
+Детерминированная диагностика траекторий выполнения агента в `internal/contracts`, выявляющая повторяющиеся антипаттерны и отслеживающая восстановление после ошибок в сравнении с неустраненными первопричинными ошибками.
 
 ## ADDED Requirements
 
-### Requirement: Detect search_loop anti-pattern
+### Requirement: Обнаружение антипаттерна search_loop
 
-`DiagnoseTrajectory` MUST emit a `search_loop` finding whenever 4 or more consecutive `search` events occur without an intervening `edit` or `verify` (or other non-`search` action).
+`DiagnoseTrajectory` MUST формировать замечание `search_loop` всякий раз, когда происходят 4 или более последовательных события `search` без промежуточного действия `edit` или `verify` (или другого действия, отличного от `search`).
 
-#### Scenario: Four or more consecutive search events trigger search_loop
-- **GIVEN** a trajectory containing 4 consecutive events with `ActionKind: "search"`
-- **WHEN** `DiagnoseTrajectory(events)` is called
-- **THEN** `TrajectoryDiagnosis.AntiPatterns` contains a finding with `Kind: "search_loop"` and `Count: 4`
+#### Scenario: Четыре и более последовательных события search вызывают search_loop
+- **GIVEN** траектория, содержащая 4 последовательных события с `ActionKind: "search"`
+- **WHEN** вызывается `DiagnoseTrajectory(events)`
+- **THEN** `TrajectoryDiagnosis.AntiPatterns` содержит замечание с `Kind: "search_loop"` и `Count: 4`
 
-#### Scenario: Three consecutive search events followed by edit do not trigger search_loop
-- **GIVEN** a trajectory containing 3 consecutive `search` events followed by an `edit` event and a `test` event
-- **WHEN** `DiagnoseTrajectory(events)` is called
-- **THEN** `TrajectoryDiagnosis.AntiPatterns` does not contain `search_loop`
+#### Scenario: Три последовательных события search с последующим edit не вызывают search_loop
+- **GIVEN** траектория, содержащая 3 последовательных события `search`, за которыми следуют событие `edit` и событие `test`
+- **WHEN** вызывается `DiagnoseTrajectory(events)`
+- **THEN** `TrajectoryDiagnosis.AntiPatterns` не содержит `search_loop`
 
-### Requirement: Detect reread_churn anti-pattern
+### Requirement: Обнаружение антипаттерна reread_churn
 
-`DiagnoseTrajectory` MUST emit a `reread_churn` finding whenever the same non-empty `Target` is read 3 or more times without an intervening `edit` on that `Target`.
+`DiagnoseTrajectory` MUST формировать замечание `reread_churn` всякий раз, когда один и тот же непустой `Target` читается 3 или более раз без промежуточного события `edit` для этого `Target`.
 
-#### Scenario: Reading the same target three times without edit triggers reread_churn
-- **GIVEN** a trajectory with 3 `read` events targeting `internal/contracts/contracts.go` and no intervening `edit` on that target
-- **WHEN** `DiagnoseTrajectory(events)` is called
-- **THEN** `TrajectoryDiagnosis.AntiPatterns` contains a finding with `Kind: "reread_churn"`, `Target: "internal/contracts/contracts.go"`, and `Count: 3`
+#### Scenario: Трехкратное чтение одного и того же целевого объекта без edit вызывает reread_churn
+- **GIVEN** траектория с 3 событиями `read` для `internal/contracts/contracts.go` без промежуточного события `edit` для этого целевого объекта
+- **WHEN** вызывается `DiagnoseTrajectory(events)`
+- **THEN** `TrajectoryDiagnosis.AntiPatterns` содержит замечание с `Kind: "reread_churn"`, `Target: "internal/contracts/contracts.go"` и `Count: 3`
 
-#### Scenario: Intervening edit resets the reread counter for a target
-- **GIVEN** a trajectory with 2 `read` events on `file.go`, followed by an `edit` on `file.go`, followed by 2 more `read` events on `file.go` and a `verify` event
-- **WHEN** `DiagnoseTrajectory(events)` is called
-- **THEN** `TrajectoryDiagnosis.AntiPatterns` does not contain `reread_churn`
+#### Scenario: Промежуточное событие edit сбрасывает счетчик повторных чтений для целевого объекта
+- **GIVEN** траектория с 2 событиями `read` для `file.go`, затем событием `edit` для `file.go`, затем еще 2 событиями `read` для `file.go` и событием `verify`
+- **WHEN** вызывается `DiagnoseTrajectory(events)`
+- **THEN** `TrajectoryDiagnosis.AntiPatterns` не содержит `reread_churn`
 
-### Requirement: Detect verification_skip anti-pattern
+### Requirement: Обнаружение антипаттерна verification_skip
 
-`DiagnoseTrajectory` MUST emit a `verification_skip` finding whenever at least one `edit` event exists and no `test` or `verify` event occurs after the last `edit`.
+`DiagnoseTrajectory` MUST формировать замечание `verification_skip` всякий раз, когда существует хотя бы одно событие `edit` и после последнего `edit` не происходит ни одного события `test` или `verify`.
 
-#### Scenario: Edit without subsequent test or verify triggers verification_skip
-- **GIVEN** a trajectory ending with an `edit` event (or followed only by `read`/`search`/`tool` events)
-- **WHEN** `DiagnoseTrajectory(events)` is called
-- **THEN** `TrajectoryDiagnosis.AntiPatterns` contains a finding with `Kind: "verification_skip"` referencing the last edit event
+#### Scenario: Событие edit без последующего test или verify вызывает verification_skip
+- **GIVEN** траектория, завершающаяся событием `edit` (или за которым следуют только события `read`/`search`/`tool`)
+- **WHEN** вызывается `DiagnoseTrajectory(events)`
+- **THEN** `TrajectoryDiagnosis.AntiPatterns` содержит замечание с `Kind: "verification_skip"`, ссылающееся на последнее событие `edit`
 
-#### Scenario: Edit followed by test or verify does not trigger verification_skip
-- **GIVEN** a trajectory with an `edit` event followed by a `test` or `verify` event
-- **WHEN** `DiagnoseTrajectory(events)` is called
-- **THEN** `TrajectoryDiagnosis.AntiPatterns` does not contain `verification_skip`
+#### Scenario: Событие edit с последующим test или verify не вызывает verification_skip
+- **GIVEN** траектория с событием `edit`, за которым следует событие `test` или `verify`
+- **WHEN** вызывается `DiagnoseTrajectory(events)`
+- **THEN** `TrajectoryDiagnosis.AntiPatterns` не содержит `verification_skip`
 
-### Requirement: Track error lifecycle and root-cause attribution
+### Requirement: Отслеживание жизненного цикла ошибок и определение первопричины
 
-`DiagnoseTrajectory` MUST track `EffectLabel: "error"` events: when a subsequent `test` or `verify` event succeeds (`EffectLabel: "ok"`) for the same `Target` (or with an empty suite-wide `Target`), matching unresolved errors are marked recovered (`RecoveredErrors++`). Any remaining unresolved errors increment `UnresolvedErrors`, and the last unresolved error's `EventID` is recorded in `RootCauseEventID`.
+`DiagnoseTrajectory` MUST отслеживать события с `EffectLabel: "error"`: когда последующее событие `test` или `verify` завершается успешно (`EffectLabel: "ok"`) для того же `Target` (или с пустым `Target` на уровне всего набора тестов), соответствующие неустраненные ошибки помечаются как восстановленные (`RecoveredErrors++`). Все оставшиеся неустраненные ошибки увеличивают `UnresolvedErrors`, а `EventID` последней неустраненной ошибки записывается в `RootCauseEventID`.
 
-#### Scenario: Error followed by ok test on the same target is marked recovered
-- **GIVEN** a trajectory with an `error` event on `pkg/foo` followed by an `edit` and a `test` event with `EffectLabel: "ok"` on `pkg/foo`
-- **WHEN** `DiagnoseTrajectory(events)` is called
-- **THEN** `RecoveredErrors` is `1`, `UnresolvedErrors` is `0`, and `RootCauseEventID` is empty
+#### Scenario: Ошибка с последующим успешным test для того же целевого объекта помечается как восстановленная
+- **GIVEN** траектория с событием `error` для `pkg/foo`, за которым следуют событие `edit` и событие `test` с `EffectLabel: "ok"` для `pkg/foo`
+- **WHEN** вызывается `DiagnoseTrajectory(events)`
+- **THEN** `RecoveredErrors` равен `1`, `UnresolvedErrors` равен `0`, а `RootCauseEventID` пуст
 
-#### Scenario: Unresolved errors increment UnresolvedErrors and set RootCauseEventID to the last unresolved error
-- **GIVEN** a trajectory with two `error` events (`ev-1`, `ev-2`) on `pkg/foo` and no subsequent `ok` `test` or `verify` event
-- **WHEN** `DiagnoseTrajectory(events)` is called
-- **THEN** `RecoveredErrors` is `0`, `UnresolvedErrors` is `2`, and `RootCauseEventID` is `"ev-2"`
+#### Scenario: Неустраненные ошибки увеличивают UnresolvedErrors и устанавливают RootCauseEventID в последнюю неустраненную ошибку
+- **GIVEN** траектория с двумя событиями `error` (`ev-1`, `ev-2`) для `pkg/foo` без последующего успешного (`ok`) события `test` или `verify`
+- **WHEN** вызывается `DiagnoseTrajectory(events)`
+- **THEN** `RecoveredErrors` равен `0`, `UnresolvedErrors` равен `2`, а `RootCauseEventID` равен `"ev-2"`

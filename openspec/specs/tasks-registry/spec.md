@@ -1,29 +1,31 @@
-## ADDED Requirements
+# Спецификация: tasks-registry
 
-### Requirement: Deterministic Task Registry Generation from OpenSpec Scenarios
-The `internal/openspec` package SHALL generate a deterministic `TaskRegistry` (`tasks.json`) from all `specs/*/spec.md` files in a change directory.
+## Requirements
 
-#### Scenario: Generate deterministic registry from capability specs
-- **GIVEN** an OpenSpec change directory containing one or more `specs/<capability>/spec.md` files with `#### Scenario:` headings
-- **WHEN** `GenerateTaskRegistryFromSpecs(changeDir)` is called
-- **THEN** it MUST return a `TaskRegistry` with `ChangeSlug`, deterministic `SpecSHA256`, and ordered `Scenarios` initialized to status `pending`
-- **AND** repeated calls on unchanged specs MUST produce identical `SpecSHA256` and scenario IDs
+### Requirement: Детерминированная генерация реестра задач из сценариев OpenSpec
+Пакет `internal/openspec` SHALL генерировать детерминированный `TaskRegistry` (`tasks.json`) на основе всех файлов `specs/*/spec.md` в каталоге изменения.
 
-#### Scenario: Reject change directory without capability specs
-- **GIVEN** a change directory with no `specs/*/spec.md` files
-- **WHEN** `GenerateTaskRegistryFromSpecs(changeDir)` is called
-- **THEN** it MUST return a non-nil error
+#### Scenario: Генерация детерминированного реестра из спецификаций возможностей
+- **GIVEN** каталог изменения OpenSpec, содержащий один или несколько файлов `specs/<capability>/spec.md` с заголовками `#### Scenario:`
+- **WHEN** вызывается `GenerateTaskRegistryFromSpecs(changeDir)`
+- **THEN** функция MUST вернуть `TaskRegistry` с полями `ChangeSlug`, детерминированным `SpecSHA256` и упорядоченным списком `Scenarios`, инициализированных в статусе `pending`
+- **AND** повторные вызовы на неизмененных спецификациях MUST возвращать идентичные `SpecSHA256` и идентификаторы сценариев
 
-### Requirement: Atomic Scenario Verification and Append-Only Progress Log
-The `internal/openspec` package SHALL atomically update `tasks.json` and append a `ProgressEntry` line to `progress.jsonl` whenever a scenario verification is recorded.
+#### Scenario: Отклонение каталога изменения без спецификаций возможностей
+- **GIVEN** каталог изменения без файлов `specs/*/spec.md`
+- **WHEN** вызывается `GenerateTaskRegistryFromSpecs(changeDir)`
+- **THEN** функция MUST вернуть ненулевую ошибку
 
-#### Scenario: Record passing and failing scenario verifications
-- **GIVEN** a change directory with an existing `tasks.json` containing a scenario in `pending` status
-- **WHEN** `RecordScenarioVerification` is called with `passed=false` and then with `passed=true`
-- **THEN** `tasks.json` MUST be atomically updated to `failing` and then `passing` with `LastVerifiedAt` and `EvidenceHash`
-- **AND** `progress.jsonl` MUST contain two append-only JSON lines recording `pending -> failing` and `failing -> passing` transitions with `Actor`, `SessionID`, and `Timestamp`
+### Requirement: Атомарная верификация сценариев и append-only журнал прогресса
+Пакет `internal/openspec` SHALL атомарно обновлять `tasks.json` и дописывать строку `ProgressEntry` в `progress.jsonl` при каждой фиксации верификации сценария.
 
-#### Scenario: Reject unknown scenario ID during verification
-- **GIVEN** a change directory with an existing `tasks.json`
-- **WHEN** `RecordScenarioVerification` is called with a `scenarioID` not present in `tasks.json`
-- **THEN** it MUST return a non-nil error without modifying `tasks.json` or `progress.jsonl`
+#### Scenario: Фиксация неуспешных и успешных верификаций сценария
+- **GIVEN** каталог изменения с существующим `tasks.json`, содержащим сценарий в статусе `pending`
+- **WHEN** вызывается `RecordScenarioVerification` сначала с `passed=false`, а затем с `passed=true`
+- **THEN** `tasks.json` MUST атомарно обновиться до `failing`, а затем до `passing` с заполнением `LastVerifiedAt` и `EvidenceHash`
+- **AND** `progress.jsonl` MUST содержать две append-only строки JSON, фиксирующие переходы `pending -> failing` и `failing -> passing` с полями `Actor`, `SessionID` и `Timestamp`
+
+#### Scenario: Отклонение неизвестного идентификатора сценария при верификации
+- **GIVEN** каталог изменения с существующим `tasks.json`
+- **WHEN** вызывается `RecordScenarioVerification` с `scenarioID`, отсутствующим в `tasks.json`
+- **THEN** функция MUST вернуть ненулевую ошибку без изменения `tasks.json` и `progress.jsonl`

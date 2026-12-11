@@ -1,43 +1,43 @@
-# Go 1.25+ Security Hardening Specification
+# Спецификация усиления безопасности Go 1.25+
 
 ## Requirements
 
-### Requirement: OS-level directory confinement for audit spool markers and events
+### Requirement: Изоляция каталогов на уровне ОС для маркеров и событий очереди аудита
 
-`AuditSpool` SHALL use `os.OpenRoot` (closing the root handle via `defer root.Close()`) for reading, writing, and removing files inside `markersDir` and `eventsDir` so that path traversal and symlink escapes are rejected at the OS boundary.
+`AuditSpool` SHALL использовать `os.OpenRoot` (с закрытием дескриптора корня через `defer root.Close()`) для чтения, записи и удаления файлов внутри `markersDir` и `eventsDir`, чтобы обход пути (path traversal) и выход за пределы каталога через символические ссылки отклонялись на границе ОС.
 
-#### Scenario: Path traversal in WritePendingMarker is rejected
-- GIVEN an initialized `AuditSpool`
-- WHEN `WritePendingMarker` is called with an `ActionID` containing path traversal segments (e.g. `../escape`)
-- THEN `WritePendingMarker` returns a non-nil error
-- AND no file is created outside `markersDir`
+#### Scenario: Обход пути в WritePendingMarker отклоняется
+- **GIVEN** инициализированный `AuditSpool`
+- **WHEN** вызывается `WritePendingMarker` с `ActionID`, содержащим сегменты обхода пути (например, `../escape`)
+- **THEN** `WritePendingMarker` возвращает ненулевую ошибку
+- **AND** за пределами `markersDir` не создается никакой файл
 
-#### Scenario: Symlink escape inside markersDir is rejected on read
-- GIVEN an initialized `AuditSpool` and a symlink inside `markersDir` pointing to a file outside `markersDir`
-- WHEN `UnresolvedMarkers` or `ScanUnresolvedMarkers` reads `markersDir`
-- THEN the symlinked file outside `markersDir` is rejected by `os.Root`
-- AND `ScanUnresolvedMarkers` fails closed by blocking sessions
+#### Scenario: Выход через символическую ссылку внутри markersDir отклоняется при чтении
+- **GIVEN** инициализированный `AuditSpool` и символическая ссылка внутри `markersDir`, указывающая на файл за пределами `markersDir`
+- **WHEN** `UnresolvedMarkers` или `ScanUnresolvedMarkers` читает `markersDir`
+- **THEN** файл по символической ссылке за пределами `markersDir` отклоняется механизмом `os.Root`
+- **AND** `ScanUnresolvedMarkers` срабатывает в отказобезопасном режиме (fail-closed), блокируя сессии
 
-#### Scenario: Symlink escape inside eventsDir is rejected on flush
-- GIVEN an initialized `AuditSpool` and a symlink inside `eventsDir` pointing to a file outside `eventsDir`
-- WHEN `FlushOnce` reads `eventsDir`
-- THEN `FlushOnce` returns a non-nil error without reading the target outside `eventsDir`
+#### Scenario: Выход через символическую ссылку внутри eventsDir отклоняется при сбросе очереди
+- **GIVEN** инициализированный `AuditSpool` и символическая ссылка внутри `eventsDir`, указывающая на файл за пределами `eventsDir`
+- **WHEN** `FlushOnce` читает `eventsDir`
+- **THEN** `FlushOnce` возвращает ненулевую ошибку без чтения целевого файла за пределами `eventsDir`
 
-### Requirement: Defense-in-depth cross-origin protection for HTTP API and Web UI
+### Requirement: Эшелонированная защита от межсайтовых запросов для HTTP API и веб-интерфейса
 
-`NewRouter` SHALL attach Go 1.25 `http.NewCrossOriginProtection()` as middleware on the router while preserving existing `X-CSRF-Token` validation for cookie-authenticated sessions.
+`NewRouter` SHALL подключать middleware `http.NewCrossOriginProtection()` из Go 1.25 на маршрутизаторе, сохраняя при этом существующую проверку `X-CSRF-Token` для сессий с аутентификацией по cookie.
 
-#### Scenario: Cross-site POST request is rejected with 403 Forbidden
-- GIVEN a router created by `NewRouter`
-- WHEN a `POST` request arrives with `Sec-Fetch-Site: cross-site`
-- THEN the server responds with HTTP `403 Forbidden`
+#### Scenario: Межсайтовый POST-запрос отклоняется со статусом 403 Forbidden
+- **GIVEN** маршрутизатор, созданный функцией `NewRouter`
+- **WHEN** поступает `POST`-запрос с заголовком `Sec-Fetch-Site: cross-site`
+- **THEN** сервер отвечает HTTP-статусом `403 Forbidden`
 
-#### Scenario: Same-origin POST request is allowed past cross-origin protection
-- GIVEN a router created by `NewRouter`
-- WHEN a `POST` request arrives with `Sec-Fetch-Site: same-origin`
-- THEN `http.CrossOriginProtection` allows the request to reach downstream handlers
+#### Scenario: POST-запрос с того же источника проходит защиту от межсайтовых запросов
+- **GIVEN** маршрутизатор, созданный функцией `NewRouter`
+- **WHEN** поступает `POST`-запрос с заголовком `Sec-Fetch-Site: same-origin`
+- **THEN** `http.CrossOriginProtection` пропускает запрос к нижележащим обработчикам
 
-#### Scenario: Non-browser POST request without Sec-Fetch-Site or Origin is allowed past cross-origin protection
-- GIVEN a router created by `NewRouter`
-- WHEN a `POST` request arrives without `Sec-Fetch-Site` or `Origin` headers
-- THEN `http.CrossOriginProtection` allows the request to reach downstream handlers
+#### Scenario: Небраузерный POST-запрос без Sec-Fetch-Site или Origin проходит защиту от межсайтовых запросов
+- **GIVEN** маршрутизатор, созданный функцией `NewRouter`
+- **WHEN** поступает `POST`-запрос без заголовков `Sec-Fetch-Site` и `Origin`
+- **THEN** `http.CrossOriginProtection` пропускает запрос к нижележащим обработчикам

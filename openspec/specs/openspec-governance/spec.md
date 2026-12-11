@@ -88,43 +88,43 @@
 - **WHEN** вызывается `ctx agent finish <change> --commit "<msg>"`
 - **THEN** команда завершается ошибкой fail-closed до создания коммита и не включает запрещенные или непроверенные файлы в индекс Git
 
-### Requirement: Canonical Capability Taxonomy Validation
-When `openspec/config.yaml` defines a non-empty `canonical_capabilities` list, `openspec.ValidateChange` (`ctx agent spec validate`) SHALL reject any delta specification `openspec/changes/<slug>/specs/<cap>/spec.md` whose `<cap>` is not in `canonical_capabilities` and does not already exist in `openspec/specs/<cap>`, unless `openspec/changes/<slug>/proposal.md` explicitly declares `new_capability: true`.
+### Requirement: Валидация канонической таксономии возможностей
+Когда `openspec/config.yaml` задает непустой список `canonical_capabilities`, `openspec.ValidateChange` (`ctx agent spec validate`) SHALL отклонять любую дельта-спецификацию `openspec/changes/<slug>/specs/<cap>/spec.md`, у которой `<cap>` отсутствует в `canonical_capabilities` и еще не существует в `openspec/specs/<cap>`, если только `openspec/changes/<slug>/proposal.md` явно не объявляет `new_capability: true`.
 
-#### Scenario: Non-canonical new capability without opt-in fails validation
-- **GIVEN** `openspec/config.yaml` declares `canonical_capabilities: [ctx-cli-and-home, openspec-governance]`
-- **AND** `openspec/specs/ad-hoc-fix` does not exist
-- **AND** `openspec/changes/my-fix/proposal.md` does not declare `new_capability: true`
-- **WHEN** `ValidateChange` validates `openspec/changes/my-fix` containing `specs/ad-hoc-fix/spec.md`
-- **THEN** validation returns an issue reporting that `ad-hoc-fix` is not in `canonical_capabilities`
+#### Scenario: Неканоническая новая возможность без явного разрешения не проходит валидацию
+- **GIVEN** `openspec/config.yaml` объявляет `canonical_capabilities: [ctx-cli-and-home, openspec-governance]`
+- **AND** каталог `openspec/specs/ad-hoc-fix` не существует
+- **AND** `openspec/changes/my-fix/proposal.md` не объявляет `new_capability: true`
+- **WHEN** `ValidateChange` валидирует `openspec/changes/my-fix`, содержащее `specs/ad-hoc-fix/spec.md`
+- **THEN** валидация возвращает ошибку о том, что `ad-hoc-fix` отсутствует в `canonical_capabilities`
 
-#### Scenario: Non-canonical new capability with explicit opt-in passes validation
-- **GIVEN** `openspec/config.yaml` declares `canonical_capabilities: [ctx-cli-and-home, openspec-governance]`
-- **AND** `openspec/changes/new-domain/proposal.md` declares `new_capability: true`
-- **WHEN** `ValidateChange` validates `openspec/changes/new-domain` containing `specs/new-domain/spec.md`
-- **THEN** validation succeeds without a canonical capability error
+#### Scenario: Неканоническая новая возможность с явным разрешением проходит валидацию
+- **GIVEN** `openspec/config.yaml` объявляет `canonical_capabilities: [ctx-cli-and-home, openspec-governance]`
+- **AND** `openspec/changes/new-domain/proposal.md` объявляет `new_capability: true`
+- **WHEN** `ValidateChange` валидирует `openspec/changes/new-domain`, содержащее `specs/new-domain/spec.md`
+- **THEN** валидация завершается успешно без ошибки канонической возможности
 
-#### Scenario: Existing capability directory in openspec/specs remains backward compatible
-- **GIVEN** `openspec/config.yaml` declares `canonical_capabilities: [ctx-cli-and-home]`
-- **AND** `openspec/specs/legacy-cap` already exists
-- **WHEN** `ValidateChange` validates `openspec/changes/update-legacy` containing `specs/legacy-cap/spec.md`
-- **THEN** validation succeeds without requiring `new_capability: true`
+#### Scenario: Существующий каталог возможности в openspec/specs сохраняет обратную совместимость
+- **GIVEN** `openspec/config.yaml` объявляет `canonical_capabilities: [ctx-cli-and-home]`
+- **AND** каталог `openspec/specs/legacy-cap` уже существует
+- **WHEN** `ValidateChange` валидирует `openspec/changes/update-legacy`, содержащее `specs/legacy-cap/spec.md`
+- **THEN** валидация завершается успешно без требования `new_capability: true`
 
-### Requirement: Deterministic Brownfield Draft Generation
-`ctx agent discover --generate-drafts` MUST deterministically generate draft `openspec/architecture.yaml` and `AGENTS.md` files from the `DiscoverRepository` report (languages, modules, AST symbol/import graph, and verification commands). Without `--force`, existing files MUST NOT be overwritten. The generated `openspec/architecture.yaml` MUST pass `ValidateArchitecture` and `CheckArchitecture` (`ctx agent arch check`).
+### Requirement: Детерминированная генерация черновиков для brownfield-репозитория
+`ctx agent discover --generate-drafts` MUST детерминированно генерировать черновики `openspec/architecture.yaml` и `AGENTS.md` на основе отчета `DiscoverRepository` (языки, модули, AST-граф символов и импортов, команды верификации). Без флага `--force` существующие файлы MUST NOT перезаписываться. Сгенерированный `openspec/architecture.yaml` MUST проходить `ValidateArchitecture` и `CheckArchitecture` (`ctx agent arch check`).
 
-#### Scenario: Generate drafts on a brownfield repository without existing files
-- **GIVEN** a repository with Go source packages and no `openspec/architecture.yaml` or `AGENTS.md`
-- **WHEN** `ctx agent discover --dir <repo> --generate-drafts` is executed
-- **THEN** `openspec/architecture.yaml` and `AGENTS.md` are created deterministically
-- **AND** `CheckArchitecture` succeeds on the generated `openspec/architecture.yaml`
+#### Scenario: Генерация черновиков в brownfield-репозитории без существующих файлов
+- **GIVEN** репозиторий с пакетами исходного кода Go и без файлов `openspec/architecture.yaml` и `AGENTS.md`
+- **WHEN** выполняется `ctx agent discover --dir <repo> --generate-drafts`
+- **THEN** файлы `openspec/architecture.yaml` и `AGENTS.md` создаются детерминированно
+- **AND** `CheckArchitecture` успешно проходит на сгенерированном `openspec/architecture.yaml`
 
-#### Scenario: Existing files are preserved unless --force is specified
-- **GIVEN** a repository that already contains `openspec/architecture.yaml` and `AGENTS.md`
-- **WHEN** `ctx agent discover --dir <repo> --generate-drafts` is executed without `--force`
-- **THEN** neither file is modified and both are reported as skipped
-- **WHEN** `ctx agent discover --dir <repo> --generate-drafts --force` is executed
-- **THEN** both files are overwritten with freshly generated drafts
+#### Scenario: Существующие файлы сохраняются, если не указан --force
+- **GIVEN** репозиторий, в котором уже есть `openspec/architecture.yaml` и `AGENTS.md`
+- **WHEN** выполняется `ctx agent discover --dir <repo> --generate-drafts` без `--force`
+- **THEN** ни один из файлов не изменяется и оба отображаются в отчете как пропущенные
+- **WHEN** выполняется `ctx agent discover --dir <repo> --generate-drafts --force`
+- **THEN** оба файла перезаписываются заново сгенерированными черновиками
 
 ### Requirement: Аудит каноничности каталогов openspec/specs/ (ctx agent spec audit)
 Функция `openspec.AuditSpecs(root string) (*SpecAuditReport, error)` SHALL читать список `canonical_capabilities` из `openspec/config.yaml`, сканировать каталоги в `openspec/specs/` в детерминированном порядке, классифицировать каждый каталог как `canonical` (присутствует в `canonical_capabilities`) или `non_canonical` (отсутствует в `canonical_capabilities`, кандидат на консолидацию) и подсчитывать количество блоков `### Requirement:` и `#### Scenario:` в `spec.md` с игнорированием заголовков внутри fenced code blocks. Команда `ctx agent spec audit [--dir .] [--json] [--strict]` MUST выводить структурированный отчет в формате JSON при флаге `--json` или в читаемом Markdown/текстовом формате по умолчанию, а при флаге `--strict` MUST завершаться с ошибкой (exit code 1), если обнаружен хотя бы один `non_canonical` каталог.
@@ -141,200 +141,200 @@ When `openspec/config.yaml` defines a non-empty `canonical_capabilities` list, `
 - **THEN** команда выводит отчет и завершается с ненулевым кодом возврата
 - **AND** если все каталоги в `openspec/specs/` являются `canonical`, команда с `--strict` завершается успешно с кодом возврата 0
 
-### Requirement: Detect orphan production code changes without spec updates
+### Requirement: Обнаружение изменений production-кода без обновлений спецификаций
 
-`DetectSpecDrift` SHALL inspect `changedFiles` and identify production code files under `cmd/` or `internal/` (excluding `*_test.go`) that were modified without any companion edit under `openspec/specs/` or `openspec/changes/`.
+`DetectSpecDrift` SHALL проверять `changedFiles` и выявлять файлы production-кода в `cmd/` или `internal/` (исключая `*_test.go`), которые были изменены без сопутствующей правки в `openspec/specs/` или `openspec/changes/`.
 
-#### Scenario: Production code edited without spec updates emits orphan_changes
-- GIVEN `changedFiles` contains `internal/openspec/spec_drift.go` and `cmd/ctx/main.go` and no files under `openspec/specs/` or `openspec/changes/`
-- WHEN `DetectSpecDrift` is called
-- THEN `Status` is `"orphan_changes"`
-- AND `OrphanCodeFiles` contains `cmd/ctx/main.go` and `internal/openspec/spec_drift.go` in sorted order
+#### Scenario: Изменение production-кода без обновлений спецификаций возвращает orphan_changes
+- **GIVEN** `changedFiles` содержит `internal/openspec/spec_drift.go` и `cmd/ctx/main.go` и не содержит файлов в `openspec/specs/` или `openspec/changes/`
+- **WHEN** вызывается `DetectSpecDrift`
+- **THEN** `Status` равен `"orphan_changes"`
+- **AND** `OrphanCodeFiles` содержит `cmd/ctx/main.go` и `internal/openspec/spec_drift.go` в отсортированном порядке
 
-#### Scenario: Production code edited alongside a spec change is clean
-- GIVEN `changedFiles` contains `internal/openspec/spec_drift.go` and `openspec/changes/spec-drift-and-rework-telemetry/specs/spec-drift/spec.md`
-- WHEN `DetectSpecDrift` is called
-- THEN `Status` is `"clean"`
-- AND `OrphanCodeFiles` is empty
+#### Scenario: Изменение production-кода вместе с правкой спецификации считается чистым
+- **GIVEN** `changedFiles` содержит `internal/openspec/spec_drift.go` и `openspec/changes/spec-drift-and-rework-telemetry/specs/spec-drift/spec.md`
+- **WHEN** вызывается `DetectSpecDrift`
+- **THEN** `Status` равен `"clean"`
+- **AND** `OrphanCodeFiles` пуст
 
-#### Scenario: Test-only and non-production edits are clean
-- GIVEN `changedFiles` contains only `internal/openspec/spec_drift_test.go` and `README.md`
-- WHEN `DetectSpecDrift` is called
-- THEN `Status` is `"clean"`
-- AND `OrphanCodeFiles` is empty
+#### Scenario: Изменения только тестов и не-production файлов считаются чистыми
+- **GIVEN** `changedFiles` содержит только `internal/openspec/spec_drift_test.go` и `README.md`
+- **WHEN** вызывается `DetectSpecDrift`
+- **THEN** `Status` равен `"clean"`
+- **AND** `OrphanCodeFiles` пуст
 
-### Requirement: Compute short-term rework churn across a commit window
+### Requirement: Расчет краткосрочного rework-churn по окну коммитов
 
-`ComputeShortTermChurn` SHALL aggregate file edits across `commitFiles`, compute `TotalEdits`, `UniqueFiles`, `ReworkRatio` (fraction of unique files edited at least twice), and return `HighChurnFiles` sorted lexicographically.
+`ComputeShortTermChurn` SHALL агрегировать правки файлов по `commitFiles`, вычислять `TotalEdits`, `UniqueFiles`, `ReworkRatio` (долю уникальных файлов, измененных не менее двух раз) и возвращать `HighChurnFiles` в лексикографическом порядке.
 
-#### Scenario: Repeated edits to the same files produce rework ratio and high-churn list
-- GIVEN a 3-commit window where `internal/a.go` is edited in 3 commits, `internal/b.go` in 2 commits, and `internal/c.go` and `internal/d.go` in 1 commit each
-- WHEN `ComputeShortTermChurn` is called
-- THEN `TotalEdits` is 7
-- AND `UniqueFiles` is 4
-- AND `ReworkRatio` is 0.5
-- AND `HighChurnFiles` is `["internal/a.go", "internal/b.go"]`
+#### Scenario: Повторные правки одних и тех же файлов формируют rework ratio и список high-churn
+- **GIVEN** окно из 3 коммитов, в котором `internal/a.go` изменен в 3 коммитах, `internal/b.go` -- в 2 коммитах, а `internal/c.go` и `internal/d.go` -- по 1 разу
+- **WHEN** вызывается `ComputeShortTermChurn`
+- **THEN** `TotalEdits` равен 7
+- **AND** `UniqueFiles` равен 4
+- **AND** `ReworkRatio` равен 0.5
+- **AND** `HighChurnFiles` равен `["internal/a.go", "internal/b.go"]`
 
-#### Scenario: Empty commit window returns zero churn
-- GIVEN an empty `commitFiles` slice
-- WHEN `ComputeShortTermChurn` is called
-- THEN `TotalEdits` is 0
-- AND `UniqueFiles` is 0
-- AND `ReworkRatio` is 0
-- AND `HighChurnFiles` is empty
+#### Scenario: Пустое окно коммитов возвращает нулевой churn
+- **GIVEN** пустой срез `commitFiles`
+- **WHEN** вызывается `ComputeShortTermChurn`
+- **THEN** `TotalEdits` равен 0
+- **AND** `UniqueFiles` равен 0
+- **AND** `ReworkRatio` равен 0
+- **AND** `HighChurnFiles` пуст
 
-### Requirement: Resolve changed Go files to sorted unique Go packages
+### Requirement: Преобразование измененных Go-файлов в отсортированный список уникальных Go-пакетов
 
-`ResolveChangedGoPackages` SHALL map repository-relative changed `.go` file paths to a sorted, deduplicated slice of Go package patterns (`./<dir>` or `.` for root Go files).
+`ResolveChangedGoPackages` SHALL сопоставлять относительные к корню репозитория пути измененных `.go`-файлов с отсортированным дедуплицированным срезом шаблонов Go-пакетов (`./<dir>` или `.` для корневых Go-файлов).
 
-#### Scenario: Multiple Go files across packages resolve to sorted unique package list
-- GIVEN changed files `internal/api/server.go`, `cmd/ctx/main.go`, and `internal/api/routes.go`
-- WHEN `ResolveChangedGoPackages` is called
-- THEN it returns `[]string{"./cmd/ctx", "./internal/api"}`
+#### Scenario: Несколько Go-файлов в разных пакетах преобразуются в отсортированный список уникальных пакетов
+- **GIVEN** измененные файлы `internal/api/server.go`, `cmd/ctx/main.go` и `internal/api/routes.go`
+- **WHEN** вызывается `ResolveChangedGoPackages`
+- **THEN** функция возвращает `[]string{"./cmd/ctx", "./internal/api"}`
 
-#### Scenario: Leading dot-slash and duplicate paths are normalized
-- GIVEN changed files `./internal/openspec/diff_packages.go` and `internal/openspec/diff_packages_test.go`
-- WHEN `ResolveChangedGoPackages` is called
-- THEN it returns `[]string{"./internal/openspec"}`
+#### Scenario: Ведущий префикс dot-slash и дублирующиеся пути нормализуются
+- **GIVEN** измененные файлы `./internal/openspec/diff_packages.go` и `internal/openspec/diff_packages_test.go`
+- **WHEN** вызывается `ResolveChangedGoPackages`
+- **THEN** функция возвращает `[]string{"./internal/openspec"}`
 
-### Requirement: Escalate to full test run on dependency or contract changes
+### Requirement: Эскалация к полному прогону тестов при изменении зависимостей или контрактов
 
-`ResolveChangedGoPackages` SHALL return `[]string{"./..."}` whenever `go.mod`, `go.sum`, or any file under `internal/contracts/` is present in `changedFiles`.
+`ResolveChangedGoPackages` SHALL возвращать `[]string{"./..."}` всякий раз, когда в `changedFiles` присутствует `go.mod`, `go.sum` или любой файл в `internal/contracts/`.
 
-#### Scenario: Modifying go.mod triggers full package run
-- GIVEN changed files `internal/api/server.go` and `go.mod`
-- WHEN `ResolveChangedGoPackages` is called
-- THEN it returns `[]string{"./..."}`
+#### Scenario: Изменение go.mod запускает полный прогон пакетов
+- **GIVEN** измененные файлы `internal/api/server.go` и `go.mod`
+- **WHEN** вызывается `ResolveChangedGoPackages`
+- **THEN** функция возвращает `[]string{"./..."}`
 
-#### Scenario: Modifying go.sum triggers full package run
-- GIVEN changed files `go.sum`
-- WHEN `ResolveChangedGoPackages` is called
-- THEN it returns `[]string{"./..."}`
+#### Scenario: Изменение go.sum запускает полный прогон пакетов
+- **GIVEN** измененный файл `go.sum`
+- **WHEN** вызывается `ResolveChangedGoPackages`
+- **THEN** функция возвращает `[]string{"./..."}`
 
-#### Scenario: Modifying internal/contracts triggers full package run
-- GIVEN changed files `internal/contracts/types.go` and `docs/guide.md`
-- WHEN `ResolveChangedGoPackages` is called
-- THEN it returns `[]string{"./..."}`
+#### Scenario: Изменение internal/contracts запускает полный прогон пакетов
+- **GIVEN** измененные файлы `internal/contracts/types.go` и `docs/guide.md`
+- **WHEN** вызывается `ResolveChangedGoPackages`
+- **THEN** функция возвращает `[]string{"./..."}`
 
-### Requirement: Ignore documentation-only changes
+### Requirement: Игнорирование изменений, затрагивающих только документацию
 
-`ResolveChangedGoPackages` SHALL ignore changes under `docs/`, `openspec/`, and `README.md`, returning an empty slice when no testable Go packages are affected.
+`ResolveChangedGoPackages` SHALL игнорировать изменения в `docs/`, `openspec/` и `README.md`, возвращая пустой срез, если ни один тестируемый Go-пакет не затронут.
 
-#### Scenario: Documentation-only edits return empty package list
-- GIVEN changed files `docs/architecture.md`, `README.md`, and `openspec/changes/diff-fast-verification/proposal.md`
-- WHEN `ResolveChangedGoPackages` is called
-- THEN it returns an empty slice `[]string{}`
+#### Scenario: Правки только документации возвращают пустой список пакетов
+- **GIVEN** измененные файлы `docs/architecture.md`, `README.md` и `openspec/changes/diff-fast-verification/proposal.md`
+- **WHEN** вызывается `ResolveChangedGoPackages`
+- **THEN** функция возвращает пустой срез `[]string{}`
 
-### Requirement: Block transition to done without an approved acceptance checkpoint
+### Requirement: Блокировка перехода в статус done без утвержденного приемочного чекпоинта
 
-When `PATCH /api/v1/tasks/{id}` requests `status: "done"` on a task whose current status is not `done`, and the request is not an admin `force: true` override, the server MUST check for at least one `action_page` linked to the task with status `answered`. If none exists, the server MUST reject the request with `409 Conflict`.
+Когда `PATCH /api/v1/tasks/{id}` запрашивает `status: "done"` для задачи, чей текущий статус не `done`, и запрос не является административным переопределением `force: true`, сервер MUST проверить наличие хотя бы одной связанной с задачей страницы `action_page` в статусе `answered`. Если таковой нет, сервер MUST отклонить запрос с кодом `409 Conflict`.
 
-#### Scenario: Transition to done without approved checkpoint returns 409 Conflict
-- **GIVEN** an existing task in status `in_review` with no answered `action_page`
-- **WHEN** a member calls `PATCH /api/v1/tasks/{id}` with `status: "done"`
-- **THEN** the server responds with `409 Conflict` and a Russian error message instructing to publish `checkpoint --stage review` and wait for approval
+#### Scenario: Переход в статус done без утвержденного чекпоинта возвращает 409 Conflict
+- **GIVEN** существующая задача в статусе `in_review` без `action_page` в статусе `answered`
+- **WHEN** участник `member` вызывает `PATCH /api/v1/tasks/{id}` со `status: "done"`
+- **THEN** сервер отвечает `409 Conflict` с сообщением об ошибке на русском языке, предписывающим опубликовать `checkpoint --stage review` и дождаться утверждения
 
-#### Scenario: Transition to done with approved checkpoint succeeds with 200 OK
-- **GIVEN** an existing task in status `in_review` with an answered `action_page` linked to that task
-- **WHEN** a member calls `PATCH /api/v1/tasks/{id}` with `status: "done"`
-- **THEN** the server responds with `200 OK` and updates the task status to `done`
+#### Scenario: Переход в статус done с утвержденным чекпоинтом завершается с 200 OK
+- **GIVEN** существующая задача в статусе `in_review` с привязанной к ней `action_page` в статусе `answered`
+- **WHEN** участник `member` вызывает `PATCH /api/v1/tasks/{id}` со `status: "done"`
+- **THEN** сервер отвечает `200 OK` и обновляет статус задачи на `done`
 
-### Requirement: Admin-only force override for transitioning to done
+### Requirement: Принудительное переопределение перехода в done только для администратора
 
-`PATCH /api/v1/tasks/{id}` MUST accept an optional `force: true` field that bypasses the acceptance checkpoint gate ONLY when the authenticated actor has role `admin`.
+`PATCH /api/v1/tasks/{id}` MUST поддерживать опциональное поле `force: true`, которое обходит гейт приемочного чекпоинта ТОЛЬКО когда аутентифицированный актор имеет роль `admin`.
 
-#### Scenario: Admin with force=true bypasses checkpoint gate
-- **GIVEN** an existing task in status `in_review` with no answered `action_page`
-- **WHEN** an `admin` actor calls `PATCH /api/v1/tasks/{id}` with `status: "done"` and `force: true`
-- **THEN** the server responds with `200 OK` and updates the task status to `done`
+#### Scenario: Администратор с force=true обходит гейт чекпоинта
+- **GIVEN** существующая задача в статусе `in_review` без `action_page` в статусе `answered`
+- **WHEN** актор с ролью `admin` вызывает `PATCH /api/v1/tasks/{id}` со `status: "done"` и `force: true`
+- **THEN** сервер отвечает `200 OK` и обновляет статус задачи на `done`
 
-#### Scenario: Non-admin with force=true is rejected with 409 Conflict
-- **GIVEN** an existing task in status `in_review` with no answered `action_page`
-- **WHEN** a non-admin (`member`) actor calls `PATCH /api/v1/tasks/{id}` with `status: "done"` and `force: true`
-- **THEN** the server responds with `409 Conflict`
+#### Scenario: Не-администратор с force=true отклоняется с 409 Conflict
+- **GIVEN** существующая задача в статусе `in_review` без `action_page` в статусе `answered`
+- **WHEN** актор без роли администратора (`member`) вызывает `PATCH /api/v1/tasks/{id}` со `status: "done"` и `force: true`
+- **THEN** сервер отвечает `409 Conflict`
 
-### Requirement: CLI ctx agent close supports --force flag
+### Requirement: Поддержка флага --force в CLI ctx agent close
 
-`ctx agent close` MUST support a `--force` boolean flag that includes `force: true` in the `PATCH /api/v1/tasks/{id}` payload.
+`ctx agent close` MUST поддерживать булев флаг `--force`, добавляющий `force: true` в тело запроса `PATCH /api/v1/tasks/{id}`.
 
-#### Scenario: ctx agent close --force sends force=true in PATCH body
-- **GIVEN** a git repository with a commit and a CTX Hub task
-- **WHEN** `ctx agent close --task <id> --summary "Done" --force` is executed
-- **THEN** the CLI sends `PATCH /api/v1/tasks/{id}` with `force: true` in the JSON payload
+#### Scenario: ctx agent close --force отправляет force=true в теле PATCH
+- **GIVEN** Git-репозиторий с коммитом и задача в CTX Hub
+- **WHEN** выполняется `ctx agent close --task <id> --summary "Done" --force`
+- **THEN** CLI отправляет `PATCH /api/v1/tasks/{id}` с полем `force: true` в JSON-полезной нагрузке
 
-### Requirement: Blind review bundle strips executor notes and agent chain-of-thought
+### Requirement: Слепой пакет ревью удаляет заметки исполнителя и цепочку рассуждений агента
 
-`BuildBlindReviewBundle` MUST exclude `ExecutorNotes` and `AgentCoT` from the returned `BlindReviewBundle` and record `"executor_notes"` and/or `"agent_cot"` in `StrippedFields` whenever those inputs are non-empty.
+`BuildBlindReviewBundle` MUST исключать `ExecutorNotes` и `AgentCoT` из возвращаемого `BlindReviewBundle` и записывать `"executor_notes"` и/или `"agent_cot"` в `StrippedFields` всякий раз, когда соответствующие входные поля непусты.
 
-#### Scenario: Executor notes and agent CoT are stripped and recorded
-- **GIVEN** a `BlindReviewInput` with non-empty `SpecMarkdown`, `GitDiff`, `ExecutorNotes`, and `AgentCoT`
-- **WHEN** `BuildBlindReviewBundle(in)` is called
-- **THEN** it returns a `BlindReviewBundle` whose JSON serialization contains neither the `ExecutorNotes` nor `AgentCoT` content, and `StrippedFields` equals `["executor_notes", "agent_cot"]`
+#### Scenario: Заметки исполнителя и CoT агента удаляются и фиксируются
+- **GIVEN** структура `BlindReviewInput` с непустыми `SpecMarkdown`, `GitDiff`, `ExecutorNotes` и `AgentCoT`
+- **WHEN** вызывается `BuildBlindReviewBundle(in)`
+- **THEN** возвращается `BlindReviewBundle`, чья JSON-сериализация не содержит ни содержимого `ExecutorNotes`, ни `AgentCoT`, а `StrippedFields` равно `["executor_notes", "agent_cot"]`
 
-#### Scenario: Clean input without executor notes or CoT has empty StrippedFields
-- **GIVEN** a `BlindReviewInput` with non-empty `SpecMarkdown` and `GitDiff`, and empty `ExecutorNotes` and `AgentCoT`
-- **WHEN** `BuildBlindReviewBundle(in)` is called
-- **THEN** it returns a `BlindReviewBundle` with an empty `StrippedFields` slice
+#### Scenario: Чистые входные данные без заметок исполнителя и CoT дают пустой StrippedFields
+- **GIVEN** структура `BlindReviewInput` с непустыми `SpecMarkdown` и `GitDiff` и пустыми `ExecutorNotes` и `AgentCoT`
+- **WHEN** вызывается `BuildBlindReviewBundle(in)`
+- **THEN** возвращается `BlindReviewBundle` с пустым срезом `StrippedFields`
 
-### Requirement: Blind review bundle requires non-empty spec and git diff
+### Requirement: Слепой пакет ревью требует непустую спецификацию и git diff
 
-`BuildBlindReviewBundle` MUST reject inputs with empty or whitespace-only `SpecMarkdown` (`ErrEmptySpecMarkdown`), empty or whitespace-only `GitDiff` (`ErrEmptyGitDiff`), or a malformed `SpecSHA256` (`ErrInvalidSpecSHA256`).
+`BuildBlindReviewBundle` MUST отклонять входные данные с пустым или состоящим только из пробелов `SpecMarkdown` (`ErrEmptySpecMarkdown`), пустым или состоящим только из пробелов `GitDiff` (`ErrEmptyGitDiff`) или некорректно сформированным `SpecSHA256` (`ErrInvalidSpecSHA256`).
 
-#### Scenario: Empty SpecMarkdown is rejected
-- **GIVEN** a `BlindReviewInput` with empty or whitespace-only `SpecMarkdown` and non-empty `GitDiff`
-- **WHEN** `BuildBlindReviewBundle(in)` is called
-- **THEN** it returns an error wrapping `ErrEmptySpecMarkdown`
+#### Scenario: Пустой SpecMarkdown отклоняется
+- **GIVEN** структура `BlindReviewInput` с пустым или состоящим только из пробелов `SpecMarkdown` и непустым `GitDiff`
+- **WHEN** вызывается `BuildBlindReviewBundle(in)`
+- **THEN** функция возвращает ошибку, оборачивающую `ErrEmptySpecMarkdown`
 
-#### Scenario: Empty GitDiff is rejected
-- **GIVEN** a `BlindReviewInput` with non-empty `SpecMarkdown` and empty or whitespace-only `GitDiff`
-- **WHEN** `BuildBlindReviewBundle(in)` is called
-- **THEN** it returns an error wrapping `ErrEmptyGitDiff`
+#### Scenario: Пустой GitDiff отклоняется
+- **GIVEN** структура `BlindReviewInput` с непустым `SpecMarkdown` и пустым или состоящим только из пробелов `GitDiff`
+- **WHEN** вызывается `BuildBlindReviewBundle(in)`
+- **THEN** функция возвращает ошибку, оборачивающую `ErrEmptyGitDiff`
 
-### Requirement: Blind review bundle produces a deterministic audit SHA-256
+### Requirement: Слепой пакет ревью формирует детерминированный аудитный SHA-256
 
-`BuildBlindReviewBundle` MUST compute a deterministic 64-character lowercase hex `BundleSHA256` over the sanitized review payload (`SpecMarkdown`, `SpecSHA256`, `GitDiff`, and normalized `ChangedFiles`), independent of `ChangedFiles` input order or stripped `ExecutorNotes`/`AgentCoT` content.
+`BuildBlindReviewBundle` MUST вычислять детерминированный 64-символьный `BundleSHA256` в нижнем hex-регистре по санитизированной полезной нагрузке ревью (`SpecMarkdown`, `SpecSHA256`, `GitDiff` и нормализованному `ChangedFiles`), независимо от порядка элементов в `ChangedFiles` и содержимого удаленных `ExecutorNotes`/`AgentCoT`.
 
-#### Scenario: Identical sanitized content produces identical BundleSHA256
-- **GIVEN** two `BlindReviewInput` values with identical `SpecMarkdown` and `GitDiff`, the same `ChangedFiles` in different orders, and different `ExecutorNotes` and `AgentCoT` values
-- **WHEN** `BuildBlindReviewBundle` is called on both inputs
-- **THEN** both returned `BlindReviewBundle` values have the exact same 64-character hex `BundleSHA256`
+#### Scenario: Идентичное санитизированное содержимое дает идентичный BundleSHA256
+- **GIVEN** два значения `BlindReviewInput` с одинаковыми `SpecMarkdown` и `GitDiff`, одинаковым набором `ChangedFiles` в разном порядке и различными значениями `ExecutorNotes` и `AgentCoT`
+- **WHEN** для обоих входных наборов вызывается `BuildBlindReviewBundle`
+- **THEN** оба возвращенных значения `BlindReviewBundle` имеют точно такой же 64-символьный hex `BundleSHA256`
 
-### Requirement: Verified critical and high findings remain blocking
+### Requirement: Подтвержденные критические и высокие замечания остаются блокирующими
 
-`ApplyFixGuidedVerificationFilter` MUST mark `critical` and `high` findings as `verified` and count them in `BlockingCount` and `VerifiedCount` when `Verified` is `true` and `CounterfactualTest` is non-empty.
+`ApplyFixGuidedVerificationFilter` MUST помечать замечания уровня `critical` и `high` как `verified` и учитывать их в `BlockingCount` и `VerifiedCount`, когда `Verified` равно `true`, а `CounterfactualTest` непуст.
 
-#### Scenario: Verified critical finding with counterfactual test remains blocking
-- **GIVEN** a `ReviewFinding` from `Blind Hunter` with `Severity: "critical"`, `Verified: true`, and a non-empty `CounterfactualTest`
-- **WHEN** `ApplyFixGuidedVerificationFilter` is called
-- **THEN** the returned finding has `VerificationStatus` equal to `"verified"`, `BlockingCount` is `1`, `VerifiedCount` is `1`, and `DowngradedCount` is `0`
+#### Scenario: Подтвержденное критическое замечание с контрфактическим тестом остается блокирующим
+- **GIVEN** запись `ReviewFinding` от `Blind Hunter` с `Severity: "critical"`, `Verified: true` и непустым `CounterfactualTest`
+- **WHEN** вызывается `ApplyFixGuidedVerificationFilter`
+- **THEN** возвращенное замечание имеет `VerificationStatus`, равный `"verified"`, `BlockingCount` равен `1`, `VerifiedCount` равен `1`, а `DowngradedCount` равен `0`
 
-#### Scenario: Verified high finding with counterfactual test remains blocking
-- **GIVEN** a `ReviewFinding` from `Edge Case Hunter` with `Severity: "high"`, `Verified: true`, and a non-empty `CounterfactualTest`
-- **WHEN** `ApplyFixGuidedVerificationFilter` is called
-- **THEN** the returned finding has `VerificationStatus` equal to `"verified"`, `BlockingCount` is `1`, `VerifiedCount` is `1`, and `DowngradedCount` is `0`
+#### Scenario: Подтвержденное высокое замечание с контрфактическим тестом остается блокирующим
+- **GIVEN** запись `ReviewFinding` от `Edge Case Hunter` с `Severity: "high"`, `Verified: true` и непустым `CounterfactualTest`
+- **WHEN** вызывается `ApplyFixGuidedVerificationFilter`
+- **THEN** возвращенное замечание имеет `VerificationStatus`, равный `"verified"`, `BlockingCount` равен `1`, `VerifiedCount` равен `1`, а `DowngradedCount` равен `0`
 
-### Requirement: Unverified critical and high findings are downgraded to advisory
+### Requirement: Неподтвержденные критические и высокие замечания понижаются до рекомендательных
 
-`ApplyFixGuidedVerificationFilter` MUST downgrade `critical` and `high` findings to `unverified_advisory` and increment `DowngradedCount` without incrementing `BlockingCount` whenever `Verified` is `false` or `CounterfactualTest` is empty or whitespace-only.
+`ApplyFixGuidedVerificationFilter` MUST понижать замечания уровня `critical` и `high` до `unverified_advisory` и увеличивать `DowngradedCount` без увеличения `BlockingCount` всякий раз, когда `Verified` равно `false` либо `CounterfactualTest` пуст или состоит только из пробелов.
 
-#### Scenario: Unverified critical finding is downgraded
-- **GIVEN** a `ReviewFinding` with `Severity: "critical"`, `Verified: false`, and a non-empty `CounterfactualTest`
-- **WHEN** `ApplyFixGuidedVerificationFilter` is called
-- **THEN** the returned finding has `VerificationStatus` equal to `"unverified_advisory"`, `BlockingCount` is `0`, `VerifiedCount` is `0`, and `DowngradedCount` is `1`
+#### Scenario: Неподтвержденное критическое замечание понижается
+- **GIVEN** запись `ReviewFinding` с `Severity: "critical"`, `Verified: false` и непустым `CounterfactualTest`
+- **WHEN** вызывается `ApplyFixGuidedVerificationFilter`
+- **THEN** возвращенное замечание имеет `VerificationStatus`, равный `"unverified_advisory"`, `BlockingCount` равен `0`, `VerifiedCount` равен `0`, а `DowngradedCount` равен `1`
 
-#### Scenario: High finding without counterfactual test is downgraded even if Verified is true
-- **GIVEN** a `ReviewFinding` with `Severity: "high"`, `Verified: true`, and an empty or whitespace-only `CounterfactualTest`
-- **WHEN** `ApplyFixGuidedVerificationFilter` is called
-- **THEN** the returned finding has `VerificationStatus` equal to `"unverified_advisory"`, `BlockingCount` is `0`, `VerifiedCount` is `0`, and `DowngradedCount` is `1`
+#### Scenario: Высокое замечание без контрфактического теста понижается, даже если Verified равно true
+- **GIVEN** запись `ReviewFinding` с `Severity: "high"`, `Verified: true` и пустым или состоящим только из пробелов `CounterfactualTest`
+- **WHEN** вызывается `ApplyFixGuidedVerificationFilter`
+- **THEN** возвращенное замечание имеет `VerificationStatus`, равный `"unverified_advisory"`, `BlockingCount` равен `0`, `VerifiedCount` равен `0`, а `DowngradedCount` равен `1`
 
-### Requirement: Medium and low findings pass through without verification requirement
+### Requirement: Замечания уровня medium и low проходят без требования верификации
 
-`ApplyFixGuidedVerificationFilter` MUST mark `medium` and `low` findings as `not_required` and MUST NOT count them as blocking, verified, or downgraded.
+`ApplyFixGuidedVerificationFilter` MUST помечать замечания уровня `medium` и `low` как `not_required` и MUST NOT учитывать их как блокирующие, подтвержденные или пониженные.
 
-#### Scenario: Medium and low findings receive not_required status
-- **GIVEN** `ReviewFinding` entries with `Severity: "medium"` and `Severity: "low"`
-- **WHEN** `ApplyFixGuidedVerificationFilter` is called
-- **THEN** both returned findings have `VerificationStatus` equal to `"not_required"`, and `BlockingCount`, `VerifiedCount`, and `DowngradedCount` are all `0`
+#### Scenario: Замечания medium и low получают статус not_required
+- **GIVEN** записи `ReviewFinding` с `Severity: "medium"` и `Severity: "low"`
+- **WHEN** вызывается `ApplyFixGuidedVerificationFilter`
+- **THEN** оба возвращенных замечания имеют `VerificationStatus`, равный `"not_required"`, а `BlockingCount`, `VerifiedCount` и `DowngradedCount` равны `0`
 
 ### Requirement: Пакетная архивация вмерженных изменений из openspec/changes/
 Процесс сопровождения `openspec/` MUST архивировать в `openspec/changes/archive/YYYY-MM-DD-<change>/` только те изменения из `openspec/changes/`, чья реализация подтверждена в истории `main` (`git log main`). При архивации все дельта-требования MUST быть слиты в канонические спецификации `openspec/specs/<canonical>/spec.md` без сохранения сырых заголовков `## ADDED|MODIFIED|REMOVED Requirements`, а после архивации всех изменений, использовавших grandfathered-исключения, соответствующие временные записи SHOULD быть удалены из `canonical_capabilities` в `openspec/config.yaml`. Изменения без подтвержденной реализации в `main` MUST NOT архивироваться.
@@ -455,54 +455,119 @@ When `PATCH /api/v1/tasks/{id}` requests `status: "done"` on a task whose curren
 - **WHEN** выполняются `make check` и `ctx agent arch check --dir .`
 - **THEN** `golangci-lint run ./...`, `govulncheck ./...`, `go vet ./...`, `go test -race ./...`, `go test -race -tags pagesgen ./scripts`, `ctx agent spec validate --dir .` и `ctx agent arch check --dir .` завершаются с кодом возврата `0`
 
-### Requirement: Change Name Path Traversal Guard
-`internal/openspec/openspec.go` MUST provide a shared `validateChangeName(name string) error` helper that rejects empty or whitespace-only names, `"archive"`, `"."`, `".."`, names containing `/` or `\`, and names containing ASCII control characters (`< 0x20` or `0x7f`). `ValidateChange`, `ArchiveChange`, and `ChangeSpecBundle` MUST call `validateChangeName` before constructing filesystem paths or performing any filesystem read or rename operation.
+### Requirement: Защита от обхода пути (path traversal) в имени изменения
+`internal/openspec/openspec.go` MUST предоставлять общую вспомогательную функцию `validateChangeName(name string) error`, отклоняющую пустые или состоящие только из пробелов имена, `"archive"`, `"."`, `".."`, имена с `/` или `\`, а также имена с управляющими ASCII-символами (`< 0x20` или `0x7f`). Функции `ValidateChange`, `ArchiveChange` и `ChangeSpecBundle` MUST вызывать `validateChangeName` до построения путей файловой системы и до любых операций чтения или переименования.
 
-#### Scenario: Path traversal and reserved change names are rejected
-- **GIVEN** a repository root containing valid files in `openspec/changes/` and `openspec/specs/`
-- **WHEN** `ValidateChange`, `ArchiveChange`, or `ChangeSpecBundle` is called with `changeName` set to `"../specs"`, `"archive"`, `"."`, `".."`, `"nested/change"`, or `"win\\change"`
-- **THEN** `ValidateChange` returns a validation issue rejecting the invalid change name without reading outside `openspec/changes/`
-- **AND** `ArchiveChange` returns an error without modifying or renaming any directory
-- **AND** `ChangeSpecBundle` returns `("", "", false)`
+#### Scenario: Имена с обходом пути и зарезервированные имена изменений отклоняются
+- **GIVEN** корень репозитория с валидными файлами в `openspec/changes/` и `openspec/specs/`
+- **WHEN** `ValidateChange`, `ArchiveChange` или `ChangeSpecBundle` вызываются с `changeName`, равным `"../specs"`, `"archive"`, `"."`, `".."`, `"nested/change"` или `"win\\change"`
+- **THEN** `ValidateChange` возвращает ошибку валидации, отклоняющую некорректное имя изменения без чтения за пределами `openspec/changes/`
+- **AND** `ArchiveChange` возвращает ошибку без изменения или переименования каталогов
+- **AND** `ChangeSpecBundle` возвращает `("", "", false)`
 
-#### Scenario: Control characters and empty change names are rejected
-- **GIVEN** a repository root
-- **WHEN** `ValidateChange`, `ArchiveChange`, or `ChangeSpecBundle` is called with `changeName` set to `""`, `"   "`, `"bad\x00name"`, `"bad\nname"`, or `"bad\x7fname"`
-- **THEN** `validateChangeName` returns an error and all three entrypoints fail closed without touching the filesystem
+#### Scenario: Управляющие символы и пустые имена изменений отклоняются
+- **GIVEN** корень репозитория
+- **WHEN** `ValidateChange`, `ArchiveChange` или `ChangeSpecBundle` вызываются с `changeName`, равным `""`, `"   "`, `"bad\x00name"`, `"bad\nname"` или `"bad\x7fname"`
+- **THEN** `validateChangeName` возвращает ошибку, и все три точки входа завершаются в режиме fail-closed без обращения к файловой системе
 
-#### Scenario: Valid kebab-case change names are accepted
-- **GIVEN** a valid OpenSpec change directory `openspec/changes/feat-valid-1`
-- **WHEN** `ValidateChange` and `ChangeSpecBundle` are called with `changeName = "feat-valid-1"`
-- **THEN** `validateChangeName` returns `nil` and normal validation and spec bundling proceed
+#### Scenario: Валидные имена изменений в kebab-case принимаются
+- **GIVEN** валидный каталог изменения OpenSpec `openspec/changes/feat-valid-1`
+- **WHEN** `ValidateChange` и `ChangeSpecBundle` вызываются с `changeName = "feat-valid-1"`
+- **THEN** `validateChangeName` возвращает `nil`, и выполняются стандартная валидация и сборка бандла спецификации
 
-### Requirement: Shared Memoized Glob Matching for Project Scope and CtxIgnore
-`matchGlob` in `internal/openspec/ctxignore.go` MUST memoize segment recursion over `(patIdx, tgtIdx)` using a `[2]int` DP cache so patterns containing multiple `**` segments execute in polynomial time without exponential backtracking. `matchGlobPath` in `internal/openspec/project_scope.go` MUST delegate glob matching to the shared memoized `matchGlob` so `archive_paths` and `ignore_paths` accurately match recursive wildcard globs (such as `docs/**/*.md`, `**/*.bak`, and multi-`**` patterns) while preserving directory-prefix matching for bare directory rules.
+### Requirement: Общее мемоизированное сопоставление glob-шаблонов для Project Scope и CtxIgnore
+Функция `matchGlob` в `internal/openspec/ctxignore.go` MUST мемоизировать рекурсию по сегментам `(patIdx, tgtIdx)` с помощью DP-кэша `[2]int`, чтобы шаблоны с несколькими сегментами `**` выполнялись за полиномиальное время без экспоненциального перебора. Функция `matchGlobPath` в `internal/openspec/project_scope.go` MUST делегировать сопоставление glob-шаблонов в общую мемоизированную функцию `matchGlob`, чтобы `archive_paths` и `ignore_paths` точно сопоставляли рекурсивные маски (например, `docs/**/*.md`, `**/*.bak` и шаблоны с несколькими `**`), сохраняя сопоставление по префиксу каталога для правил без масок.
 
-#### Scenario: Project scope matches recursive wildcard globs accurately
-- **GIVEN** an OpenSpec `Config` with `ArchivePaths: ["docs/**/*.md", "a/**/b/**/*.txt"]` and `IgnorePaths: ["**/*.bak", "tmp/"]`
-- **WHEN** `IsArchivedOrIgnoredPath` evaluates `"docs/guide/intro.md"`, `"docs/readme.md"`, `"a/x/y/b/z/notes.txt"`, `"nested/dir/cache.bak"`, `"tmp/file.go"`, and `"docs/guide/intro.txt"`
-- **THEN** the first five paths return `true`
-- **AND** `"docs/guide/intro.txt"` returns `false`
+#### Scenario: Область проекта точно сопоставляет рекурсивные wildcard-шаблоны
+- **GIVEN** структура OpenSpec `Config` с `ArchivePaths: ["docs/**/*.md", "a/**/b/**/*.txt"]` и `IgnorePaths: ["**/*.bak", "tmp/"]`
+- **WHEN** `IsArchivedOrIgnoredPath` проверяет `"docs/guide/intro.md"`, `"docs/readme.md"`, `"a/x/y/b/z/notes.txt"`, `"nested/dir/cache.bak"`, `"tmp/file.go"` и `"docs/guide/intro.txt"`
+- **THEN** для первых пяти путей возвращается `true`
+- **AND** для `"docs/guide/intro.txt"` возвращается `false`
 
-#### Scenario: Multi-double-star globs complete in polynomial time without backtracking blowup
-- **GIVEN** a pattern with many consecutive `**` segments such as `"**/**/**/**/**/**/**/**/nonexistent.md"` and a deep non-matching target path of 30 segments
-- **WHEN** `matchGlob` and `IsArchivedOrIgnoredPath` evaluate the pattern against the target path
-- **THEN** both return `false` deterministically in polynomial time without hanging
+#### Scenario: Шаблоны с множеством двойных звездочек выполняются за полиномиальное время без зависания
+- **GIVEN** шаблон со множеством подряд идущих сегментов `**`, например `"**/**/**/**/**/**/**/**/nonexistent.md"`, и глубокий несовпадающий путь из 30 сегментов
+- **WHEN** `matchGlob` и `IsArchivedOrIgnoredPath` сопоставляют шаблон с путем
+- **THEN** обе функции детерминированно возвращают `false` за полиномиальное время без зависания
 
-### Requirement: CommonMark Fence Parity Across OpenSpec Markdown Scanners
-`GenerateTaskRegistryFromSpecs` (`internal/openspec/tasks_registry.go`), `countRequirementsAndScenarios` (`internal/openspec/spec_audit.go`), and `ParseSpecInvariants` (`internal/openspec/invariant_spec.go`) MUST reuse the CommonMark-compliant `parseFenceOpen` and `isFenceClose` helpers from `internal/openspec/openspec.go` so headings inside fenced code blocks -- including backtick fences, tilde (`~~~`) fences, and inner 3-backtick blocks nested inside 4-backtick fences -- are ignored consistently, and single-line inline backtick spans do not open a fence.
+### Requirement: Единообразная обработка CommonMark-блоков кода во всех сканерах Markdown OpenSpec
+Функции `GenerateTaskRegistryFromSpecs` (`internal/openspec/tasks_registry.go`), `countRequirementsAndScenarios` (`internal/openspec/spec_audit.go`) и `ParseSpecInvariants` (`internal/openspec/invariant_spec.go`) MUST переиспользовать совместимые с CommonMark хелперы `parseFenceOpen` и `isFenceClose` из `internal/openspec/openspec.go`, чтобы заголовки внутри блоков кода -- включая обратные кавычки, тильды (`~~~`) и вложенные 3-кавычковые блоки внутри 4-кавычковых -- игнорировались единообразно, а однострочные инлайн-фрагменты в обратных кавычках не открывали блок кода.
 
-#### Scenario: Task registry ignores scenarios inside fenced and nested code blocks
-- **GIVEN** a change spec `specs/openspec-governance/spec.md` containing one real `#### Scenario: Real scenario` and fake `#### Scenario: Fake scenario` lines inside both a 3-backtick fence and a 4-backtick fence enclosing inner 3-backtick markers
-- **WHEN** `GenerateTaskRegistryFromSpecs` generates `tasks.json`
-- **THEN** the resulting `TaskRegistry.Scenarios` contains only `"Real scenario"` and excludes every fenced fake scenario
+#### Scenario: Реестр задач игнорирует сценарии внутри блоков кода и вложенных блоков
+- **GIVEN** спецификация изменения `specs/openspec-governance/spec.md`, содержащая один реальный `#### Scenario: Real scenario` и фиктивные строки `#### Scenario: Fake scenario` внутри 3-кавычкового блока и внутри 4-кавычкового блока с вложенными 3-кавычковыми маркерами
+- **WHEN** `GenerateTaskRegistryFromSpecs` формирует `tasks.json`
+- **THEN** результирующий список `TaskRegistry.Scenarios` содержит только `"Real scenario"` и исключает все фиктивные сценарии из блоков кода
 
-#### Scenario: Spec audit ignores requirements and scenarios inside nested 4-backtick fences
-- **GIVEN** a capability spec containing 1 real requirement with 1 real scenario plus a 4-backtick fenced example containing inner 3-backtick fences and fake `### Requirement:` and `#### Scenario:` lines
-- **WHEN** `AuditSpecs` scans the repository
-- **THEN** the capability entry reports `Requirements == 1` and `Scenarios == 1`
+#### Scenario: Аудит спецификаций игнорирует требования и сценарии внутри вложенных 4-кавычковых блоков кода
+- **GIVEN** спецификация возможности с 1 реальным требованием, 1 реальным сценарием и примером в 4-кавычковом блоке с вложенными 3-кавычковыми маркерами и фиктивными строками `### Requirement:` и `#### Scenario:`
+- **WHEN** `AuditSpecs` сканирует репозиторий
+- **THEN** запись возможности содержит `Requirements == 1` и `Scenarios == 1`
 
-#### Scenario: Invariant parser ignores invariants inside nested 4-backtick fences
-- **GIVEN** OpenSpec Markdown containing 1 real `#### Invariant: Real invariant` and a fake `#### Invariant: Fenced invariant` inside a 4-backtick fence enclosing inner 3-backtick markers
-- **WHEN** `ParseSpecInvariants` parses the Markdown
-- **THEN** it returns exactly 1 invariant titled `"Real invariant"` and ignores the fenced invariant
+#### Scenario: Парсер инвариантов игнорирует инварианты внутри вложенных 4-кавычковых блоков кода
+- **GIVEN** документ OpenSpec Markdown с 1 реальным `#### Invariant: Real invariant` и фиктивным `#### Invariant: Fenced invariant` внутри 4-кавычкового блока с вложенными 3-кавычковыми маркерами
+- **WHEN** `ParseSpecInvariants` разбирает Markdown
+- **THEN** возвращается ровно 1 инвариант с названием `"Real invariant"`, а фиктивный инвариант внутри блока кода игнорируется
+
+### Requirement: Настраиваемый язык спецификаций в openspec/config.yaml
+Конфигурация `openspec/config.yaml` SHALL поддерживать необязательное поле `language` со значениями `ru` или `en` (без учета регистра и пробелов). При отсутствии поля `language` система MUST сохранять обратную совместимость с эффективным языком `en`, а при указании неподдерживаемого значения валидатор MUST возвращать ошибку валидации с указанием `openspec/config.yaml`.
+
+#### Scenario: Загрузка и нормализация поддерживаемого языка
+- **GIVEN** в репозитории присутствует `openspec/config.yaml` с полем `language: RU`
+- **WHEN** вызывается `openspec.LoadConfig`
+- **THEN** поле `Config.Language` нормализуется к `"ru"`, а `EffectiveLanguage()` возвращает `"ru"`
+
+#### Scenario: Отсутствующее поле language сохраняет обратную совместимость
+- **GIVEN** в репозитории присутствует `openspec/config.yaml` без поля `language`
+- **WHEN** вызываются `openspec.LoadConfig` и `openspec.ValidateAllActive`
+- **THEN** валидация конфигурации проходит без ошибок, а `EffectiveLanguage()` возвращает `"en"`
+
+#### Scenario: Неподдерживаемый язык отклоняется валидатором
+- **GIVEN** в `openspec/config.yaml` указано `language: de`
+- **WHEN** выполняется `openspec.ValidateAllActive` или `openspec.ValidateChange`
+- **THEN** возвращается ошибка валидации для `openspec/config.yaml` с перечислением поддерживаемых значений `ru` и `en`
+
+### Requirement: Валидация соответствия языка текста спецификаций
+Если в `openspec/config.yaml` явно задан `language` (`ru` или `en`), валидатор OpenSpec SHALL проверять соответствие языка прозы спецификаций настроенному значению в активных дельта-спецификациях (`ValidateChange`) и в базовых спецификациях `openspec/specs/*/spec.md` (`ValidateAllActive`). При анализе языка валидатор MUST игнорировать блоки кода, инлайн-идентификаторы в обратных кавычках, URL, аббревиатуры в верхнем регистре и обязательные структурные маркеры OpenSpec (`ADDED`, `MODIFIED`, `REMOVED`, `Requirements`, `Requirement`, `Scenario`, глаголы RFC 2119 и `GIVEN`/`WHEN`/`THEN`/`AND`).
+
+#### Scenario: Русскоязычная спецификация с техническими терминами проходит проверку при language=ru
+- **GIVEN** в `openspec/config.yaml` задано `language: ru`
+- **WHEN** валидируется спецификация на русском языке с глаголами `SHALL`/`MUST`, условиями `GIVEN`/`WHEN`/`THEN` и идентификаторами в обратных кавычках
+- **THEN** `ValidateSpecLanguage` не возвращает ошибок
+
+#### Scenario: Англоязычная спецификация отклоняется при language=ru
+- **GIVEN** в `openspec/config.yaml` задано `language: ru`
+- **WHEN** валидируется спецификация, текст требований и сценариев которой написан на английском языке
+- **THEN** `ValidateChange` и `ValidateAllActive` возвращают ошибку несоответствия языка для этого файла спецификации
+
+#### Scenario: Русскоязычная спецификация отклоняется при language=en
+- **GIVEN** в `openspec/config.yaml` задано `language: en`
+- **WHEN** валидируется спецификация, текст требований и сценариев которой написан на русском языке
+- **THEN** `ValidateChange` и `ValidateAllActive` возвращают ошибку несоответствия языка для этого файла спецификации
+
+### Requirement: Безопасное обновление языка в openspec/config.yaml
+Функция `openspec.SetConfigLanguage` SHALL валидировать переданный код языка (`ru` или `en`) и обновлять или добавлять поле `language:` в `openspec/config.yaml`, сохраняя существующие секции `schema`, `base_branch`, `canonical_capabilities`, `context`, `rules` и комментарии.
+
+#### Scenario: Переключение языка в существующем openspec/config.yaml сохраняет все остальные секции
+- **GIVEN** в `openspec/config.yaml` определены `schema`, `canonical_capabilities`, `context` и `rules` без поля `language`
+- **WHEN** вызывается `openspec.SetConfigLanguage(repoRoot, "ru")`
+- **THEN** в файл записывается `language: ru`, а все существующие секции и комментарии остаются нетронутыми
+
+### Requirement: Локализованный каркас изменений OpenSpec и распознавание плейсхолдеров
+Генератор каркаса изменений (`ScaffoldOpenSpecChange` / `ScaffoldOpenSpecChangeWithLang`) SHALL формировать `proposal.md`, `design.md`, `tasks.md` и `specs/<cap>/spec.md` на языке `ru` или `en` в соответствии с явным параметром или полем `language` в `openspec/config.yaml`, сохраняя обязательные структурные маркеры OpenSpec. Функция `openspec.IsScaffoldSpecPlaceholder` MUST распознавать нетронутые шаблоны-заглушки на обоих языках (`ru` и `en`).
+
+#### Scenario: Создание каркаса изменения при language=ru
+- **GIVEN** в `openspec/config.yaml` установлено `language: ru`
+- **WHEN** вызывается `ScaffoldOpenSpecChange` для нового изменения
+- **THEN** созданные `proposal.md`, `design.md`, `tasks.md` и `specs/<cap>/spec.md` содержат русскоязычный шаблон, проходят `ValidateChange` без ошибок и распознаются функцией `IsScaffoldSpecPlaceholder`
+
+#### Scenario: Создание каркаса изменения при language=en
+- **GIVEN** в `openspec/config.yaml` установлено `language: en` или поле `language` отсутствует
+- **WHEN** вызывается `ScaffoldOpenSpecChange` для нового изменения
+- **THEN** созданные файлы содержат англоязычный шаблон, проходят `ValidateChange` без ошибок и распознаются функцией `IsScaffoldSpecPlaceholder`
+
+### Requirement: Единый русский язык базовых спецификаций репозитория sdd-harness
+В репозитории `sdd-harness` файл `openspec/config.yaml` SHALL задавать `language: ru`, а все базовые спецификации в `openspec/specs/*/spec.md` MUST быть переведены на русский язык без потери требований и сценариев и проходить `ctx agent spec validate --dir .`.
+
+#### Scenario: Полная валидация переведенных базовых спецификаций
+- **GIVEN** в `openspec/config.yaml` установлено `language: ru` и все файлы `openspec/specs/*/spec.md` переведены на русский язык
+- **WHEN** выполняется `ctx agent spec validate --dir .`
+- **THEN** команда завершается с кодом 0 и выводит `openspec validation OK`

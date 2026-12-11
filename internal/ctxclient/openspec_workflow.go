@@ -124,18 +124,37 @@ func ListOpenSpecChanges(repoRoot string) ([]OpenSpecChangeInfo, error) {
 }
 
 // ScaffoldOpenSpecChange создает валидную директорию изменения OpenSpec с файлами
-// proposal.md, design.md, tasks.md и specs/<capability>/spec.md.
+// proposal.md, design.md, tasks.md и specs/<capability>/spec.md на языке из openspec/config.yaml.
 func ScaffoldOpenSpecChange(repoRoot, rawSlug, rawCapability, title, why string) (string, error) {
+	return ScaffoldOpenSpecChangeWithLang(repoRoot, rawSlug, rawCapability, title, why, "")
+}
+
+// ScaffoldOpenSpecChangeWithLang создает валидную директорию изменения OpenSpec с локализованными
+// шаблонами на языке langOverride (если задан) или openspec/config.yaml (ru/en, по умолчанию en).
+func ScaffoldOpenSpecChangeWithLang(repoRoot, rawSlug, rawCapability, title, why, langOverride string) (string, error) {
 	slug := NormalizeSlug(rawSlug)
 	if slug == "" {
 		return "", errors.New("change slug is required")
 	}
+	lang, err := openspec.NormalizeLanguage(langOverride)
+	if err != nil {
+		return "", err
+	}
+	cfg, cfgErr := openspec.LoadConfig(repoRoot)
+	if lang == "" {
+		if cfgErr == nil && cfg != nil {
+			lang = cfg.EffectiveLanguage()
+		} else {
+			lang = openspec.LanguageEN
+		}
+	}
+
 	capName := NormalizeSlug(rawCapability)
 	if capName == "" {
 		capName = inferCapabilityFromExistingSpecs(repoRoot, slug)
 	}
 	if capName == "" {
-		if cfg, err := openspec.LoadConfig(repoRoot); err == nil && len(cfg.CanonicalCapabilities) > 0 {
+		if cfgErr == nil && cfg != nil && len(cfg.CanonicalCapabilities) > 0 {
 			capName = NormalizeSlug(cfg.CanonicalCapabilities[0])
 		}
 	}
@@ -148,7 +167,11 @@ func ScaffoldOpenSpecChange(repoRoot, rawSlug, rawCapability, title, why string)
 	}
 	why = strings.TrimSpace(why)
 	if why == "" {
-		why = "Introduce capability " + capName + " following Spec-Driven Development."
+		if lang == openspec.LanguageRU {
+			why = "Добавить возможность " + capName + " в рамках Spec-Driven Development."
+		} else {
+			why = "Introduce capability " + capName + " following Spec-Driven Development."
+		}
 	}
 
 	changeDir := filepath.Join(repoRoot, "openspec", "changes", slug)
@@ -163,10 +186,108 @@ func ScaffoldOpenSpecChange(repoRoot, rawSlug, rawCapability, title, why string)
 	// Убеждаемся, что openspec/config.yaml существует, чтобы ValidateAllActive проходила в новых репозиториях.
 	cfgPath := filepath.Join(repoRoot, "openspec", "config.yaml")
 	if _, err := os.Stat(cfgPath); os.IsNotExist(err) {
-		_ = os.WriteFile(cfgPath, []byte("schema: spec-driven\n"), 0o644)
+		cfgContent := "schema: spec-driven\n"
+		if strings.TrimSpace(langOverride) != "" {
+			cfgContent += "language: " + lang + "\n"
+		}
+		_ = os.WriteFile(cfgPath, []byte(cfgContent), 0o644)
 	}
 
-	proposal := fmt.Sprintf(`# Proposal: %s
+	proposal, design, tasks, spec := renderScaffoldTemplates(lang, capName, title, why)
+
+	files := map[string]string{
+		filepath.Join(changeDir, "proposal.md"): proposal,
+		filepath.Join(changeDir, "design.md"):   design,
+		filepath.Join(changeDir, "tasks.md"):    tasks,
+		filepath.Join(specDir, "spec.md"):       spec,
+	}
+	for p, content := range files {
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			return "", err
+		}
+	}
+	issues := openspec.ValidateChange(repoRoot, slug)
+	if strings.TrimSpace(langOverride) != "" {
+		issues = append(issues, openspec.ValidateSpecLanguage(filepath.ToSlash(filepath.Join("openspec", "changes", slug, "specs", capName, "spec.md")), spec, lang)...)
+	}
+	if len(issues) > 0 {
+		return "", fmt.Errorf("scaffolded change failed validation: %s", issues[0].String())
+	}
+	return changeDir, nil
+}
+
+func renderScaffoldTemplates(lang, capName, title, why string) (proposal, design, tasks, spec string) {
+	if lang == openspec.LanguageRU {
+		proposal = fmt.Sprintf(`# Предложение: %s
+
+## Why
+
+%s
+
+## What Changes
+
+- Добавить возможность %s для %s.
+
+## Boundaries & Constraints
+
+- **Always:** Сохранять существующие инварианты, границы безопасности и детерминированные проверки верификации.
+- **Ask First:** Любое изменение публичного контракта, расширение скоупа или несовместимая миграция требуют явного подтверждения человека.
+- **Never:** Обходить гейты SDD, допускать утечку секретов или молча менять утвержденные требования.
+
+## Non-Goals
+
+- Изменения за пределами области %s.
+`, title, why, capName, title, capName)
+
+		design = fmt.Sprintf(`# Дизайн: %s
+
+## Architecture
+
+Опишите границы компонентов, контракты и хранение данных для %s.
+
+## Code Map
+
+- `+"`<path>`"+` -- роль и планируемое изменение для %s.
+
+## Spec Change Log
+
+<!-- Append-only: фиксировать причину правки, измененный раздел, предотвращенное ошибочное состояние и инструкции KEEP. -->
+
+## Review Triage Log
+
+<!-- Append-only: фиксировать счетчики триажа (intent_gap, bad_spec, patch, defer, reject) и закрытые замечания. -->
+
+## Verification Strategy
+
+- Автоматизированные модульные и интеграционные тесты, покрывающие каждый сценарий OpenSpec.
+`, title, capName, capName)
+
+		tasks = fmt.Sprintf(`# Задачи: %s
+
+## Фаза 1: Реализация
+
+- [ ] **1.1 Реализовать базовое поведение %s**
+  - Реализовать возможность согласно specs/%s/spec.md.
+- [ ] **1.2 Добавить автоматизированные тесты и верифицировать**
+  - Проверить все сценарии командой go test -race ./...
+`, title, capName, capName)
+
+		spec = fmt.Sprintf(`# Capability: %s
+
+## ADDED Requirements
+
+### Requirement: %s
+Система SHALL реализовать %s в соответствии с данным изменением.
+
+#### Scenario: Основной сценарий выполняется успешно
+- **GIVEN** необходимые входные данные настроены
+- **WHEN** выполняется сценарий %s
+- **THEN** система формирует ожидаемый проверенный результат
+`, capName, title, title, capName)
+		return proposal, design, tasks, spec
+	}
+
+	proposal = fmt.Sprintf(`# Proposal: %s
 
 ## Why
 
@@ -187,7 +308,7 @@ func ScaffoldOpenSpecChange(repoRoot, rawSlug, rawCapability, title, why string)
 - Changes outside the %s capability scope.
 `, title, why, capName, title, capName)
 
-	design := fmt.Sprintf(`# Design: %s
+	design = fmt.Sprintf(`# Design: %s
 
 ## Architecture
 
@@ -210,7 +331,7 @@ Describe component boundaries, contracts, and persistence for %s.
 - Automated unit and integration tests covering every OpenSpec scenario.
 `, title, capName, capName)
 
-	tasks := fmt.Sprintf(`# Tasks: %s
+	tasks = fmt.Sprintf(`# Tasks: %s
 
 ## Phase 1: Implementation
 
@@ -220,7 +341,7 @@ Describe component boundaries, contracts, and persistence for %s.
   - Verify all scenarios with go test -race ./...
 `, title, capName, capName)
 
-	spec := fmt.Sprintf(`# Capability: %s
+	spec = fmt.Sprintf(`# Capability: %s
 
 ## ADDED Requirements
 
@@ -232,22 +353,7 @@ The system SHALL implement %s as specified in this change.
 - **WHEN** the %s workflow is executed
 - **THEN** the system produces the expected verified result
 `, capName, title, title, capName)
-
-	files := map[string]string{
-		filepath.Join(changeDir, "proposal.md"): proposal,
-		filepath.Join(changeDir, "design.md"):   design,
-		filepath.Join(changeDir, "tasks.md"):    tasks,
-		filepath.Join(specDir, "spec.md"):       spec,
-	}
-	for p, content := range files {
-		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
-			return "", err
-		}
-	}
-	if issues := openspec.ValidateChange(repoRoot, slug); len(issues) > 0 {
-		return "", fmt.Errorf("scaffolded change failed validation: %s", issues[0].String())
-	}
-	return changeDir, nil
+	return proposal, design, tasks, spec
 }
 
 // ParseTasks извлекает все задачи с чекбоксами Markdown из content.

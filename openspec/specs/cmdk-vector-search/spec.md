@@ -1,17 +1,17 @@
-# Spec: cmdk-vector-search
+# Спецификация: cmdk-vector-search
 
 ## Requirements
 
-### Requirement: Hybrid Exact and Semantic Search in Cmd+K
-The `/api/v1/ui/search` endpoint MUST combine exact PostgreSQL substring matches with semantic vector search results from OpenViking (`viking://`) for queries of at least 3 characters, while degrading gracefully if OpenViking is unavailable or exceeds its latency budget.
+### Requirement: Гибридный точный и семантический поиск в Cmd+K
+Эндпоинт `/api/v1/ui/search` MUST объединять точные совпадения по подстроке из PostgreSQL с результатами семантического векторного поиска из OpenViking (`viking://`) для запросов длиной не менее 3 символов, при этом корректно деградируя, если OpenViking недоступен или превышает бюджет задержки.
 
-#### Scenario: Hybrid results returned for conceptual query
-- **GIVEN** an authenticated user opens `Cmd+K` and enters a conceptual query of at least 3 characters (e.g., "secret scanning fail closed")
-- **WHEN** the client requests `GET /api/v1/ui/search?q=secret+scanning+fail+closed`
-- **THEN** the server queries PostgreSQL exact matches and OpenViking semantic search concurrently
-- **AND** returns HTTP 200 containing both `exact` and `semantic` items deduplicated by canonical target.
+#### Scenario: Гибридные результаты возвращаются для концептуального запроса
+- **GIVEN** аутентифицированный пользователь открывает `Cmd+K` и вводит концептуальный запрос длиной не менее 3 символов (например, "secret scanning fail closed")
+- **WHEN** клиент запрашивает `GET /api/v1/ui/search?q=secret+scanning+fail+closed`
+- **THEN** сервер конкурентно запрашивает точные совпадения из PostgreSQL и семантический поиск из OpenViking
+- **AND** возвращает HTTP 200, содержащий как элементы `exact`, так и `semantic`, дедуплицированные по канонической цели.
 
-#### Scenario: Graceful degradation on OpenViking timeout
-- **GIVEN** OpenViking is unreachable or does not respond within the 300ms search budget
-- **WHEN** the client requests `GET /api/v1/ui/search?q=authentication+flow`
-- **THEN** the server returns HTTP 200 with exact PostgreSQL matches and marks the response as degraded without returning a 5xx error.
+#### Scenario: Корректная деградация при таймауте OpenViking
+- **GIVEN** OpenViking недоступен или не отвечает в пределах бюджета поиска 300ms
+- **WHEN** клиент запрашивает `GET /api/v1/ui/search?q=authentication+flow`
+- **THEN** сервер возвращает HTTP 200 с точными совпадениями из PostgreSQL и помечает ответ как деградированный без возврата ошибки 5xx.
