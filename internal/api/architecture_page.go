@@ -13,6 +13,31 @@ import (
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
 
+func buildArchQueryURL(basePath, repoParam, view, stack string, drifted bool, container string) string {
+	u, err := url.Parse(basePath)
+	if err != nil || u.Path == "" {
+		u = &url.URL{Path: "/architecture"}
+	}
+	q := u.Query()
+	if strings.TrimSpace(repoParam) != "" && u.Path == "/architecture" {
+		q.Set("repo", strings.TrimSpace(repoParam))
+	}
+	if strings.TrimSpace(view) != "" {
+		q.Set("view", strings.TrimSpace(view))
+	}
+	if strings.TrimSpace(stack) != "" {
+		q.Set("stack", strings.TrimSpace(stack))
+	}
+	if drifted {
+		q.Set("drifted", "1")
+	}
+	if strings.TrimSpace(container) != "" {
+		q.Set("container", strings.TrimSpace(container))
+	}
+	u.RawQuery = q.Encode()
+	return u.RequestURI()
+}
+
 func registerArchitecturePageRoutes(r chi.Router, deps Dependencies) {
 	r.Get("/architecture", func(w http.ResponseWriter, req *http.Request) {
 		ctx := req.Context()
@@ -21,301 +46,377 @@ func registerArchitecturePageRoutes(r chi.Router, deps Dependencies) {
 			renderLoginPage(w, ctx)
 			return
 		}
-		stackFilter := strings.ToLower(strings.TrimSpace(req.URL.Query().Get("stack")))
-		driftedOnly := req.URL.Query().Get("drifted") == "1" || strings.EqualFold(req.URL.Query().Get("drifted"), "true")
-		requestedView := strings.ToLower(strings.TrimSpace(req.URL.Query().Get("view")))
 		requestedRepo := resolveActiveRepo(req)
+		renderArchitecturePage(w, req, deps, res, requestedRepo, "/architecture")
+	})
+}
 
-		allRepos, err := deps.Repo.ListRepositories(ctx)
-		if err != nil {
-			renderErrorPage(w, req, deps, http.StatusInternalServerError, "")
-			return
+func renderArchitecturePage(w http.ResponseWriter, req *http.Request, deps Dependencies, res *authResult, requestedRepo, basePath string) {
+	ctx := req.Context()
+	stackFilter := strings.ToLower(strings.TrimSpace(req.URL.Query().Get("stack")))
+	driftedOnly := req.URL.Query().Get("drifted") == "1" || strings.EqualFold(req.URL.Query().Get("drifted"), "true")
+	requestedView := strings.ToLower(strings.TrimSpace(req.URL.Query().Get("view")))
+	containerFilter := strings.TrimSpace(req.URL.Query().Get("container"))
+
+	repoQueryParam := ""
+	if basePath == "/architecture" {
+		repoQueryParam = requestedRepo
+	}
+
+	allRepos, err := deps.Repo.ListRepositories(ctx)
+	if err != nil {
+		renderErrorPage(w, req, deps, http.StatusInternalServerError, "")
+		return
+	}
+
+	stackCounts := make(map[string]int)
+	var filteredNodes []store.RepositoryRecord
+	var filteredEdges []store.RepoDependency
+	var cards []views.ArchRepoCard
+	usedByMap := make(map[string][]views.ArchRepoDep)
+	totalEdges := 0
+	driftedEdges := 0
+
+	allDeps, err := deps.Repo.ListAllRepoDependencies(ctx)
+	if err != nil {
+		renderErrorPage(w, req, deps, http.StatusInternalServerError, "")
+		return
+	}
+	allDepsByRepo := make(map[string][]store.RepoDependency, len(allRepos))
+	for _, d := range allDeps {
+		allDepsByRepo[d.ConsumerRepoID] = append(allDepsByRepo[d.ConsumerRepoID], d)
+		usedByMap[d.ProviderRepoID] = append(usedByMap[d.ProviderRepoID], views.ArchRepoDep{
+			ProviderRepoID: d.ConsumerRepoID,
+			ContractSlug:   d.ContractSlug,
+			ContractURL:    CanonicalSpecURLForRepo(d.ProviderRepoID, d.ContractSlug, allRepos),
+			Drifted:        d.Drifted,
+		})
+	}
+
+	scopedRepoIDs := map[string]bool{}
+	if requestedRepo != "" {
+		scope := parseActiveScope(requestedRepo)
+		if scope.Kind == "project" {
+			repoResolver := newRepoScopeResolver(ctx, deps.Repo)
+			for _, repo := range allRepos {
+				if repoResolver.repoMatchesProject(repo.RepoID, scope.Value) {
+					scopedRepoIDs[repo.RepoID] = true
+				}
+			}
+		} else {
+			scopedRepoIDs[requestedRepo] = true
+			for _, d := range allDepsByRepo[requestedRepo] {
+				if p := strings.TrimSpace(d.ProviderRepoID); p != "" {
+					scopedRepoIDs[p] = true
+				}
+			}
+			for _, u := range usedByMap[requestedRepo] {
+				if c := strings.TrimSpace(u.ProviderRepoID); c != "" {
+					scopedRepoIDs[c] = true
+				}
+			}
 		}
+	}
 
-		stackCounts := make(map[string]int)
-		var filteredNodes []store.RepositoryRecord
-		var filteredEdges []store.RepoDependency
-		var cards []views.ArchRepoCard
-		usedByMap := make(map[string][]views.ArchRepoDep)
-		totalEdges := 0
-		driftedEdges := 0
+	buildFilterURL := func(stack string, drifted bool) string {
+		return buildArchQueryURL(basePath, repoQueryParam, requestedView, stack, drifted, containerFilter)
+	}
 
-		allDeps, err := deps.Repo.ListAllRepoDependencies(ctx)
-		if err != nil {
-			renderErrorPage(w, req, deps, http.StatusInternalServerError, "")
-			return
+	scopedTotalRepos := 0
+	repoOptions := make([]views.ArchRepoOption, 0, len(allRepos))
+	for _, repo := range allRepos {
+		label := repo.DisplayName
+		if label == "" {
+			label = repo.RepoID
 		}
-		allDepsByRepo := make(map[string][]store.RepoDependency, len(allRepos))
-		for _, d := range allDeps {
-			allDepsByRepo[d.ConsumerRepoID] = append(allDepsByRepo[d.ConsumerRepoID], d)
-			usedByMap[d.ProviderRepoID] = append(usedByMap[d.ProviderRepoID], views.ArchRepoDep{
-				ProviderRepoID: d.ConsumerRepoID,
+		repoOptions = append(repoOptions, views.ArchRepoOption{
+			RepoID: repo.RepoID,
+			Label:  label,
+			URL:    CanonicalRepoArchitectureURLForRepo(repo.RepoID, allRepos),
+		})
+		if requestedRepo != "" && !scopedRepoIDs[repo.RepoID] {
+			continue
+		}
+		scopedTotalRepos++
+		if repo.Stack != "" {
+			stackCounts[strings.ToLower(repo.Stack)]++
+		}
+		depsList := allDepsByRepo[repo.RepoID]
+		repoDrifted := 0
+		var depViews []views.ArchRepoDep
+		for _, d := range depsList {
+			if requestedRepo != "" && (!scopedRepoIDs[d.ConsumerRepoID] || !scopedRepoIDs[d.ProviderRepoID]) {
+				continue
+			}
+			totalEdges++
+			if d.Drifted {
+				driftedEdges++
+				repoDrifted++
+			}
+			pinnedShort := d.PinnedSHA256
+			if len(pinnedShort) > 12 {
+				pinnedShort = pinnedShort[:12]
+			}
+			depViews = append(depViews, views.ArchRepoDep{
+				ProviderRepoID: d.ProviderRepoID,
 				ContractSlug:   d.ContractSlug,
+				ContractURL:    CanonicalSpecURLForRepo(d.ProviderRepoID, d.ContractSlug, allRepos),
+				PinnedShort:    pinnedShort,
 				Drifted:        d.Drifted,
 			})
 		}
-
-		scopedRepoIDs := map[string]bool{}
-		if requestedRepo != "" {
-			scope := parseActiveScope(requestedRepo)
-			if scope.Kind == "project" {
-				repoResolver := newRepoScopeResolver(ctx, deps.Repo)
-				for _, repo := range allRepos {
-					if repoResolver.repoMatchesProject(repo.RepoID, scope.Value) {
-						scopedRepoIDs[repo.RepoID] = true
-					}
-				}
-			} else {
-				scopedRepoIDs[requestedRepo] = true
-				for _, d := range allDepsByRepo[requestedRepo] {
-					if p := strings.TrimSpace(d.ProviderRepoID); p != "" {
-						scopedRepoIDs[p] = true
-					}
-				}
-				for _, u := range usedByMap[requestedRepo] {
-					if c := strings.TrimSpace(u.ProviderRepoID); c != "" {
-						scopedRepoIDs[c] = true
-					}
-				}
-			}
+		if stackFilter != "" && strings.ToLower(repo.Stack) != stackFilter {
+			continue
 		}
-
-		buildFilterURL := func(stack string, drifted bool) string {
-			q := url.Values{}
-			if requestedRepo != "" {
-				q.Set("repo", requestedRepo)
-			}
-			if requestedView != "" {
-				q.Set("view", requestedView)
-			}
-			if stack != "" {
-				q.Set("stack", stack)
-			}
-			if drifted {
-				q.Set("drifted", "1")
-			}
-			if len(q) == 0 {
-				return "/architecture"
-			}
-			return "/architecture?" + q.Encode()
+		if driftedOnly && repoDrifted == 0 {
+			continue
 		}
-
-		scopedTotalRepos := 0
-		repoOptions := make([]views.ArchRepoOption, 0, len(allRepos))
-		for _, repo := range allRepos {
-			label := repo.DisplayName
-			if label == "" {
-				label = repo.RepoID
-			}
-			repoOptions = append(repoOptions, views.ArchRepoOption{
-				RepoID: repo.RepoID,
-				Label:  label,
-				URL:    "/architecture?repo=" + url.QueryEscape(repo.RepoID),
-			})
-			if requestedRepo != "" && !scopedRepoIDs[repo.RepoID] {
-				continue
-			}
-			scopedTotalRepos++
-			if repo.Stack != "" {
-				stackCounts[strings.ToLower(repo.Stack)]++
-			}
-			depsList := allDepsByRepo[repo.RepoID]
-			repoDrifted := 0
-			var depViews []views.ArchRepoDep
+		filteredNodes = append(filteredNodes, repo)
+		if requestedRepo == "" {
+			filteredEdges = append(filteredEdges, depsList...)
+		} else {
 			for _, d := range depsList {
-				if requestedRepo != "" && (!scopedRepoIDs[d.ConsumerRepoID] || !scopedRepoIDs[d.ProviderRepoID]) {
-					continue
-				}
-				totalEdges++
-				if d.Drifted {
-					driftedEdges++
-					repoDrifted++
-				}
-				pinnedShort := d.PinnedSHA256
-				if len(pinnedShort) > 12 {
-					pinnedShort = pinnedShort[:12]
-				}
-				depViews = append(depViews, views.ArchRepoDep{
-					ProviderRepoID: d.ProviderRepoID,
-					ContractSlug:   d.ContractSlug,
-					PinnedShort:    pinnedShort,
-					Drifted:        d.Drifted,
-				})
-			}
-			if stackFilter != "" && strings.ToLower(repo.Stack) != stackFilter {
-				continue
-			}
-			if driftedOnly && repoDrifted == 0 {
-				continue
-			}
-			filteredNodes = append(filteredNodes, repo)
-			if requestedRepo == "" {
-				filteredEdges = append(filteredEdges, depsList...)
-			} else {
-				for _, d := range depsList {
-					if scopedRepoIDs[d.ConsumerRepoID] && scopedRepoIDs[d.ProviderRepoID] {
-						filteredEdges = append(filteredEdges, d)
-					}
+				if scopedRepoIDs[d.ConsumerRepoID] && scopedRepoIDs[d.ProviderRepoID] {
+					filteredEdges = append(filteredEdges, d)
 				}
 			}
-			shaShort := repo.ArchitectureSHA256
-			if len(shaShort) > 12 {
-				shaShort = shaShort[:12]
-			}
-			displayName := repo.DisplayName
-			if displayName == "" {
-				displayName = repo.RepoID
-			}
-			cards = append(cards, views.ArchRepoCard{
-				RepoID:        repo.RepoID,
-				DisplayName:   displayName,
-				DefaultBranch: repo.DefaultBranch,
-				Kind:          repo.Kind,
-				Stack:         repo.Stack,
-				ArchSHAShort:  shaShort,
-				Dependencies:  depViews,
-				UsedBy:        usedByMap[repo.RepoID],
-				DriftedCount:  repoDrifted,
-			})
 		}
-
-		stacks := make([]views.ArchStackTab, 0, len(stackCounts))
-		for s, cnt := range stackCounts {
-			stacks = append(stacks, views.ArchStackTab{
-				Name:  s,
-				Count: cnt,
-				URL:   buildFilterURL(s, false),
-			})
+		shaShort := repo.ArchitectureSHA256
+		if len(shaShort) > 12 {
+			shaShort = shaShort[:12]
 		}
-		sort.Slice(stacks, func(i, j int) bool {
-			return stacks[i].Name < stacks[j].Name
+		displayName := repo.DisplayName
+		if displayName == "" {
+			displayName = repo.RepoID
+		}
+		cards = append(cards, views.ArchRepoCard{
+			RepoID:        repo.RepoID,
+			DisplayName:   displayName,
+			DefaultBranch: repo.DefaultBranch,
+			Kind:          repo.Kind,
+			Stack:         repo.Stack,
+			ArchSHAShort:  shaShort,
+			ArchURL:       CanonicalRepoArchitectureURLForRepo(repo.RepoID, allRepos),
+			SpecsURL:      "/specs?repo=" + url.QueryEscape(repo.RepoID),
+			Dependencies:  depViews,
+			UsedBy:        usedByMap[repo.RepoID],
+			DriftedCount:  repoDrifted,
 		})
+	}
 
-		actorName := strings.TrimSpace(res.Actor.Name)
-		if actorName == "" {
-			actorName = res.Actor.ID
+	stacks := make([]views.ArchStackTab, 0, len(stackCounts))
+	for s, cnt := range stackCounts {
+		stacks = append(stacks, views.ArchStackTab{
+			Name:  s,
+			Count: cnt,
+			URL:   buildFilterURL(s, false),
+		})
+	}
+	sort.Slice(stacks, func(i, j int) bool {
+		return stacks[i].Name < stacks[j].Name
+	})
+
+	actorName := strings.TrimSpace(res.Actor.Name)
+	if actorName == "" {
+		actorName = res.Actor.ID
+	}
+
+	var focusRepo *store.RepositoryRecord
+	var focusManifest *archManifestDTO
+	for i := range filteredNodes {
+		m := parseArchManifestDTO(filteredNodes[i].ArchitectureJSON)
+		if requestedRepo != "" && filteredNodes[i].RepoID == requestedRepo {
+			focusRepo = &filteredNodes[i]
+			focusManifest = m
+			break
 		}
-
-		var focusRepo *store.RepositoryRecord
-		var focusManifest *archManifestDTO
-		for i := range filteredNodes {
-			m := parseArchManifestDTO(filteredNodes[i].ArchitectureJSON)
-			if requestedRepo != "" && filteredNodes[i].RepoID == requestedRepo {
-				focusRepo = &filteredNodes[i]
-				focusManifest = m
-				break
-			}
-			if focusRepo == nil && (manifestHasC2(m) || manifestHasC3(m)) {
-				focusRepo = &filteredNodes[i]
-				focusManifest = m
-			}
+		if focusRepo == nil && (manifestHasC2(m) || manifestHasC3(m)) {
+			focusRepo = &filteredNodes[i]
+			focusManifest = m
 		}
+	}
 
-		hasC2 := manifestHasC2(focusManifest)
-		hasC3 := manifestHasC3(focusManifest)
-		var c3Components []views.ArchC3Component
+	hasC2 := manifestHasC2(focusManifest)
+	hasC3 := manifestHasC3(focusManifest)
+	focusBaseURL := basePath
+	focusRepoParam := repoQueryParam
+	if focusRepo != nil {
+		focusBaseURL = CanonicalRepoArchitectureURLForRepo(focusRepo.RepoID, allRepos)
+		focusRepoParam = ""
+		if focusBaseURL == "/architecture" {
+			focusRepoParam = focusRepo.RepoID
+		}
+	}
+
+	var containerFilters []views.ArchContainerFilter
+	if focusManifest != nil && len(focusManifest.Containers) > 0 {
+		containerFilters = make([]views.ArchContainerFilter, 0, len(focusManifest.Containers))
+		for _, c := range focusManifest.Containers {
+			cid := strings.TrimSpace(c.ID)
+			if cid == "" {
+				continue
+			}
+			containerFilters = append(containerFilters, views.ArchContainerFilter{
+				ID:     cid,
+				URL:    buildArchQueryURL(focusBaseURL, focusRepoParam, "c3", stackFilter, driftedOnly, cid) + "#c3-components",
+				Active: strings.EqualFold(containerFilter, cid),
+			})
+		}
+	}
+	clearContainerURL := buildArchQueryURL(focusBaseURL, focusRepoParam, "c3", stackFilter, driftedOnly, "") + "#c3-components"
+
+	var c3Components []views.ArchC3Component
+	if hasC3 {
+		unassignedConsumers := computeUnassignedComponentContainers(focusManifest)
+		c3Components = make([]views.ArchC3Component, 0, len(focusManifest.Components))
+		for _, comp := range focusManifest.Components {
+			cid := strings.TrimSpace(comp.ContainerID)
+			if containerFilter != "" && !strings.EqualFold(cid, containerFilter) {
+				continue
+			}
+			var containerURL string
+			if cid != "" {
+				containerURL = buildArchQueryURL(focusBaseURL, focusRepoParam, "c3", stackFilter, driftedOnly, cid) + "#c3-components"
+			}
+			var usedByContainers []views.ArchContainerFilter
+			if cid == "" {
+				for _, consumerCID := range unassignedConsumers[comp.ID] {
+					usedByContainers = append(usedByContainers, views.ArchContainerFilter{
+						ID:     consumerCID,
+						URL:    buildArchQueryURL(focusBaseURL, focusRepoParam, "c3", stackFilter, driftedOnly, consumerCID) + "#c3-components",
+						Active: strings.EqualFold(containerFilter, consumerCID),
+					})
+				}
+			}
+			var specLinks []views.ArchSpecLink
+			if len(comp.Specs) > 0 {
+				sortedSpecs := append([]string(nil), comp.Specs...)
+				sort.Strings(sortedSpecs)
+				seenSpec := make(map[string]struct{}, len(sortedSpecs))
+				for _, rawSlug := range sortedSpecs {
+					slug := strings.TrimSpace(rawSlug)
+					if slug == "" {
+						continue
+					}
+					if _, dup := seenSpec[slug]; dup {
+						continue
+					}
+					seenSpec[slug] = struct{}{}
+					specRepoID := ""
+					if focusRepo != nil {
+						specRepoID = focusRepo.RepoID
+					}
+					specLinks = append(specLinks, views.ArchSpecLink{
+						Slug: slug,
+						URL:  CanonicalSpecURLForRepo(specRepoID, slug, allRepos),
+					})
+				}
+			}
+			c3Components = append(c3Components, views.ArchC3Component{
+				ID:               comp.ID,
+				ContainerID:      cid,
+				ContainerURL:     containerURL,
+				UsedByContainers: usedByContainers,
+				Description:      comp.Description,
+				Packages:         comp.Packages,
+				Specs:            specLinks,
+				AllowedImports:   comp.AllowedImports,
+				StdlibOnly:       comp.StdlibOnly,
+			})
+		}
+	}
+
+	diagramView := "landscape"
+	switch requestedView {
+	case "c2":
+		if hasC2 {
+			diagramView = "c2"
+		}
+	case "c3":
 		if hasC3 {
-			c3Components = make([]views.ArchC3Component, 0, len(focusManifest.Components))
-			for _, comp := range focusManifest.Components {
-				c3Components = append(c3Components, views.ArchC3Component{
-					ID:             comp.ID,
-					Description:    comp.Description,
-					Packages:       comp.Packages,
-					AllowedImports: comp.AllowedImports,
-					StdlibOnly:     comp.StdlibOnly,
-				})
-			}
+			diagramView = "c3"
 		}
-		diagramView := "landscape"
-		switch requestedView {
-		case "c2":
-			if hasC2 {
-				diagramView = "c2"
-			}
-		case "c3":
-			if hasC3 {
-				diagramView = "c3"
-			}
-		case "landscape":
-			diagramView = "landscape"
-		default:
-			if len(filteredNodes) == 1 && hasC2 {
-				diagramView = "c2"
-			}
+	case "landscape":
+		diagramView = "landscape"
+	default:
+		if containerFilter != "" && hasC3 {
+			diagramView = "c3"
+		} else if len(filteredNodes) == 1 && hasC2 {
+			diagramView = "c2"
 		}
+	}
 
-		diagramTitle := "Граф сервисов и контрактов"
-		if focusRepo != nil {
-			focusName := focusRepo.DisplayName
-			if focusName == "" {
-				focusName = focusRepo.RepoID
-			}
-			switch diagramView {
-			case "c2":
-				diagramTitle = "Система и контейнеры (C1/C2) — " + focusName
-			case "c3":
+	diagramTitle := "Граф сервисов и контрактов"
+	if focusRepo != nil {
+		focusName := focusRepo.DisplayName
+		if focusName == "" {
+			focusName = focusRepo.RepoID
+		}
+		switch diagramView {
+		case "c2":
+			diagramTitle = "Система и контейнеры (C1/C2) — " + focusName
+		case "c3":
+			if containerFilter != "" {
+				diagramTitle = fmt.Sprintf("Компоненты контейнера %s (C3) — %s", containerFilter, focusName)
+			} else {
 				diagramTitle = "Компоненты и зависимости (C3) — " + focusName
 			}
 		}
+	}
 
-		var diagramSVG template.HTML
-		if len(filteredNodes) > 0 {
-			diagramSVG = renderArchitectureSVG(diagramView, filteredNodes, filteredEdges, focusRepo, focusManifest)
+	var diagramSVG template.HTML
+	if len(filteredNodes) > 0 {
+		diagramSVG = renderArchitectureSVG(diagramView, filteredNodes, filteredEdges, focusRepo, focusManifest, allRepos, containerFilter)
+	}
+
+	buildViewURL := func(view string) string {
+		cf := ""
+		if view == "c3" {
+			cf = containerFilter
 		}
+		return buildArchQueryURL(basePath, repoQueryParam, view, stackFilter, driftedOnly, cf)
+	}
 
-		buildViewURL := func(view string) string {
-			q := url.Values{}
-			q.Set("view", view)
-			if stackFilter != "" {
-				q.Set("stack", stackFilter)
-			}
-			if driftedOnly {
-				q.Set("drifted", "1")
-			}
-			if requestedRepo != "" {
-				q.Set("repo", requestedRepo)
-			}
-			return "/architecture?" + q.Encode()
-		}
-
-		sort.Slice(repoOptions, func(i, j int) bool {
-			return repoOptions[i].RepoID < repoOptions[j].RepoID
-		})
-		specsURL := "/specs"
-		if requestedRepo != "" {
-			specsURL = "/specs?repo=" + url.QueryEscape(requestedRepo)
-		}
-
-		w.Header().Set("Content-Security-Policy", actionPageCSP)
-		w.Header().Set("Cache-Control", "no-store")
-		renderTempl(w, ctx, http.StatusOK, views.ArchitecturePage(views.ArchitecturePageData{
-			Shell:            toViewNavShell(buildNavShellForRequest(ctx, deps.Repo, res, req)),
-			ActorID:          res.Actor.ID,
-			ActorName:        actorName,
-			RepoFilter:       requestedRepo,
-			RepoOptions:      repoOptions,
-			SpecsURL:         specsURL,
-			AllFilterURL:     buildFilterURL("", false),
-			DriftedFilterURL: buildFilterURL("", true),
-			StackFilter:      stackFilter,
-			DriftedOnly:      driftedOnly,
-			TotalRepos:       scopedTotalRepos,
-			TotalEdges:       totalEdges,
-			DriftedEdges:     driftedEdges,
-			Stacks:           stacks,
-			Repos:            cards,
-			Mermaid:          renderArchitecturePageMermaid(filteredNodes, filteredEdges),
-			DiagramView:      diagramView,
-			DiagramTitle:     diagramTitle,
-			DiagramSVG:       string(diagramSVG),
-			HasC2View:        hasC2,
-			HasC3View:        hasC3,
-			C3Components:     c3Components,
-			ViewC2URL:        buildViewURL("c2"),
-			ViewC3URL:        buildViewURL("c3"),
-			ViewLandscapeURL: buildViewURL("landscape"),
-		}, uiAssets.viewPaths()))
+	sort.Slice(repoOptions, func(i, j int) bool {
+		return repoOptions[i].RepoID < repoOptions[j].RepoID
 	})
+	specsURL := "/specs"
+	if requestedRepo != "" {
+		specsURL = "/specs?repo=" + url.QueryEscape(requestedRepo)
+	}
+
+	w.Header().Set("Content-Security-Policy", actionPageCSP)
+	w.Header().Set("Cache-Control", "no-store")
+	renderTempl(w, ctx, http.StatusOK, views.ArchitecturePage(views.ArchitecturePageData{
+		Shell:             toViewNavShell(buildNavShellForRequest(ctx, deps.Repo, res, req)),
+		ActorID:           res.Actor.ID,
+		ActorName:         actorName,
+		RepoFilter:        requestedRepo,
+		RepoOptions:       repoOptions,
+		SpecsURL:          specsURL,
+		AllFilterURL:      buildFilterURL("", false),
+		DriftedFilterURL:  buildFilterURL("", true),
+		StackFilter:       stackFilter,
+		DriftedOnly:       driftedOnly,
+		ContainerFilter:   containerFilter,
+		ClearContainerURL: clearContainerURL,
+		ContainerFilters:  containerFilters,
+		TotalRepos:        scopedTotalRepos,
+		TotalEdges:        totalEdges,
+		DriftedEdges:      driftedEdges,
+		Stacks:            stacks,
+		Repos:             cards,
+		Mermaid:           renderArchitecturePageMermaid(filteredNodes, filteredEdges),
+		DiagramView:       diagramView,
+		DiagramTitle:      diagramTitle,
+		DiagramSVG:        string(diagramSVG),
+		HasC2View:         hasC2,
+		HasC3View:         hasC3,
+		C3Components:      c3Components,
+		ViewC2URL:         buildViewURL("c2"),
+		ViewC3URL:         buildViewURL("c3"),
+		ViewLandscapeURL:  buildViewURL("landscape"),
+	}, uiAssets.viewPaths()))
 }
 
 func renderArchitecturePageMermaid(repos []store.RepositoryRecord, edges []store.RepoDependency) string {

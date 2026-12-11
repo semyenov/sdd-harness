@@ -1,0 +1,7 @@
+$ ctx agent wave plan --dir .
+План волн (2):
+  - pages-ui-polish [wave=1, ready] owned_paths=[internal/api/pages.go]
+  - pages-sse-timeout [wave=1, ready] owned_paths=[internal/api/pages.go]
+Path overlap: pages-ui-polish <-> pages-sse-timeout on internal/api/pages.go
+$ ctx agent maintainers resolve --capability action-pages
+{"capability":"action-pages","reviewer_actor_id":"alice","reviewer_name":"Alice"}

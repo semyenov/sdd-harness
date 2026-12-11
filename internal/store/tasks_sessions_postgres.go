@@ -129,12 +129,27 @@ func (s *PGStore) CreateTask(ctx context.Context, in CreateTaskInput) (*contract
 		uris = []string{}
 	}
 	now := s.nowUTC()
+	projectKey := strings.ToLower(strings.TrimSpace(in.ProjectKey))
+	if projectKey == "" {
+		if primaryRepo := strings.ToLower(strings.TrimSpace(in.PrimaryRepoID)); primaryRepo != "" {
+			repoRec, rErr := s.GetRepository(ctx, primaryRepo)
+			if rErr != nil {
+				return nil, fmt.Errorf("primary repo %q: %w", primaryRepo, rErr)
+			}
+			projectKey = strings.ToLower(strings.TrimSpace(repoRec.ProjectID))
+		}
+	}
+	if projectKey != "" {
+		if err := contracts.ValidateProjectSegment(projectKey); err != nil {
+			return nil, err
+		}
+	}
 	ticketKey := strings.TrimSpace(in.TicketKey)
 	if ticketKey == "" {
 		ticketKey = extractTicketKeyFromSlug(in.ChangeSlug)
 	}
 	if ticketKey == "" {
-		ticketKey, err = s.nextAutoTicketKey(ctx)
+		ticketKey, err = s.nextAutoTicketKey(ctx, projectKey)
 		if err != nil {
 			return nil, err
 		}
@@ -142,13 +157,14 @@ func (s *PGStore) CreateTask(ctx context.Context, in CreateTaskInput) (*contract
 
 	_, err = s.pool.Exec(ctx, `
 		INSERT INTO tasks (
-			id, ticket_key, change_slug, title, description, status, phase,
+			id, project_key, ticket_key, change_slug, title, description, status, phase,
 			assignee_actor_id, created_by, spec_id,
 			revision, created_at, updated_at
 		)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 1, $11, $11)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 1, $12, $12)
 	`,
 		taskUUID,
+		projectKey,
 		ticketKey,
 		strings.TrimSpace(in.ChangeSlug),
 		strings.TrimSpace(in.Title),
@@ -198,7 +214,7 @@ func (s *PGStore) CreateTask(ctx context.Context, in CreateTaskInput) (*contract
 	return s.GetTask(ctx, taskUUID.String())
 }
 
-func (s *PGStore) nextAutoTicketKey(ctx context.Context) (string, error) {
+func (s *PGStore) nextAutoTicketKey(ctx context.Context, projectKey string) (string, error) {
 	for range 64 {
 		var n int64
 		if err := s.pool.QueryRow(ctx, `SELECT nextval('task_ticket_seq')`).Scan(&n); err != nil {
@@ -206,7 +222,7 @@ func (s *PGStore) nextAutoTicketKey(ctx context.Context) (string, error) {
 		}
 		cand := formatDefaultTicketKey(n)
 		var taken bool
-		if err := s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM tasks WHERE LOWER(ticket_key) = LOWER($1))`, cand).Scan(&taken); err != nil {
+		if err := s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM tasks WHERE LOWER(project_key) = LOWER($1) AND LOWER(ticket_key) = LOWER($2))`, projectKey, cand).Scan(&taken); err != nil {
 			return "", err
 		}
 		if !taken {
@@ -219,6 +235,7 @@ func (s *PGStore) nextAutoTicketKey(ctx context.Context) (string, error) {
 const taskSelectBase = `
 	SELECT
 		t.id::text,
+		t.project_key,
 		t.ticket_key,
 		t.change_slug,
 		t.title,
@@ -269,6 +286,7 @@ func scanTaskRow(scan func(dest ...any) error) (contracts.Task, error) {
 	var urisRaw []byte
 	err := scan(
 		&t.ID,
+		&t.ProjectKey,
 		&t.TicketKey,
 		&t.ChangeSlug,
 		&t.Title,
@@ -316,6 +334,20 @@ func (s *PGStore) GetTask(ctx context.Context, id string) (*contracts.Task, erro
 	return &t, nil
 }
 
+func (s *PGStore) GetTaskByProjectTicket(ctx context.Context, projectKey, ticketKey string) (*contracts.Task, error) {
+	proj := strings.ToLower(strings.TrimSpace(projectKey))
+	ticket := strings.TrimSpace(ticketKey)
+	if ticket == "" {
+		return nil, ErrNotFound
+	}
+	row := s.pool.QueryRow(ctx, taskSelectBase+` WHERE LOWER(t.project_key) = LOWER($1) AND LOWER(t.ticket_key) = LOWER($2)`, proj, ticket)
+	t, err := scanTaskRow(row.Scan)
+	if err != nil {
+		return nil, missing(err)
+	}
+	return &t, nil
+}
+
 func (s *PGStore) ListTasks(ctx context.Context, filter TaskFilter) ([]contracts.Task, error) {
 	var where []string
 	var args []any
@@ -352,6 +384,11 @@ func (s *PGStore) ListTasks(ctx context.Context, filter TaskFilter) ([]contracts
 	if filter.SpecID != "" {
 		where = append(where, fmt.Sprintf("t.spec_id = $%d", argIdx))
 		args = append(args, filter.SpecID)
+		argIdx++
+	}
+	if pk := strings.ToLower(strings.TrimSpace(filter.ProjectKey)); pk != "" {
+		where = append(where, fmt.Sprintf("LOWER(t.project_key) = $%d", argIdx))
+		args = append(args, pk)
 		argIdx++
 	}
 	if repoID := strings.TrimSpace(filter.RepoID); repoID != "" {
@@ -499,6 +536,9 @@ func (s *PGStore) UpdateTask(ctx context.Context, id string, in UpdateTaskInput)
 		WHERE id = $1
 	`, taskUUID, curTicket, curChangeSlug, curTitle, curDesc, curStatus, curPhase, assigneePtr, specPtr, now)
 	if err != nil {
+		if isUniqueViolation(err) {
+			return nil, ErrConflict
+		}
 		if isForeignKeyViolation(err) {
 			return nil, fmt.Errorf("referenced actor or spec: %w", ErrNotFound)
 		}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"strings"
 	"time"
 
@@ -42,7 +43,11 @@ func ReconcilePendingPublications(
 ) (*ReconcileSummary, error) {
 	intents, err := repo.ListPendingPublicationIntents(ctx, limit)
 	if err != nil {
-		return nil, errors.New("list pending publication intents failed")
+		info := classifyJobError(err, "store_error")
+		return nil, &sanitizedCauseError{
+			msg:   fmt.Sprintf("list pending publication intents failed (%s)", info.Label()),
+			cause: err,
+		}
 	}
 
 	summary := &ReconcileSummary{}
@@ -63,7 +68,10 @@ func ReconcilePendingPublications(
 					sanitizedErr := sanitizePublicationError(err)
 					_ = repo.MarkPublicationIntentResult(ctx, intent.ID, store.PublicationDegraded, sanitizedErr)
 					summary.Degraded++
-					errs = append(errs, fmt.Errorf("intent %s: %s", intent.ID, sanitizedErr))
+					errs = append(errs, &sanitizedCauseError{
+						msg:   fmt.Sprintf("intent %s: %s", intent.ID, sanitizedErr),
+						cause: err,
+					})
 					continue
 				}
 				if err := repo.MarkPublicationIntentResult(ctx, intent.ID, store.PublicationDeleted, ""); err != nil {
@@ -127,7 +135,10 @@ func ReconcilePendingPublications(
 			sanitizedErr := sanitizePublicationError(err)
 			_ = repo.MarkPublicationIntentResult(ctx, intent.ID, store.PublicationDegraded, sanitizedErr)
 			summary.Degraded++
-			errs = append(errs, fmt.Errorf("intent %s: %s", intent.ID, sanitizedErr))
+			errs = append(errs, &sanitizedCauseError{
+				msg:   fmt.Sprintf("intent %s: %s", intent.ID, sanitizedErr),
+				cause: err,
+			})
 			continue
 		}
 		if err := repo.MarkPublicationIntentResult(ctx, intent.ID, store.PublicationConfirmed, ""); err != nil {
@@ -160,17 +171,41 @@ func ReconcileAuthoritativeProjectionsWithOptions(
 	opts ReconcileOptions,
 ) (*ReconcileSummary, error) {
 	pendingSummary, pendingErr := ReconcilePendingPublications(ctx, repo, ov, scanner, 200)
-	_ = pendingErr
+	var errs []error
+	if pendingErr != nil {
+		info := classifyJobError(pendingErr, "reconcile_error")
+		attempted, degraded, blocked := 0, 0, 0
+		if pendingSummary != nil {
+			attempted = pendingSummary.Attempted
+			degraded = pendingSummary.Degraded
+			blocked = pendingSummary.Blocked
+		}
+		slog.Warn("pending publications reconciliation failed",
+			"error_kind", info.Kind,
+			"http_status", info.StatusCode,
+			"attempted", attempted,
+			"degraded", degraded,
+			"blocked", blocked,
+		)
+		errs = append(errs, &sanitizedCauseError{
+			msg:   fmt.Sprintf("pending publications reconciliation failed (%s)", info.Label()),
+			cause: pendingErr,
+		})
+	}
 
 	owners, err := repo.ListURIOwnership(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("list uri ownership failed: %w", err)
+		info := classifyJobError(err, "store_error")
+		errs = append(errs, &sanitizedCauseError{
+			msg:   fmt.Sprintf("list uri ownership failed (%s)", info.Label()),
+			cause: err,
+		})
+		return nil, errors.Join(errs...)
 	}
 	summary := &ReconcileSummary{}
 	if pendingSummary != nil {
 		summary.Deleted += pendingSummary.Deleted
 	}
-	var errs []error
 	entries := make([]openviking.DirectoryEntry, 0, len(owners))
 	mutated := pendingSummary != nil && (pendingSummary.Confirmed > 0 || pendingSummary.Deleted > 0)
 	for _, own := range owners {
@@ -187,7 +222,10 @@ func ReconcileAuthoritativeProjectionsWithOptions(
 				if deleter, ok := ov.(openviking.Deleter); ok {
 					if err := deleter.Rm(ctx, own.VikingURI, false); err != nil {
 						summary.Degraded++
-						errs = append(errs, fmt.Errorf("uri %s: %s", own.VikingURI, sanitizePublicationError(err)))
+						errs = append(errs, &sanitizedCauseError{
+							msg:   fmt.Sprintf("uri %s: %s", own.VikingURI, sanitizePublicationError(err)),
+							cause: err,
+						})
 						continue
 					}
 					summary.Deleted++
@@ -238,7 +276,10 @@ func ReconcileAuthoritativeProjectionsWithOptions(
 		}
 		if err := ov.PutResource(ctx, own.VikingURI, sanitizedTitle, sanitized, mat.Provenance); err != nil {
 			summary.Degraded++
-			errs = append(errs, fmt.Errorf("uri %s: %s", own.VikingURI, sanitizePublicationError(err)))
+			errs = append(errs, &sanitizedCauseError{
+				msg:   fmt.Sprintf("uri %s: %s", own.VikingURI, sanitizePublicationError(err)),
+				cause: err,
+			})
 			continue
 		}
 		entries = append(entries, openviking.DirectoryEntry{
@@ -249,7 +290,10 @@ func ReconcileAuthoritativeProjectionsWithOptions(
 	}
 	if ov != nil && len(errs) == 0 && len(entries) > 0 && mutated {
 		if err := openviking.PublishDirectoryOverviews(ctx, ov, entries); err != nil {
-			errs = append(errs, fmt.Errorf("publish directory overviews: %s", sanitizePublicationError(err)))
+			errs = append(errs, &sanitizedCauseError{
+				msg:   "publish directory overviews: " + sanitizePublicationError(err),
+				cause: err,
+			})
 		}
 	}
 	if ov != nil && mutated {
@@ -295,15 +339,56 @@ func sanitizePublicationError(err error) string {
 	if err == nil {
 		return ""
 	}
-	if errors.Is(err, context.DeadlineExceeded) {
+	if re, ok := errors.AsType[*openviking.RemoteError](err); ok {
+		switch re.Kind {
+		case openviking.ErrorKindCircuitOpen:
+			return "remote publication blocked (circuit_open)"
+		case openviking.ErrorKindConflict409:
+			return "remote publication conflict (HTTP 409, conflict_409)"
+		case openviking.ErrorKindHTTP4xx:
+			if st := validHTTPStatus(re.StatusCode); st > 0 {
+				return fmt.Sprintf("remote publication rejected (HTTP %d, http_4xx)", st)
+			}
+			return "remote publication rejected (http_4xx)"
+		case openviking.ErrorKindHTTP5xx:
+			if st := validHTTPStatus(re.StatusCode); st > 0 {
+				return fmt.Sprintf("remote publication failed (HTTP %d, http_5xx)", st)
+			}
+			return "remote publication failed (http_5xx)"
+		case openviking.ErrorKindTimeout:
+			return "remote publication outcome unknown (timeout)"
+		case openviking.ErrorKindCanceled:
+			return "remote publication canceled (canceled)"
+		case openviking.ErrorKindTransport:
+			return "remote publication unavailable (transport)"
+		}
+	}
+	switch {
+	case errors.Is(err, openviking.ErrCircuitOpen):
+		return "remote publication blocked (circuit_open)"
+	case errors.Is(err, openviking.ErrPathBusy):
+		return "remote publication conflict (HTTP 409, conflict_409)"
+	case errors.Is(err, openviking.ErrNotFound):
+		return "remote publication rejected (HTTP 404, http_4xx)"
+	case errors.Is(err, context.DeadlineExceeded):
 		return "remote publication outcome unknown (timeout)"
+	case errors.Is(err, context.Canceled):
+		return "remote publication canceled (canceled)"
+	}
+	if netErr, ok := errors.AsType[net.Error](err); ok {
+		if netErr.Timeout() {
+			return "remote publication outcome unknown (timeout)"
+		}
+		return "remote publication unavailable (transport)"
 	}
 	msg := strings.ToLower(err.Error())
 	switch {
+	case strings.Contains(msg, "circuit open"):
+		return "remote publication blocked (circuit_open)"
 	case strings.Contains(msg, "timeout") || strings.Contains(msg, "deadline"):
 		return "remote publication outcome unknown (timeout)"
-	case strings.Contains(msg, "connection refused") || strings.Contains(msg, "unreachable"):
-		return "remote publication unavailable"
+	case strings.Contains(msg, "connection refused") || strings.Contains(msg, "unreachable") || strings.Contains(msg, "no such host"):
+		return "remote publication unavailable (transport)"
 	default:
 		return "remote publication failed (outcome unknown)"
 	}

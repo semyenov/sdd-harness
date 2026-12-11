@@ -1,8 +1,11 @@
 package jobs
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
+	"net/http"
 	"strings"
 	"sync"
 	"testing"
@@ -377,4 +380,318 @@ func TestReconcileAuthoritativeProjectionsIncrementalAndFullSweep(t *testing.T) 
 	if sumFull.Confirmed != 1 || sumFull.Skipped != 0 || ov.putCalls <= putsAfterFirst {
 		t.Fatalf("expected full sweep to republish: sum=%+v putCalls=%d (was %d)", sumFull, ov.putCalls, putsAfterFirst)
 	}
+}
+
+func TestReconcilePendingPublicationsPreservesErrorClassAndHTTPStatus(t *testing.T) {
+	ctx := context.Background()
+	scanner, err := security.NewScanner()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cases := []struct {
+		name         string
+		failErr      error
+		wantLastErr  string
+		wantContains []string
+	}{
+		{
+			name: "http 403",
+			failErr: &openviking.RemoteError{
+				Op:         "put",
+				URI:        "viking://resources/git/repo/docs/a.md",
+				Kind:       openviking.ErrorKindHTTP4xx,
+				StatusCode: http.StatusForbidden,
+				Code:       "FORBIDDEN",
+			},
+			wantLastErr:  "remote publication rejected (HTTP 403, http_4xx)",
+			wantContains: []string{"HTTP 403", "http_4xx"},
+		},
+		{
+			name: "http 409 conflict",
+			failErr: &openviking.RemoteError{
+				Op:         "put",
+				URI:        "viking://resources/git/repo/docs/b.md",
+				Kind:       openviking.ErrorKindConflict409,
+				StatusCode: http.StatusConflict,
+				Code:       "CONFLICT",
+				Sentinel:   openviking.ErrPathBusy,
+			},
+			wantLastErr:  "remote publication conflict (HTTP 409, conflict_409)",
+			wantContains: []string{"HTTP 409", "conflict_409"},
+		},
+		{
+			name: "http 503",
+			failErr: &openviking.RemoteError{
+				Op:         "put",
+				URI:        "viking://resources/git/repo/docs/c.md",
+				Kind:       openviking.ErrorKindHTTP5xx,
+				StatusCode: http.StatusServiceUnavailable,
+				Code:       "UNAVAILABLE",
+				Sentinel:   openviking.ErrUnavailable,
+			},
+			wantLastErr:  "remote publication failed (HTTP 503, http_5xx)",
+			wantContains: []string{"HTTP 503", "http_5xx"},
+		},
+		{
+			name: "circuit open",
+			failErr: &openviking.RemoteError{
+				Op:       "put",
+				URI:      "viking://resources/git/repo/docs/d.md",
+				Kind:     openviking.ErrorKindCircuitOpen,
+				Sentinel: openviking.ErrUnavailable,
+				Cause:    openviking.ErrCircuitOpen,
+			},
+			wantLastErr:  "remote publication blocked (circuit_open)",
+			wantContains: []string{"circuit_open"},
+		},
+		{
+			name:         "timeout",
+			failErr:      context.DeadlineExceeded,
+			wantLastErr:  "remote publication outcome unknown (timeout)",
+			wantContains: []string{"timeout"},
+		},
+		{
+			name:         "canceled",
+			failErr:      context.Canceled,
+			wantLastErr:  "remote publication canceled (canceled)",
+			wantContains: []string{"canceled"},
+		},
+		{
+			name: "transport",
+			failErr: &openviking.RemoteError{
+				Op:       "put",
+				URI:      "viking://resources/git/repo/docs/e.md",
+				Kind:     openviking.ErrorKindTransport,
+				Sentinel: openviking.ErrUnavailable,
+			},
+			wantLastErr:  "remote publication unavailable (transport)",
+			wantContains: []string{"transport"},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := store.NewMemoryStore()
+			uri := "viking://resources/git/repo/docs/case.md"
+			_, err := repo.CommitSourceVersion(ctx, store.AtomicIngestInput{
+				TransitionKey: "git:src1:case:1",
+				Material: store.UpsertMaterialInput{
+					SourceID:    "src-1",
+					ExternalKey: "git:repo:docs/case.md",
+					Zone:        contracts.ZoneConfirmed,
+					VikingURI:   uri,
+					Title:       "Case Doc",
+					BodyText:    "# Safe Body\n",
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			ov := &faultPublisher{failErr: tc.failErr}
+			sum, recErr := ReconcilePendingPublications(ctx, repo, ov, scanner, 10)
+			if recErr == nil || sum.Degraded != 1 {
+				t.Fatalf("expected degraded error, got sum=%+v err=%v", sum, recErr)
+			}
+			own, err := repo.GetURIOwnership(ctx, uri)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if own.LastError != tc.wantLastErr {
+				t.Fatalf("LastError = %q, want %q", own.LastError, tc.wantLastErr)
+			}
+			if strings.Contains(own.LastError, "outcome unknown") && tc.name != "timeout" {
+				t.Fatalf("expected specific diagnostic category, got generic %q", own.LastError)
+			}
+			for _, sub := range tc.wantContains {
+				if !strings.Contains(recErr.Error(), sub) {
+					t.Fatalf("returned error %q missing %q", recErr.Error(), sub)
+				}
+			}
+		})
+	}
+}
+
+func TestSanitizePublicationErrorBlocksSensitiveDataLeakage(t *testing.T) {
+	ctx := context.Background()
+	repo := store.NewMemoryStore()
+	scanner, err := security.NewScanner()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rawToken := "ghp_" + "1234567890abcdef1234567890abcdef1234"
+	rawEmail := "user.secret" + "@corp.example"
+	rawPhone := "+7 999 111-22-33"
+	rawErr := errors.New("upstream failed: Authorization: Bearer " + rawToken + " contact " + rawEmail + " " + rawPhone + " body=confidential")
+
+	got := sanitizePublicationError(rawErr)
+	if got != "remote publication failed (outcome unknown)" {
+		t.Fatalf("unexpected sanitized error: %q", got)
+	}
+	for _, sensitive := range []string{rawToken, rawEmail, rawPhone, "confidential", "Authorization"} {
+		if strings.Contains(got, sensitive) {
+			t.Fatalf("sensitive fragment %q leaked into sanitizePublicationError: %q", sensitive, got)
+		}
+	}
+
+	uri := "viking://resources/git/repo/docs/leak-err.md"
+	_, err = repo.CommitSourceVersion(ctx, store.AtomicIngestInput{
+		TransitionKey: "git:src1:leakerr:1",
+		Material: store.UpsertMaterialInput{
+			SourceID:    "src-1",
+			ExternalKey: "git:repo:docs/leak-err.md",
+			Zone:        contracts.ZoneConfirmed,
+			VikingURI:   uri,
+			Title:       "Leak Err Doc",
+			BodyText:    "# Clean\n",
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ov := &faultPublisher{failErr: rawErr}
+	_, recErr := ReconcilePendingPublications(ctx, repo, ov, scanner, 10)
+	if recErr == nil {
+		t.Fatal("expected error from ReconcilePendingPublications")
+	}
+	own, _ := repo.GetURIOwnership(ctx, uri)
+	for _, sensitive := range []string{rawToken, rawEmail, rawPhone, "confidential"} {
+		if strings.Contains(own.LastError, sensitive) || strings.Contains(recErr.Error(), sensitive) {
+			t.Fatalf("sensitive data %q leaked: LastError=%q err=%v", sensitive, own.LastError, recErr)
+		}
+	}
+}
+
+type failingPendingListRepo struct {
+	store.Repository
+	listPendingErr error
+}
+
+func (r failingPendingListRepo) ListPendingPublicationIntents(context.Context, int) ([]store.PublicationIntent, error) {
+	return nil, r.listPendingErr
+}
+
+type failingRmOV struct {
+	faultPublisher
+	rmErr error
+}
+
+func (f *failingRmOV) Rm(context.Context, string, bool) error {
+	return f.rmErr
+}
+
+func TestReconcileAuthoritativeProjectionsPropagatesPendingError(t *testing.T) {
+	ctx := context.Background()
+	scanner, err := security.NewScanner()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("list pending intents failure is logged safely and returned", func(t *testing.T) {
+		var logBuf bytes.Buffer
+		origLogger := slog.Default()
+		slog.SetDefault(slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelDebug})))
+		defer slog.SetDefault(origLogger)
+
+		dbErr := errors.New("postgres dsn password_secret_999 failed")
+		base := store.NewMemoryStore()
+		repo := failingPendingListRepo{Repository: base, listPendingErr: dbErr}
+
+		_, err := ReconcileAuthoritativeProjectionsWithOptions(ctx, repo, &faultPublisher{}, scanner, ReconcileOptions{})
+		if err == nil {
+			t.Fatal("expected non-nil error when ListPendingPublicationIntents fails")
+		}
+		if !errors.Is(err, dbErr) {
+			t.Fatalf("expected wrapped dbErr via errors.Is, got %v", err)
+		}
+		if strings.Contains(err.Error(), "password_secret_999") {
+			t.Fatalf("raw store error leaked into returned error: %v", err)
+		}
+		logText := logBuf.String()
+		if !strings.Contains(logText, "pending publications reconciliation failed") {
+			t.Fatalf("expected structured slog.Warn for pendingErr, got %q", logText)
+		}
+		if strings.Contains(logText, "password_secret_999") {
+			t.Fatalf("raw store error leaked into slog output: %q", logText)
+		}
+	})
+
+	t.Run("pending circuit_open failure is propagated and suppresses directory overviews", func(t *testing.T) {
+		var logBuf bytes.Buffer
+		origLogger := slog.Default()
+		slog.SetDefault(slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelDebug})))
+		defer slog.SetDefault(origLogger)
+
+		repo := store.NewMemoryStore()
+		ov := &failingRmOV{}
+
+		keepURI := "viking://resources/git/repo/docs/keep.md"
+		dropURI := "viking://resources/git/repo/docs/drop.md"
+		_, err := repo.CommitSourceVersion(ctx, store.AtomicIngestInput{
+			TransitionKey: "git:src1:keep:1",
+			Material: store.UpsertMaterialInput{
+				SourceID:    "src-1",
+				ExternalKey: "git:repo:docs/keep.md",
+				Zone:        contracts.ZoneConfirmed,
+				VikingURI:   keepURI,
+				Title:       "Keep",
+				BodyText:    "# Keep\n",
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		dropRes, err := repo.CommitSourceVersion(ctx, store.AtomicIngestInput{
+			TransitionKey: "git:src1:drop:1",
+			Material: store.UpsertMaterialInput{
+				SourceID:    "src-1",
+				ExternalKey: "git:repo:docs/drop.md",
+				Zone:        contracts.ZoneConfirmed,
+				VikingURI:   dropURI,
+				Title:       "Drop",
+				BodyText:    "# Drop\n",
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Initial reconcile confirms both.
+		if _, err := ReconcileAuthoritativeProjections(ctx, repo, ov, scanner); err != nil {
+			t.Fatalf("initial reconcile: %v", err)
+		}
+		// Clear overview marker to verify overviews are NOT published when pendingErr != nil.
+		delete(ov.stored, "viking://resources/git/repo/docs/.overview.md")
+
+		// Revoke dropURI and simulate circuit_open on delete.
+		if err := repo.RevokeMaterial(ctx, dropRes.Material.ID); err != nil {
+			t.Fatal(err)
+		}
+		ov.rmErr = &openviking.RemoteError{
+			Op:       "rm",
+			URI:      dropURI,
+			Kind:     openviking.ErrorKindCircuitOpen,
+			Sentinel: openviking.ErrUnavailable,
+			Cause:    openviking.ErrCircuitOpen,
+		}
+
+		_, recErr := ReconcileAuthoritativeProjectionsWithOptions(ctx, repo, ov, scanner, ReconcileOptions{})
+		if recErr == nil {
+			t.Fatal("expected non-nil error when pending delete fails with circuit_open")
+		}
+		if !errors.Is(recErr, openviking.ErrCircuitOpen) {
+			t.Fatalf("expected errors.Is(recErr, openviking.ErrCircuitOpen), got %v", recErr)
+		}
+		if !strings.Contains(recErr.Error(), "circuit_open") {
+			t.Fatalf("expected circuit_open in error string, got %v", recErr)
+		}
+		if ov.get("viking://resources/git/repo/docs/.overview.md") != "" {
+			t.Fatal("expected PublishDirectoryOverviews to be skipped when pendingErr != nil")
+		}
+		if !strings.Contains(logBuf.String(), "error_kind=openviking_circuit_open") {
+			t.Fatalf("expected safe error_kind in slog.Warn, got %q", logBuf.String())
+		}
+	})
 }

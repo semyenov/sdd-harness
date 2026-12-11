@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
@@ -226,4 +227,102 @@ func TestMemoryStoreAtomicIngestUsesDefaultSpecKey(t *testing.T) {
 	if err != nil || !repeated.Deduplicated || repeated.Spec == nil || repeated.Spec.ID != got.ID || repeated.Spec.Revision != got.Revision {
 		t.Fatalf("repeated import: result=%+v err=%v", repeated, err)
 	}
+}
+
+func TestRepositoryProjectSlugPersistenceAndLookup(t *testing.T) {
+	runSDD101RepositorySuite(t, NewMemoryStore())
+}
+
+func TestRepositorySlugCollisionAndExplicitOverride(t *testing.T) {
+	runSDD101RepositorySuite(t, NewMemoryStore())
+}
+
+func TestRepositoryReservedSlugRejected(t *testing.T) {
+	mem := NewMemoryStore()
+	if _, err := mem.UpsertRepository(context.Background(), RepositoryRecord{
+		RepoID:    "org-a/specs",
+		ProjectID: "payments",
+	}); !errors.Is(err, contracts.ErrReservedRepoSegment) {
+		t.Fatalf("expected ErrReservedRepoSegment, got %v", err)
+	}
+}
+
+func TestRepositorySameSlugDifferentProjects(t *testing.T) {
+	ctx := context.Background()
+	mem := NewMemoryStore()
+	if _, err := mem.UpsertRepository(ctx, RepositoryRecord{RepoID: "org-a/api", ProjectID: "proj-a"}); err != nil {
+		t.Fatalf("proj-a/api: %v", err)
+	}
+	if _, err := mem.UpsertRepository(ctx, RepositoryRecord{RepoID: "org-b/api", ProjectID: "proj-b"}); err != nil {
+		t.Fatalf("proj-b/api: %v", err)
+	}
+	a, err := mem.GetRepositoryByProjectSlug(ctx, "proj-a", "api")
+	if err != nil || a.RepoID != "org-a/api" {
+		t.Fatalf("GetRepositoryByProjectSlug(proj-a, api) = (%+v, %v)", a, err)
+	}
+	b, err := mem.GetRepositoryByProjectSlug(ctx, "proj-b", "api")
+	if err != nil || b.RepoID != "org-b/api" {
+		t.Fatalf("GetRepositoryByProjectSlug(proj-b, api) = (%+v, %v)", b, err)
+	}
+}
+
+func TestSpecRevisionsLifecycleParity(t *testing.T) {
+	runSDD101SpecRevisionsSuite(t, NewMemoryStore())
+}
+
+func TestSpecProjectAndRepoScopingParity(t *testing.T) {
+	ctx := context.Background()
+	mem := NewMemoryStore()
+	if _, err := mem.UpsertRepository(ctx, RepositoryRecord{RepoID: "org-a/ledger", ProjectID: "finance"}); err != nil {
+		t.Fatalf("UpsertRepository: %v", err)
+	}
+	sp, _, err := mem.UpsertSpecForRepo(ctx, "org-a/ledger", "ledger-api", "Ledger API", "", "sha-1", "contract")
+	if err != nil {
+		t.Fatalf("UpsertSpecForRepo: %v", err)
+	}
+	if sp.ProjectID != "finance" || sp.RepoID != "org-a/ledger" {
+		t.Fatalf("unexpected spec scoping: %+v", sp)
+	}
+}
+
+func TestTaskProjectKeyInheritanceParity(t *testing.T) {
+	runSDD101TasksProjectKeySuite(t, NewMemoryStore())
+}
+
+func TestTaskTicketKeyCaseInsensitiveCollisionParity(t *testing.T) {
+	ctx := context.Background()
+	mem := NewMemoryStore()
+	seedWave1Actor(t, mem, "dev-1", contracts.RoleMember)
+	if _, err := mem.CreateTask(ctx, CreateTaskInput{ProjectKey: "finance", TicketKey: "SDD-101", Title: "A", CreatedBy: "dev-1"}); err != nil {
+		t.Fatalf("first CreateTask: %v", err)
+	}
+	if _, err := mem.CreateTask(ctx, CreateTaskInput{ProjectKey: "finance", TicketKey: "sdd-101", Title: "B", CreatedBy: "dev-1"}); !errors.Is(err, ErrConflict) {
+		t.Fatalf("second CreateTask err = %v, want ErrConflict", err)
+	}
+}
+
+func TestTaskTicketKeyCrossProjectAndLookupParity(t *testing.T) {
+	ctx := context.Background()
+	mem := NewMemoryStore()
+	seedWave1Actor(t, mem, "dev-1", contracts.RoleMember)
+	t1, err := mem.CreateTask(ctx, CreateTaskInput{ProjectKey: "proj-a", TicketKey: "SDD-101", Title: "A", CreatedBy: "dev-1"})
+	if err != nil {
+		t.Fatalf("t1: %v", err)
+	}
+	t2, err := mem.CreateTask(ctx, CreateTaskInput{ProjectKey: "proj-b", TicketKey: "SDD-101", Title: "B", CreatedBy: "dev-1"})
+	if err != nil {
+		t.Fatalf("t2: %v", err)
+	}
+	got1, err := mem.GetTaskByProjectTicket(ctx, "PROJ-A", "sdd-101")
+	if err != nil || got1.ID != t1.ID {
+		t.Fatalf("lookup proj-a = (%+v, %v)", got1, err)
+	}
+	got2, err := mem.GetTaskByProjectTicket(ctx, "proj-b", "SDD-101")
+	if err != nil || got2.ID != t2.ID {
+		t.Fatalf("lookup proj-b = (%+v, %v)", got2, err)
+	}
+}
+
+func TestStoreAuditURLCollisionsParity(t *testing.T) {
+	runSDD101AuditSuite(t, NewMemoryStore())
 }

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"html"
 	"html/template"
-	"net/url"
 	"sort"
 	"strings"
 
@@ -18,6 +17,7 @@ type archManifestDTO struct {
 	Kind        string             `json:"kind"`
 	Stack       string             `json:"stack"`
 	C1          *archC1DTO         `json:"c1"`
+	Exposes     []archExposeDTO    `json:"exposes"`
 	Containers  []archContainerDTO `json:"containers"`
 	Components  []archComponentDTO `json:"components"`
 }
@@ -43,8 +43,10 @@ type archExposeDTO struct {
 
 type archComponentDTO struct {
 	ID             string   `json:"id"`
+	ContainerID    string   `json:"container_id"`
 	Description    string   `json:"description"`
 	Packages       []string `json:"packages"`
+	Specs          []string `json:"specs"`
 	AllowedImports []string `json:"allowed_imports"`
 	StdlibOnly     bool     `json:"stdlib_only"`
 }
@@ -161,21 +163,21 @@ func svgDefs() string {
 		`</defs>`
 }
 
-func renderArchitectureSVG(view string, repos []store.RepositoryRecord, edges []store.RepoDependency, focusRepo *store.RepositoryRecord, focusManifest *archManifestDTO) template.HTML {
+func renderArchitectureSVG(view string, repos []store.RepositoryRecord, edges []store.RepoDependency, focusRepo *store.RepositoryRecord, focusManifest *archManifestDTO, allRepos []store.RepositoryRecord, containerFilter string) template.HTML {
 	switch view {
 	case "c2":
 		if focusRepo != nil && manifestHasC2(focusManifest) {
-			return template.HTML(renderC2SVG(*focusRepo, focusManifest))
+			return template.HTML(renderC2SVG(*focusRepo, focusManifest, allRepos))
 		}
 	case "c3":
 		if focusRepo != nil && manifestHasC3(focusManifest) {
-			return template.HTML(renderC3SVG(*focusRepo, focusManifest))
+			return template.HTML(renderC3SVG(*focusRepo, focusManifest, containerFilter))
 		}
 	}
-	return template.HTML(renderLandscapeSVG(repos, edges))
+	return template.HTML(renderLandscapeSVG(repos, edges, allRepos))
 }
 
-func renderC2SVG(repo store.RepositoryRecord, m *archManifestDTO) string {
+func renderC2SVG(repo store.RepositoryRecord, m *archManifestDTO, allRepos []store.RepositoryRecord) string {
 	var actors, extSystems []string
 	systemName := repo.DisplayName
 	if systemName == "" {
@@ -311,8 +313,10 @@ func renderC2SVG(repo store.RepositoryRecord, m *archManifestDTO) string {
 		if tag != "" {
 			tooltip += " (" + tag + ")"
 		}
-		tooltip += " - перейти к C3-компонентам"
-		fmt.Fprintf(&b, `<a href="#c3-components" class="ctx-svg-link">`)
+		tooltip += " - показать C3-компоненты контейнера"
+		repoBaseURL := CanonicalRepoArchitectureURLForRepo(repo.RepoID, allRepos)
+		c3Href := buildArchQueryURL(repoBaseURL, "", "c3", "", false, c.ID) + "#c3-components"
+		fmt.Fprintf(&b, `<a href="%s" class="ctx-svg-link">`, html.EscapeString(c3Href))
 		fmt.Fprintf(&b, `<title>%s</title>`, html.EscapeString(tooltip))
 		fmt.Fprintf(&b, `<rect class="ctx-svg-container" x="%d" y="%d" width="%d" height="%d" rx="10"/>`, cx, cy, contW, h)
 		fmt.Fprintf(&b, `<text class="ctx-svg-label" x="%d" y="%d">%s</text>`, cx+14, cy+24, html.EscapeString(truncateSVGText(c.ID, 32)))
@@ -354,7 +358,7 @@ func renderC2SVG(repo store.RepositoryRecord, m *archManifestDTO) string {
 				if exX+pw > cx+contW-12 {
 					break
 				}
-				href := "/specs/" + url.PathEscape(slug)
+				href := CanonicalSpecURLForRepo(repo.RepoID, slug, allRepos)
 				fmt.Fprintf(&b, `<a href="%s" class="ctx-svg-link">`, html.EscapeString(href))
 				fmt.Fprintf(&b, `<title>Контракт: %s</title>`, html.EscapeString(slug))
 				fmt.Fprintf(&b, `<rect class="ctx-svg-contract-pill" x="%d" y="%d" width="%d" height="22" rx="6"/>`, exX, exY, pw)
@@ -381,15 +385,37 @@ func renderC2SVG(repo store.RepositoryRecord, m *archManifestDTO) string {
 	return b.String()
 }
 
-func renderC3SVG(repo store.RepositoryRecord, m *archManifestDTO) string {
-	compByID := make(map[string]archComponentDTO, len(m.Components))
-	for _, c := range m.Components {
+func renderC3SVG(repo store.RepositoryRecord, m *archManifestDTO, containerFilter string) string {
+	components := m.Components
+	if cf := strings.TrimSpace(containerFilter); cf != "" {
+		filtered := make([]archComponentDTO, 0, len(m.Components))
+		for _, c := range m.Components {
+			if strings.EqualFold(strings.TrimSpace(c.ContainerID), cf) {
+				filtered = append(filtered, c)
+			}
+		}
+		components = filtered
+	}
+	if len(components) == 0 {
+		sysName := repo.DisplayName
+		if sysName == "" {
+			sysName = repo.RepoID
+		}
+		msg := "Нет C3-компонентов"
+		if cf := strings.TrimSpace(containerFilter); cf != "" {
+			msg = "Нет C3-компонентов в контейнере " + cf
+		}
+		return fmt.Sprintf(`<svg class="ctx-arch-svg" viewBox="0 0 520 120" role="img" aria-label="C3 компоненты %s"><text class="ctx-svg-meta" x="260" y="64" text-anchor="middle">%s</text></svg>`, html.EscapeString(sysName), html.EscapeString(msg))
+	}
+
+	compByID := make(map[string]archComponentDTO, len(components))
+	for _, c := range components {
 		compByID[c.ID] = c
 	}
 
 	// Compute topological depth (0 = leaf, higher = depends on lower layers) with cycle guard.
-	depthMemo := make(map[string]int, len(m.Components))
-	visiting := make(map[string]bool, len(m.Components))
+	depthMemo := make(map[string]int, len(components))
+	visiting := make(map[string]bool, len(components))
 	var calcDepth func(id string) int
 	calcDepth = func(id string) int {
 		if d, ok := depthMemo[id]; ok {
@@ -417,7 +443,7 @@ func renderC3SVG(repo store.RepositoryRecord, m *archManifestDTO) string {
 	}
 
 	maxDepth := 0
-	for _, c := range m.Components {
+	for _, c := range components {
 		d := calcDepth(c.ID)
 		if d > maxDepth {
 			maxDepth = d
@@ -427,7 +453,7 @@ func renderC3SVG(repo store.RepositoryRecord, m *archManifestDTO) string {
 	// Place highest-depth entry layers on the left (col = maxDepth - depth), leaves on the right
 	// so every dependency arrow flows strictly left -> right.
 	cols := make([][]archComponentDTO, maxDepth+1)
-	for _, c := range m.Components {
+	for _, c := range components {
 		colIdx := maxDepth - depthMemo[c.ID]
 		cols[colIdx] = append(cols[colIdx], c)
 	}
@@ -488,7 +514,7 @@ func renderC3SVG(repo store.RepositoryRecord, m *archManifestDTO) string {
 	}
 
 	// Dependency edges (consumer -> dependency)
-	for _, c := range m.Components {
+	for _, c := range components {
 		from, okFrom := positions[c.ID]
 		if !okFrom {
 			continue
@@ -535,7 +561,7 @@ func renderC3SVG(repo store.RepositoryRecord, m *archManifestDTO) string {
 	return b.String()
 }
 
-func renderLandscapeSVG(repos []store.RepositoryRecord, edges []store.RepoDependency) string {
+func renderLandscapeSVG(repos []store.RepositoryRecord, edges []store.RepoDependency, allRepos []store.RepositoryRecord) string {
 	repoByID := make(map[string]store.RepositoryRecord, len(repos))
 	driftedByRepo := make(map[string]int, len(repos))
 	outgoing := make(map[string][]string, len(repos))
@@ -662,7 +688,7 @@ func renderLandscapeSVG(repos []store.RepositoryRecord, edges []store.RepoDepend
 		if e.Drifted {
 			pillClass = "ctx-svg-edge-pill is-drift ctx-svg-edge-drift"
 		}
-		href := "/specs/" + url.PathEscape(strings.TrimSpace(e.ContractSlug))
+		href := CanonicalSpecURLForRepo(e.ProviderRepoID, strings.TrimSpace(e.ContractSlug), allRepos)
 		fmt.Fprintf(&b, `<a href="%s" class="ctx-svg-edge-link">`, html.EscapeString(href))
 		fmt.Fprintf(&b, `<title>%s</title>`, html.EscapeString(edgeTitle))
 		fmt.Fprintf(&b, `<rect class="%s" x="%d" y="%d" width="%d" height="22" rx="6"/>`, pillClass, midX-pw/2, midY-11, pw)
@@ -684,7 +710,8 @@ func renderLandscapeSVG(repos []store.RepositoryRecord, edges []store.RepoDepend
 			}
 			meta := strings.Join(nonEmptyStrings(r.Kind, r.Stack, r.DefaultBranch), " · ")
 
-			repoHref := "/architecture?view=c2&repo=" + url.QueryEscape(r.RepoID)
+			repoBaseURL := CanonicalRepoArchitectureURLForRepo(r.RepoID, allRepos)
+			repoHref := buildArchQueryURL(repoBaseURL, "", "c2", "", false, "")
 			fmt.Fprintf(&b, `<g class="ctx-svg-group">`)
 			fmt.Fprintf(&b, `<a href="%s" class="ctx-svg-link">`, html.EscapeString(repoHref))
 			fmt.Fprintf(&b, `<title>%s (%s)</title>`, html.EscapeString(displayName), html.EscapeString(r.RepoID))
@@ -705,6 +732,54 @@ func renderLandscapeSVG(repos []store.RepositoryRecord, edges []store.RepoDepend
 
 	b.WriteString(`</svg>`)
 	return b.String()
+}
+
+func computeUnassignedComponentContainers(m *archManifestDTO) map[string][]string {
+	if m == nil || len(m.Components) == 0 {
+		return nil
+	}
+	compByID := make(map[string]archComponentDTO, len(m.Components))
+	for _, c := range m.Components {
+		compByID[c.ID] = c
+	}
+	usedBy := make(map[string]map[string]struct{})
+	for _, root := range m.Components {
+		containerID := strings.TrimSpace(root.ContainerID)
+		if containerID == "" {
+			continue
+		}
+		visited := make(map[string]bool)
+		queue := append([]string(nil), root.AllowedImports...)
+		for len(queue) > 0 {
+			cur := queue[0]
+			queue = queue[1:]
+			if visited[cur] {
+				continue
+			}
+			visited[cur] = true
+			dep, exists := compByID[cur]
+			if !exists {
+				continue
+			}
+			if strings.TrimSpace(dep.ContainerID) == "" {
+				if usedBy[dep.ID] == nil {
+					usedBy[dep.ID] = make(map[string]struct{})
+				}
+				usedBy[dep.ID][containerID] = struct{}{}
+			}
+			queue = append(queue, dep.AllowedImports...)
+		}
+	}
+	out := make(map[string][]string, len(usedBy))
+	for compID, set := range usedBy {
+		list := make([]string, 0, len(set))
+		for cid := range set {
+			list = append(list, cid)
+		}
+		sort.Strings(list)
+		out[compID] = list
+	}
+	return out
 }
 
 func nonEmptyStrings(vals ...string) []string {

@@ -111,6 +111,7 @@ func registerAdmissionAndAuditRoutes(api huma.API, deps Dependencies) {
 	})
 
 	registerAuditExportRoute(api, deps)
+	registerC4TraceRoutes(api, deps)
 }
 
 func firstNonEmpty(vals ...string) string {

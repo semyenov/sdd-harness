@@ -35,6 +35,7 @@ type ListTasksOutput struct {
 
 type CreateTaskRequestInput struct {
 	Body struct {
+		ProjectKey      string               `json:"project_key,omitempty"`
 		TicketKey       string               `json:"ticket_key,omitempty"`
 		ChangeSlug      string               `json:"change_slug,omitempty"`
 		Title           string               `json:"title" minLength:"1"`
@@ -219,8 +220,18 @@ func registerTaskRoutes(api huma.API, deps Dependencies) {
 			return nil, mapTraceabilityError(err)
 		}
 
+		primaryRepoID := ""
+		for _, link := range repoLinks {
+			if link.Role == "primary" {
+				primaryRepoID = link.RepoID
+				break
+			}
+		}
+
 		created, err := deps.Repo.CreateTask(ctx, store.CreateTaskInput{
 			ID:              taskID,
+			ProjectKey:      strings.TrimSpace(in.Body.ProjectKey),
+			PrimaryRepoID:   primaryRepoID,
 			TicketKey:       strings.TrimSpace(in.Body.TicketKey),
 			ChangeSlug:      strings.TrimSpace(in.Body.ChangeSlug),
 			Title:           title,
@@ -232,6 +243,9 @@ func registerTaskRoutes(api huma.API, deps Dependencies) {
 			SpecID:          resolvedSpec.ID,
 			PinnedURIs:      pinnedURIs,
 		})
+		if errors.Is(err, contracts.ErrInvalidURLSegment) {
+			return nil, huma.Error422UnprocessableEntity(err.Error())
+		}
 		if errors.Is(err, store.ErrNotFound) {
 			return nil, huma.Error404NotFound(err.Error())
 		}

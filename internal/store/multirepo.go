@@ -6,12 +6,15 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/sdd-harness/sdd-harness/internal/contracts"
 )
 
 // RepositoryRecord представляет зарегистрированный репозиторий и его снимок C4-архитектуры.
 type RepositoryRecord struct {
 	RepoID             string          `json:"repo_id"`
 	ProjectID          string          `json:"project_id,omitempty"`
+	RepoSlug           string          `json:"repo_slug,omitempty"`
 	DisplayName        string          `json:"display_name,omitempty"`
 	DefaultBranch      string          `json:"default_branch"`
 	Kind               string          `json:"kind"`
@@ -45,8 +48,10 @@ type TaskRepositoryLink struct {
 type RepositoryRegistryStore interface {
 	UpsertRepository(ctx context.Context, rec RepositoryRecord) (*RepositoryRecord, error)
 	GetRepository(ctx context.Context, repoID string) (*RepositoryRecord, error)
+	GetRepositoryByProjectSlug(ctx context.Context, projectID, repoSlug string) (*RepositoryRecord, error)
 	ResolveRepositoryByRemote(ctx context.Context, remoteURL string) (*RepositoryRecord, error)
 	ListRepositories(ctx context.Context) ([]RepositoryRecord, error)
+	ListRepositoriesByProject(ctx context.Context, projectID string) ([]RepositoryRecord, error)
 
 	ReplaceRepoDependencies(ctx context.Context, consumerRepoID string, deps []RepoDependency) error
 	ListRepoDependencies(ctx context.Context, consumerRepoID string) ([]RepoDependency, error)
@@ -128,4 +133,49 @@ func normalizeRemoteURLs(repoID string, urls []string) []string {
 		add(repoID)
 	}
 	return out
+}
+
+func resolveRepositoryProjectAndSlug(rec RepositoryRecord) (string, string, error) {
+	projectID := strings.ToLower(strings.TrimSpace(rec.ProjectID))
+	if projectID == "" && len(rec.ArchitectureJSON) > 0 {
+		var meta struct {
+			ProjectID string `json:"project_id"`
+		}
+		if err := json.Unmarshal(rec.ArchitectureJSON, &meta); err == nil {
+			projectID = strings.ToLower(strings.TrimSpace(meta.ProjectID))
+		}
+	}
+	if projectID == "" {
+		if idx := strings.Index(rec.RepoID, "/"); idx > 0 {
+			projectID = strings.ToLower(strings.TrimSpace(rec.RepoID[:idx]))
+		}
+	}
+	if projectID == "" {
+		projectID = "default"
+	}
+	if err := contracts.ValidateProjectSegment(projectID); err != nil {
+		return "", "", err
+	}
+
+	repoSlug := strings.ToLower(strings.TrimSpace(rec.RepoSlug))
+	if repoSlug == "" {
+		repoSlug = contracts.DeriveRepoSlug(rec.RepoID)
+	}
+	if err := contracts.ValidateRepoSlug(repoSlug); err != nil {
+		return "", "", err
+	}
+	return projectID, repoSlug, nil
+}
+
+func deriveSpecProjectID(repoID string, registeredProjectID string) string {
+	if p := strings.ToLower(strings.TrimSpace(registeredProjectID)); p != "" {
+		return p
+	}
+	trimmed := strings.TrimSpace(repoID)
+	if idx := strings.Index(trimmed, "/"); idx > 0 {
+		if ns := strings.ToLower(strings.TrimSpace(trimmed[:idx])); ns != "" {
+			return ns
+		}
+	}
+	return "default"
 }

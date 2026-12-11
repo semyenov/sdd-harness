@@ -78,6 +78,8 @@ type UpsertMaterialInput struct {
 // SpecRecord отслеживает спецификацию OpenSpec и ее утвержденный хеш.
 type SpecRecord struct {
 	ID               string               `json:"id"`
+	ProjectID        string               `json:"project_id,omitempty"`
+	RepoID           string               `json:"repo_id,omitempty"`
 	RepoName         string               `json:"repo_name,omitempty"`
 	SpecKind         string               `json:"spec_kind,omitempty"`
 	Slug             string               `json:"slug"`
@@ -93,6 +95,20 @@ type SpecRecord struct {
 	BodyText         string               `json:"body_text,omitempty"`
 	AbstractL0       string               `json:"abstract_l0,omitempty"`
 	OverviewL1       string               `json:"overview_l1,omitempty"`
+}
+
+// SpecRevisionRecord представляет неизменяемый снимок конкретной ревизии спецификации.
+type SpecRevisionRecord struct {
+	ID                string               `json:"id"`
+	SpecID            string               `json:"spec_id"`
+	Revision          int64                `json:"revision"`
+	Status            contracts.SpecStatus `json:"status"`
+	ContentSHA256     string               `json:"content_sha256"`
+	MaterialVersionID string               `json:"material_version_id,omitempty"`
+	BodyMarkdown      string               `json:"body_markdown"`
+	ApprovedAt        *time.Time           `json:"approved_at,omitempty"`
+	ApprovedBy        string               `json:"approved_by,omitempty"`
+	CreatedAt         time.Time            `json:"created_at"`
 }
 
 // ProposalRecord отслеживает предложение агента или разработчика, ожидающее утверждения по SHA-256.
@@ -198,6 +214,7 @@ type TaskFilter struct {
 	Phase           contracts.SDDPhase
 	AssigneeActorID string
 	SpecID          string
+	ProjectKey      string
 	RepoID          string
 	ChangeSlug      string
 	Query           string
@@ -208,6 +225,8 @@ type TaskFilter struct {
 // CreateTaskInput описывает параметры создания командной задачи.
 type CreateTaskInput struct {
 	ID               string
+	ProjectKey       string
+	PrimaryRepoID    string
 	TicketKey        string
 	ChangeSlug       string
 	Title            string
@@ -279,6 +298,8 @@ type SpecProposalStore interface {
 	GetSpecByRepoSlug(ctx context.Context, repoName, slug string) (*SpecRecord, error)
 	ListSpecsByRepo(ctx context.Context, repoName string) ([]SpecRecord, error)
 	ApproveSpecForRepo(ctx context.Context, repoName, slug, expectedSHA256 string, expectedRevision int64, approverID string) (*SpecRecord, error)
+	GetSpecRevision(ctx context.Context, specID string, revision int64) (*SpecRevisionRecord, error)
+	ListSpecRevisions(ctx context.Context, specID string) ([]SpecRevisionRecord, error)
 
 	CreateProposal(ctx context.Context, specID, authorID string, kind contracts.ProposalKind, title, body string, taskUUID ...string) (*ProposalRecord, error)
 	CreateProposalForRepo(ctx context.Context, repoName, specID, authorID string, kind contracts.ProposalKind, title, body string, taskUUID ...string) (*ProposalRecord, error)
@@ -312,6 +333,7 @@ type TaskMailStore interface {
 
 	CreateTask(ctx context.Context, in CreateTaskInput) (*contracts.Task, error)
 	GetTask(ctx context.Context, id string) (*contracts.Task, error)
+	GetTaskByProjectTicket(ctx context.Context, projectKey, ticketKey string) (*contracts.Task, error)
 	ListTasks(ctx context.Context, filter TaskFilter) ([]contracts.Task, error)
 	UpdateTask(ctx context.Context, id string, in UpdateTaskInput) (*contracts.Task, error)
 
@@ -393,6 +415,11 @@ type ADRStore interface {
 	ListADRLinks(ctx context.Context, adrID string) (outgoing []contracts.ADRLink, incoming []contracts.ADRLink, err error)
 }
 
+// URLAuditStore выполняет предмиграционный аудит коллизий URL по repositories, tasks, specs и adrs.
+type URLAuditStore interface {
+	AuditURLCollisions(ctx context.Context) (contracts.URLAuditReport, error)
+}
+
 type Repository interface {
 	Ping(ctx context.Context) error
 	ActorStore
@@ -407,6 +434,7 @@ type Repository interface {
 	RepositoryRegistryStore
 	ADRStore
 	TaskSpecLinkStore
+	URLAuditStore
 }
 
 // Compile-time проверки соответствия реализаций всем ролевым интерфейсам и композитному Repository.
@@ -423,6 +451,7 @@ var (
 	_ RepositoryRegistryStore = (*PGStore)(nil)
 	_ ADRStore                = (*PGStore)(nil)
 	_ TaskSpecLinkStore       = (*PGStore)(nil)
+	_ URLAuditStore           = (*PGStore)(nil)
 	_ Repository              = (*PGStore)(nil)
 
 	_ ActorStore              = (*MemoryStore)(nil)
@@ -437,6 +466,7 @@ var (
 	_ RepositoryRegistryStore = (*MemoryStore)(nil)
 	_ ADRStore                = (*MemoryStore)(nil)
 	_ TaskSpecLinkStore       = (*MemoryStore)(nil)
+	_ URLAuditStore           = (*MemoryStore)(nil)
 	_ Repository              = (*MemoryStore)(nil)
 )
 

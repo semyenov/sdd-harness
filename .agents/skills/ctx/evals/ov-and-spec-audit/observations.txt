@@ -1,0 +1,5 @@
+$ ctx agent ov consistency
+OpenViking consistency: missing_in_index=2, orphan_vectors=1 (run `ctx ov reindex` as operator)
+$ ctx agent spec audit --dir .
+Summary: canonical=16, non_canonical=1 (openspec/specs/temp-draft)
+Recommendation: remove or consolidate non-canonical capability directory.

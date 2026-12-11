@@ -681,6 +681,97 @@ type BackupPruneInputBody struct {
 	RetentionDays *int64  `json:"retention_days,omitempty"`
 }
 
+// C1Context defines model for C1Context.
+type C1Context struct {
+	ExternalActors  *[]string `json:"external_actors"`
+	ExternalSystems *[]string `json:"external_systems"`
+	System          *string   `json:"system,omitempty"`
+}
+
+// C2Container defines model for C2Container.
+type C2Container struct {
+	DependsOn   *[]ContractPin    `json:"depends_on"`
+	Description *string           `json:"description,omitempty"`
+	Exposes     *[]ContractExpose `json:"exposes"`
+	Id          string            `json:"id"`
+	Kind        string            `json:"kind"`
+	Maintainers *[]string         `json:"maintainers"`
+	Stack       *string           `json:"stack,omitempty"`
+}
+
+// C4ReverseComponent defines model for C4ReverseComponent.
+type C4ReverseComponent struct {
+	ContainerId       *string           `json:"container_id,omitempty"`
+	Description       *string           `json:"description,omitempty"`
+	Id                string            `json:"id"`
+	OwnershipDeclared bool              `json:"ownership_declared"`
+	OwnershipNote     *string           `json:"ownership_note,omitempty"`
+	Packages          *[]string         `json:"packages"`
+	Specs             *[]string         `json:"specs"`
+	UsedByContainers  *[]ContainerUsage `json:"used_by_containers"`
+}
+
+// C4ReverseResult defines model for C4ReverseResult.
+type C4ReverseResult struct {
+	// Schema A URL to the JSON Schema for this object.
+	//
+	// Example: https://example.com/schemas/C4ReverseResult.json
+	Schema      *string             `json:"$schema,omitempty"`
+	C1          *C1Context          `json:"c1,omitempty"`
+	Component   *C4ReverseComponent `json:"component,omitempty"`
+	Containers  *[]C2Container      `json:"containers"`
+	Diagnostics *[]TraceDiagnostic  `json:"diagnostics"`
+	GitRev      *string             `json:"git_rev,omitempty"`
+	Match       *C4TraceNode        `json:"match,omitempty"`
+	RepoId      *string             `json:"repo_id,omitempty"`
+	Specs       *[]string           `json:"specs"`
+	Status      string              `json:"status"`
+}
+
+// C4TraceEdge defines model for C4TraceEdge.
+type C4TraceEdge struct {
+	Evidence EdgeEvidence `json:"evidence"`
+	From     string       `json:"from"`
+	Label    string       `json:"label"`
+	Relation string       `json:"relation"`
+	To       string       `json:"to"`
+}
+
+// C4TraceNode defines model for C4TraceNode.
+type C4TraceNode struct {
+	ComponentId       *string           `json:"component_id,omitempty"`
+	ContainerId       *string           `json:"container_id,omitempty"`
+	File              *string           `json:"file,omitempty"`
+	GitRev            *string           `json:"git_rev,omitempty"`
+	Id                string            `json:"id"`
+	Kind              string            `json:"kind"`
+	Label             string            `json:"label"`
+	Level             string            `json:"level"`
+	Line              *int64            `json:"line,omitempty"`
+	OwnershipDeclared *bool             `json:"ownership_declared,omitempty"`
+	OwnershipNote     *string           `json:"ownership_note,omitempty"`
+	RepoId            *string           `json:"repo_id,omitempty"`
+	Specs             *[]string         `json:"specs"`
+	Symbol            *string           `json:"symbol,omitempty"`
+	UsedByContainers  *[]ContainerUsage `json:"used_by_containers"`
+}
+
+// C4TraceResult defines model for C4TraceResult.
+type C4TraceResult struct {
+	// Schema A URL to the JSON Schema for this object.
+	//
+	// Example: https://example.com/schemas/C4TraceResult.json
+	Schema      *string            `json:"$schema,omitempty"`
+	Diagnostics *[]TraceDiagnostic `json:"diagnostics"`
+	Edges       *[]C4TraceEdge     `json:"edges"`
+	GitRev      *string            `json:"git_rev,omitempty"`
+	Nodes       *[]C4TraceNode     `json:"nodes"`
+	QueryRoute  *string            `json:"query_route,omitempty"`
+	QuerySymbol *string            `json:"query_symbol,omitempty"`
+	RepoId      *string            `json:"repo_id,omitempty"`
+	Status      string             `json:"status"`
+}
+
 // CapabilityMaintainer defines model for CapabilityMaintainer.
 type CapabilityMaintainer struct {
 	// Schema A URL to the JSON Schema for this object.
@@ -761,6 +852,31 @@ type ConsistencyReport struct {
 	IssueCount int64             `json:"issue_count"`
 	Summary    *string           `json:"summary,omitempty"`
 	Uri        string            `json:"uri"`
+}
+
+// ContainerUsage defines model for ContainerUsage.
+type ContainerUsage struct {
+	Basis        string  `json:"basis"`
+	ContainerId  string  `json:"container_id"`
+	EvidenceKind string  `json:"evidence_kind"`
+	GitRev       *string `json:"git_rev,omitempty"`
+	Line         *int64  `json:"line,omitempty"`
+	SourceFile   *string `json:"source_file,omitempty"`
+	ViaComponent *string `json:"via_component,omitempty"`
+}
+
+// ContractExpose defines model for ContractExpose.
+type ContractExpose struct {
+	Description *string `json:"description,omitempty"`
+	Kind        *string `json:"kind,omitempty"`
+	Slug        string  `json:"slug"`
+}
+
+// ContractPin defines model for ContractPin.
+type ContractPin struct {
+	ContractSlug   string  `json:"contract_slug"`
+	PinnedSha256   *string `json:"pinned_sha256,omitempty"`
+	ProviderRepoId string  `json:"provider_repo_id"`
 }
 
 // CreateADRLinkInputBody defines model for CreateADRLinkInputBody.
@@ -882,6 +998,7 @@ type CreateTaskRequestInputBody struct {
 	LinkRole        *string   `json:"link_role,omitempty"`
 	Phase           *string   `json:"phase,omitempty"`
 	PinnedUris      *[]string `json:"pinned_uris"`
+	ProjectKey      *string   `json:"project_key,omitempty"`
 	RepoId          *string   `json:"repo_id,omitempty"`
 	RepoIds         *[]string `json:"repo_ids"`
 	RequirementRefs *[]string `json:"requirement_refs"`
@@ -970,6 +1087,19 @@ type DeleteWebSessionOutputBody struct {
 	// Example: https://example.com/schemas/DeleteWebSessionOutputBody.json
 	Schema *string `json:"$schema,omitempty"`
 	Status string  `json:"status"`
+}
+
+// EdgeEvidence defines model for EdgeEvidence.
+type EdgeEvidence struct {
+	ConcreteType  *string `json:"concrete_type,omitempty"`
+	File          *string `json:"file,omitempty"`
+	GitRev        *string `json:"git_rev,omitempty"`
+	InterfaceType *string `json:"interface_type,omitempty"`
+	Kind          string  `json:"kind"`
+	Line          *int64  `json:"line,omitempty"`
+	Note          *string `json:"note,omitempty"`
+	Source        string  `json:"source"`
+	Symbol        *string `json:"symbol,omitempty"`
 }
 
 // ErrorDetail defines model for ErrorDetail.
@@ -1740,8 +1870,10 @@ type RegisterRepoInputBody struct {
 	Dependencies       *[]RepoDependencyInput `json:"dependencies"`
 	DisplayName        *string                `json:"display_name,omitempty"`
 	Kind               *string                `json:"kind,omitempty"`
+	ProjectId          *string                `json:"project_id,omitempty"`
 	RemoteUrls         *[]string              `json:"remote_urls"`
 	RepoId             string                 `json:"repo_id"`
+	RepoSlug           *string                `json:"repo_slug,omitempty"`
 	Specs              *[]RepoSpecInput       `json:"specs"`
 	Stack              *string                `json:"stack,omitempty"`
 }
@@ -1820,6 +1952,7 @@ type RepositoryRecord struct {
 	ProjectId          *string   `json:"project_id,omitempty"`
 	RemoteUrls         *[]string `json:"remote_urls"`
 	RepoId             string    `json:"repo_id"`
+	RepoSlug           *string   `json:"repo_slug,omitempty"`
 	Stack              string    `json:"stack"`
 	UpdatedAt          time.Time `json:"updated_at"`
 }
@@ -2031,6 +2164,8 @@ type SpecRecord struct {
 	CurrentSha256    string     `json:"current_sha256"`
 	Id               string     `json:"id"`
 	OverviewL1       *string    `json:"overview_l1,omitempty"`
+	ProjectId        *string    `json:"project_id,omitempty"`
+	RepoId           *string    `json:"repo_id,omitempty"`
 	RepoName         *string    `json:"repo_name,omitempty"`
 	Revision         int64      `json:"revision"`
 	Slug             string     `json:"slug"`
@@ -2150,6 +2285,7 @@ type Task struct {
 	Phase            string    `json:"phase"`
 	PinnedUris       *[]string `json:"pinned_uris"`
 	PinsCount        int64     `json:"pins_count"`
+	ProjectKey       *string   `json:"project_key,omitempty"`
 	ProposalsCount   int64     `json:"proposals_count"`
 	Revision         int64     `json:"revision"`
 	SourceProposalId *string   `json:"source_proposal_id,omitempty"`
@@ -2326,6 +2462,15 @@ type TaskTraceability struct {
 	SpecLinks       *[]TaskSpecLinkProjection `json:"spec_links"`
 	Suggestions     *[]SpecLinkSuggestion     `json:"suggestions"`
 	Task            TraceabilityTaskSummary   `json:"task"`
+}
+
+// TraceDiagnostic defines model for TraceDiagnostic.
+type TraceDiagnostic struct {
+	Code     string  `json:"code"`
+	GitRev   *string `json:"git_rev,omitempty"`
+	Message  string  `json:"message"`
+	Severity string  `json:"severity"`
+	Target   *string `json:"target,omitempty"`
 }
 
 // TraceabilityAdmission defines model for TraceabilityAdmission.
@@ -2693,6 +2838,54 @@ type ListAdrsParams struct {
 type DeleteAdrLinkParams struct {
 	ToAdrId *string `form:"to_adr_id,omitempty" json:"to_adr_id,omitempty"`
 	Kind    *string `form:"kind,omitempty" json:"kind,omitempty"`
+}
+
+// ReverseArchitectureC4Params defines parameters for ReverseArchitectureC4.
+type ReverseArchitectureC4Params struct {
+	// Repo Canonical repository id
+	Repo *string `form:"repo,omitempty" json:"repo,omitempty"`
+
+	// File Repository-relative Go file path
+	File *string `form:"file,omitempty" json:"file,omitempty"`
+
+	// Line Optional 1-based line number inside file
+	Line *int64 `form:"line,omitempty" json:"line,omitempty"`
+
+	// Symbol Go symbol (e.g. handleGetSpecHTML or PGStore.GetSpecByRepoSlug)
+	Symbol *string `form:"symbol,omitempty" json:"symbol,omitempty"`
+
+	// Rev Git revision (default HEAD, or WORKTREE)
+	Rev *string `form:"rev,omitempty" json:"rev,omitempty"`
+}
+
+// TraceArchitectureC1C4Params defines parameters for TraceArchitectureC1C4.
+type TraceArchitectureC1C4Params struct {
+	// Repo Canonical repository id (e.g. semyenov/sdd-harness)
+	Repo *string `form:"repo,omitempty" json:"repo,omitempty"`
+
+	// Route HTTP route to trace (e.g. GET /specs/{slug})
+	Route *string `form:"route,omitempty" json:"route,omitempty"`
+
+	// Symbol Go function, method, or interface symbol to trace
+	Symbol *string `form:"symbol,omitempty" json:"symbol,omitempty"`
+
+	// Rev Git revision (default HEAD, or WORKTREE)
+	Rev *string `form:"rev,omitempty" json:"rev,omitempty"`
+}
+
+// TraceArchitectureC1C4FragmentParams defines parameters for TraceArchitectureC1C4Fragment.
+type TraceArchitectureC1C4FragmentParams struct {
+	// Repo Canonical repository id (e.g. semyenov/sdd-harness)
+	Repo *string `form:"repo,omitempty" json:"repo,omitempty"`
+
+	// Route HTTP route to trace (e.g. GET /specs/{slug})
+	Route *string `form:"route,omitempty" json:"route,omitempty"`
+
+	// Symbol Go function, method, or interface symbol to trace
+	Symbol *string `form:"symbol,omitempty" json:"symbol,omitempty"`
+
+	// Rev Git revision (default HEAD, or WORKTREE)
+	Rev *string `form:"rev,omitempty" json:"rev,omitempty"`
 }
 
 // ListAuditEventsParams defines parameters for ListAuditEvents.
@@ -3210,6 +3403,21 @@ type ClientInterface interface {
 	//
 	// Corresponds with GET /api/v1/architecture/graph (the `GetArchitectureGraph` operationId).
 	GetArchitectureGraph(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ReverseArchitectureC4 Resolve Go code file:line or symbol back to C3 component, C2 containers, C1 system, and specs
+	//
+	// Corresponds with GET /api/v1/architecture/reverse (the `ReverseArchitectureC4` operationId).
+	ReverseArchitectureC4(ctx context.Context, params *ReverseArchitectureC4Params, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// TraceArchitectureC1C4 Trace C1-C4 path and typed edge provenance for a Go route or symbol
+	//
+	// Corresponds with GET /api/v1/architecture/trace (the `TraceArchitectureC1C4` operationId).
+	TraceArchitectureC1C4(ctx context.Context, params *TraceArchitectureC1C4Params, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// TraceArchitectureC1C4Fragment Render pure-Go escaped HTMX HTML fragment for C1-C4 trace and edge provenance
+	//
+	// Corresponds with GET /api/v1/architecture/trace/fragment (the `TraceArchitectureC1C4Fragment` operationId).
+	TraceArchitectureC1C4Fragment(ctx context.Context, params *TraceArchitectureC1C4FragmentParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListAuditEvents List redacted hook audit telemetry ordered newest-first
 	//
@@ -4298,6 +4506,51 @@ func (c *Client) CreateAdrLink(ctx context.Context, id string, body CreateAdrLin
 // Corresponds with GET /api/v1/architecture/graph (the `GetArchitectureGraph` operationId).
 func (c *Client) GetArchitectureGraph(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetArchitectureGraphRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ReverseArchitectureC4 Resolve Go code file:line or symbol back to C3 component, C2 containers, C1 system, and specs
+//
+// Corresponds with GET /api/v1/architecture/reverse (the `ReverseArchitectureC4` operationId).
+func (c *Client) ReverseArchitectureC4(ctx context.Context, params *ReverseArchitectureC4Params, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewReverseArchitectureC4Request(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// TraceArchitectureC1C4 Trace C1-C4 path and typed edge provenance for a Go route or symbol
+//
+// Corresponds with GET /api/v1/architecture/trace (the `TraceArchitectureC1C4` operationId).
+func (c *Client) TraceArchitectureC1C4(ctx context.Context, params *TraceArchitectureC1C4Params, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewTraceArchitectureC1C4Request(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// TraceArchitectureC1C4Fragment Render pure-Go escaped HTMX HTML fragment for C1-C4 trace and edge provenance
+//
+// Corresponds with GET /api/v1/architecture/trace/fragment (the `TraceArchitectureC1C4Fragment` operationId).
+func (c *Client) TraceArchitectureC1C4Fragment(ctx context.Context, params *TraceArchitectureC1C4FragmentParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewTraceArchitectureC1C4FragmentRequest(c.Server, params)
 	if err != nil {
 		return nil, err
 	}
@@ -7136,6 +7389,288 @@ func NewGetArchitectureGraphRequest(server string) (*http.Request, error) {
 	queryURL, err := serverURL.Parse(operationPath)
 	if err != nil {
 		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewReverseArchitectureC4Request constructs an http.Request for the ReverseArchitectureC4 method
+func NewReverseArchitectureC4Request(server string, params *ReverseArchitectureC4Params) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/architecture/reverse"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Repo != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "repo", *params.Repo, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.File != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "file", *params.File, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Line != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "line", *params.Line, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int64"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Symbol != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "symbol", *params.Symbol, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Rev != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "rev", *params.Rev, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewTraceArchitectureC1C4Request constructs an http.Request for the TraceArchitectureC1C4 method
+func NewTraceArchitectureC1C4Request(server string, params *TraceArchitectureC1C4Params) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/architecture/trace"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Repo != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "repo", *params.Repo, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Route != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "route", *params.Route, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Symbol != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "symbol", *params.Symbol, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Rev != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "rev", *params.Rev, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewTraceArchitectureC1C4FragmentRequest constructs an http.Request for the TraceArchitectureC1C4Fragment method
+func NewTraceArchitectureC1C4FragmentRequest(server string, params *TraceArchitectureC1C4FragmentParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/architecture/trace/fragment"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Repo != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "repo", *params.Repo, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Route != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "route", *params.Route, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Symbol != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "symbol", *params.Symbol, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Rev != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "rev", *params.Rev, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
 	}
 
 	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
@@ -11832,6 +12367,27 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with GET /api/v1/architecture/graph (the `GetArchitectureGraph` operationId).
 	GetArchitectureGraphWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetArchitectureGraphResponse, error)
 
+	// ReverseArchitectureC4WithResponse Resolve Go code file:line or symbol back to C3 component, C2 containers, C1 system, and specs
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/v1/architecture/reverse (the `ReverseArchitectureC4` operationId).
+	ReverseArchitectureC4WithResponse(ctx context.Context, params *ReverseArchitectureC4Params, reqEditors ...RequestEditorFn) (*ReverseArchitectureC4Response, error)
+
+	// TraceArchitectureC1C4WithResponse Trace C1-C4 path and typed edge provenance for a Go route or symbol
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/v1/architecture/trace (the `TraceArchitectureC1C4` operationId).
+	TraceArchitectureC1C4WithResponse(ctx context.Context, params *TraceArchitectureC1C4Params, reqEditors ...RequestEditorFn) (*TraceArchitectureC1C4Response, error)
+
+	// TraceArchitectureC1C4FragmentWithResponse Render pure-Go escaped HTMX HTML fragment for C1-C4 trace and edge provenance
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/v1/architecture/trace/fragment (the `TraceArchitectureC1C4Fragment` operationId).
+	TraceArchitectureC1C4FragmentWithResponse(ctx context.Context, params *TraceArchitectureC1C4FragmentParams, reqEditors ...RequestEditorFn) (*TraceArchitectureC1C4FragmentResponse, error)
+
 	// ListAuditEventsWithResponse List redacted hook audit telemetry ordered newest-first
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -13483,6 +14039,143 @@ func (r GetArchitectureGraphResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r GetArchitectureGraphResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ReverseArchitectureC4Response struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *C4ReverseResult
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *ErrorModel
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ReverseArchitectureC4Response) GetJSON200() *C4ReverseResult {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r ReverseArchitectureC4Response) GetApplicationproblemJSONDefault() *ErrorModel {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ReverseArchitectureC4Response) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ReverseArchitectureC4Response) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ReverseArchitectureC4Response) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ReverseArchitectureC4Response) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type TraceArchitectureC1C4Response struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *C4TraceResult
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *ErrorModel
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r TraceArchitectureC1C4Response) GetJSON200() *C4TraceResult {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r TraceArchitectureC1C4Response) GetApplicationproblemJSONDefault() *ErrorModel {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r TraceArchitectureC1C4Response) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r TraceArchitectureC1C4Response) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r TraceArchitectureC1C4Response) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r TraceArchitectureC1C4Response) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type TraceArchitectureC1C4FragmentResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *ErrorModel
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r TraceArchitectureC1C4FragmentResponse) GetApplicationproblemJSONDefault() *ErrorModel {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r TraceArchitectureC1C4FragmentResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r TraceArchitectureC1C4FragmentResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r TraceArchitectureC1C4FragmentResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r TraceArchitectureC1C4FragmentResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -18241,6 +18934,45 @@ func (c *ClientWithResponses) GetArchitectureGraphWithResponse(ctx context.Conte
 	return ParseGetArchitectureGraphResponse(rsp)
 }
 
+// ReverseArchitectureC4WithResponse Resolve Go code file:line or symbol back to C3 component, C2 containers, C1 system, and specs
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/v1/architecture/reverse (the `ReverseArchitectureC4` operationId).
+func (c *ClientWithResponses) ReverseArchitectureC4WithResponse(ctx context.Context, params *ReverseArchitectureC4Params, reqEditors ...RequestEditorFn) (*ReverseArchitectureC4Response, error) {
+	rsp, err := c.ReverseArchitectureC4(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseReverseArchitectureC4Response(rsp)
+}
+
+// TraceArchitectureC1C4WithResponse Trace C1-C4 path and typed edge provenance for a Go route or symbol
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/v1/architecture/trace (the `TraceArchitectureC1C4` operationId).
+func (c *ClientWithResponses) TraceArchitectureC1C4WithResponse(ctx context.Context, params *TraceArchitectureC1C4Params, reqEditors ...RequestEditorFn) (*TraceArchitectureC1C4Response, error) {
+	rsp, err := c.TraceArchitectureC1C4(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseTraceArchitectureC1C4Response(rsp)
+}
+
+// TraceArchitectureC1C4FragmentWithResponse Render pure-Go escaped HTMX HTML fragment for C1-C4 trace and edge provenance
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/v1/architecture/trace/fragment (the `TraceArchitectureC1C4Fragment` operationId).
+func (c *ClientWithResponses) TraceArchitectureC1C4FragmentWithResponse(ctx context.Context, params *TraceArchitectureC1C4FragmentParams, reqEditors ...RequestEditorFn) (*TraceArchitectureC1C4FragmentResponse, error) {
+	rsp, err := c.TraceArchitectureC1C4Fragment(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseTraceArchitectureC1C4FragmentResponse(rsp)
+}
+
 // ListAuditEventsWithResponse List redacted hook audit telemetry ordered newest-first
 //
 // Returns a wrapper object for the known response body format(s).
@@ -20487,6 +21219,101 @@ func ParseGetArchitectureGraphResponse(rsp *http.Response) (*GetArchitectureGrap
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest ErrorModel
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseReverseArchitectureC4Response parses an HTTP response from a ReverseArchitectureC4WithResponse call
+func ParseReverseArchitectureC4Response(rsp *http.Response) (*ReverseArchitectureC4Response, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ReverseArchitectureC4Response{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest C4ReverseResult
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest ErrorModel
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseTraceArchitectureC1C4Response parses an HTTP response from a TraceArchitectureC1C4WithResponse call
+func ParseTraceArchitectureC1C4Response(rsp *http.Response) (*TraceArchitectureC1C4Response, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &TraceArchitectureC1C4Response{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest C4TraceResult
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest ErrorModel
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseTraceArchitectureC1C4FragmentResponse parses an HTTP response from a TraceArchitectureC1C4FragmentWithResponse call
+func ParseTraceArchitectureC1C4FragmentResponse(rsp *http.Response) (*TraceArchitectureC1C4FragmentResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &TraceArchitectureC1C4FragmentResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 200:
+		break // No content-type
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest ErrorModel

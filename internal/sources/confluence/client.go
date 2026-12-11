@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net/http"
 	"net/url"
 	"os"
@@ -21,20 +22,35 @@ import (
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/openviking"
 	"github.com/sdd-harness/sdd-harness/internal/security"
+	"github.com/sdd-harness/sdd-harness/internal/sources"
 	"github.com/sdd-harness/sdd-harness/internal/store"
+)
+
+const (
+	defaultPageSize         = 50
+	maxPageSize             = 200
+	defaultMaxRetries       = 3
+	defaultRetryBaseBackoff = 200 * time.Millisecond
+	defaultRetryMaxBackoff  = 5 * time.Second
+	maxPaginationRequests   = 1000
+	defaultExpandQuery      = "body.view,body.storage,version,space"
 )
 
 // Config задает конфигурацию источника Confluence Data Center.
 type Config struct {
-	BaseURL   string   `json:"base_url"`
-	AuthMode  string   `json:"auth_mode"` // "pat" (по умолчанию) | "basic"
-	PAT       string   `json:"pat,omitempty"`
-	Username  string   `json:"username,omitempty"`
-	Password  string   `json:"password,omitempty"`
-	CAPEMPath string   `json:"ca_pem_path,omitempty"`
-	SpaceKeys []string `json:"space_keys,omitempty"`
-	PageIDs   []string `json:"page_ids,omitempty"`
-	MaxPages  int      `json:"max_pages,omitempty"`
+	BaseURL            string   `json:"base_url"`
+	AuthMode           string   `json:"auth_mode"` // "pat" (по умолчанию) | "basic"
+	PAT                string   `json:"pat,omitempty"`
+	Username           string   `json:"username,omitempty"`
+	Password           string   `json:"password,omitempty"`
+	CAPEMPath          string   `json:"ca_pem_path,omitempty"`
+	SpaceKeys          []string `json:"space_keys,omitempty"`
+	PageIDs            []string `json:"page_ids,omitempty"`
+	MaxPages           int      `json:"max_pages,omitempty"`
+	PageSize           int      `json:"page_size,omitempty"`
+	MaxRetries         int      `json:"max_retries,omitempty"`
+	RetryBaseBackoffMS int      `json:"retry_base_backoff_ms,omitempty"`
+	RetryMaxBackoffMS  int      `json:"retry_max_backoff_ms,omitempty"`
 }
 
 // Page представляет загруженную страницу Confluence Data Center.
@@ -49,8 +65,13 @@ type Page struct {
 
 // Client загружает страницы Confluence Data Center через REST API v1 (/rest/api/content).
 type Client struct {
-	cfg  Config
-	http *http.Client
+	cfg              Config
+	baseURL          *url.URL
+	http             *http.Client
+	pageSize         int
+	maxRetries       int
+	retryBaseBackoff time.Duration
+	retryMaxBackoff  time.Duration
 }
 
 // NewClient инициализирует клиент Confluence DC с опциональным корпоративным набором CA-сертификатов.
@@ -59,6 +80,10 @@ func NewClient(cfg Config) (*Client, error) {
 		return nil, errors.New("confluence base_url is required")
 	}
 	cfg.BaseURL = strings.TrimRight(strings.TrimSpace(cfg.BaseURL), "/")
+	parsedBase, err := url.Parse(cfg.BaseURL)
+	if err != nil || parsedBase.Scheme == "" || parsedBase.Host == "" {
+		return nil, errors.New("confluence base_url must be a valid URL with scheme and host")
+	}
 
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	if cfg.CAPEMPath != "" {
@@ -79,9 +104,40 @@ func NewClient(cfg Config) (*Client, error) {
 		}
 	}
 
+	pageSize := cfg.PageSize
+	if pageSize <= 0 {
+		pageSize = defaultPageSize
+	} else if pageSize > maxPageSize {
+		pageSize = maxPageSize
+	}
+
+	maxRetries := defaultMaxRetries
+	if cfg.MaxRetries < 0 {
+		maxRetries = 0
+	} else if cfg.MaxRetries > 0 {
+		maxRetries = cfg.MaxRetries
+	}
+
+	retryBase := defaultRetryBaseBackoff
+	if cfg.RetryBaseBackoffMS > 0 {
+		retryBase = time.Duration(cfg.RetryBaseBackoffMS) * time.Millisecond
+	}
+	retryMax := defaultRetryMaxBackoff
+	if cfg.RetryMaxBackoffMS > 0 {
+		retryMax = time.Duration(cfg.RetryMaxBackoffMS) * time.Millisecond
+	}
+	if retryMax < retryBase {
+		retryMax = retryBase
+	}
+
 	return &Client{
-		cfg:  cfg,
-		http: &http.Client{Timeout: 30 * time.Second, Transport: transport},
+		cfg:              cfg,
+		baseURL:          parsedBase,
+		http:             &http.Client{Timeout: 30 * time.Second, Transport: transport},
+		pageSize:         pageSize,
+		maxRetries:       maxRetries,
+		retryBaseBackoff: retryBase,
+		retryMaxBackoff:  retryMax,
 	}, nil
 }
 
@@ -109,11 +165,17 @@ type dcPageResponse struct {
 
 type dcListResponse struct {
 	Results []dcPageResponse `json:"results"`
+	Start   int              `json:"start"`
+	Limit   int              `json:"limit"`
+	Size    int              `json:"size"`
+	Links   struct {
+		Next string `json:"next"`
+	} `json:"_links"`
 }
 
 // FetchPage загружает одну страницу Confluence Data Center с отрендеренным body.view.
 func (c *Client) FetchPage(ctx context.Context, pageID string) (*Page, error) {
-	u := fmt.Sprintf("%s/rest/api/content/%s?expand=body.view,body.storage,version,space", c.cfg.BaseURL, url.PathEscape(pageID))
+	u := fmt.Sprintf("%s/rest/api/content/%s?expand=%s", c.cfg.BaseURL, url.PathEscape(pageID), defaultExpandQuery)
 	raw, err := c.doGet(ctx, u)
 	if err != nil {
 		return nil, err
@@ -125,26 +187,125 @@ func (c *Client) FetchPage(ctx context.Context, pageID string) (*Page, error) {
 	return c.toPage(item), nil
 }
 
-// FetchSpacePages возвращает список страниц в пространстве Confluence Data Center.
-func (c *Client) FetchSpacePages(ctx context.Context, spaceKey string, limit int) ([]Page, error) {
-	if limit <= 0 || limit > 200 {
-		limit = 50
+// FetchSpacePages возвращает список страниц в пространстве Confluence Data Center
+// с пагинацией по _links.next, ограничением maxPages и дедупликацией Page.ID.
+func (c *Client) FetchSpacePages(ctx context.Context, spaceKey string, maxPages int) ([]Page, error) {
+	reqLimit := c.pageSize
+	if reqLimit <= 0 {
+		reqLimit = defaultPageSize
 	}
-	u := fmt.Sprintf("%s/rest/api/content?spaceKey=%s&type=page&limit=%d&expand=body.view,body.storage,version,space",
-		c.cfg.BaseURL, url.QueryEscape(spaceKey), limit)
-	raw, err := c.doGet(ctx, u)
-	if err != nil {
-		return nil, err
+	if maxPages > 0 && maxPages < reqLimit {
+		reqLimit = maxPages
 	}
-	var list dcListResponse
-	if err := json.Unmarshal(raw, &list); err != nil {
-		return nil, fmt.Errorf("decode confluence space %s: %w", spaceKey, err)
-	}
-	pages := make([]Page, 0, len(list.Results))
-	for _, item := range list.Results {
-		pages = append(pages, *c.toPage(item))
+	nextURL := fmt.Sprintf("%s/rest/api/content?spaceKey=%s&type=page&start=0&limit=%d&expand=%s",
+		c.cfg.BaseURL, url.QueryEscape(spaceKey), reqLimit, defaultExpandQuery)
+
+	seenURLs := make(map[string]struct{})
+	seenPageIDs := make(map[string]struct{})
+	var pages []Page
+
+	for reqCount := 0; ; reqCount++ {
+		if reqCount >= maxPaginationRequests {
+			return nil, errors.New("confluence pagination limit exceeded")
+		}
+		urlKey := canonicalURLKey(nextURL)
+		if _, dup := seenURLs[urlKey]; dup {
+			return nil, errors.New("confluence pagination loop detected")
+		}
+		seenURLs[urlKey] = struct{}{}
+
+		raw, err := c.doGet(ctx, nextURL)
+		if err != nil {
+			return nil, err
+		}
+		var list dcListResponse
+		if err := json.Unmarshal(raw, &list); err != nil {
+			return nil, fmt.Errorf("decode confluence space %s: %w", spaceKey, err)
+		}
+		if len(list.Results) == 0 {
+			break
+		}
+		for _, item := range list.Results {
+			p := *c.toPage(item)
+			if p.ID != "" {
+				if _, exists := seenPageIDs[p.ID]; exists {
+					continue
+				}
+				seenPageIDs[p.ID] = struct{}{}
+			}
+			pages = append(pages, p)
+			if maxPages > 0 && len(pages) >= maxPages {
+				return pages[:maxPages], nil
+			}
+		}
+
+		nextLink := strings.TrimSpace(list.Links.Next)
+		if nextLink == "" {
+			break
+		}
+		resolved, err := resolveNextURL(c.baseURL, nextLink)
+		if err != nil {
+			return nil, err
+		}
+		nextURL = resolved
 	}
 	return pages, nil
+}
+
+func resolveNextURL(base *url.URL, nextLink string) (string, error) {
+	if base == nil {
+		return "", errors.New("confluence base_url is not configured")
+	}
+	ref, err := url.Parse(strings.TrimSpace(nextLink))
+	if err != nil {
+		return "", fmt.Errorf("parse confluence pagination next link: %w", err)
+	}
+	if ref.Scheme != "" || ref.Host != "" {
+		if !strings.EqualFold(ref.Scheme, base.Scheme) || !strings.EqualFold(ref.Host, base.Host) {
+			return "", errors.New("confluence pagination next link points to untrusted host")
+		}
+	}
+
+	var resolved *url.URL
+	switch {
+	case ref.Scheme != "" || ref.Host != "":
+		resolved = ref
+	case strings.HasPrefix(ref.Path, "/"):
+		refCopy := *ref
+		basePath := strings.TrimRight(base.Path, "/")
+		if basePath != "" && refCopy.Path != basePath && !strings.HasPrefix(refCopy.Path, basePath+"/") {
+			refCopy.Path = basePath + refCopy.Path
+		}
+		resolved = base.ResolveReference(&refCopy)
+	default:
+		baseWithSlash := *base
+		if !strings.HasSuffix(baseWithSlash.Path, "/") {
+			baseWithSlash.Path += "/"
+		}
+		resolved = baseWithSlash.ResolveReference(ref)
+	}
+
+	if !strings.EqualFold(resolved.Scheme, base.Scheme) || !strings.EqualFold(resolved.Host, base.Host) {
+		return "", errors.New("confluence pagination next link points to untrusted host")
+	}
+	q := resolved.Query()
+	if strings.TrimSpace(q.Get("expand")) == "" {
+		q.Set("expand", defaultExpandQuery)
+		resolved.RawQuery = q.Encode()
+	}
+	return resolved.String(), nil
+}
+
+func canonicalURLKey(rawURL string) string {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return rawURL
+	}
+	u.Scheme = strings.ToLower(u.Scheme)
+	u.Host = strings.ToLower(u.Host)
+	u.RawQuery = u.Query().Encode()
+	u.Fragment = ""
+	return u.String()
 }
 
 func (c *Client) toPage(item dcPageResponse) *Page {
@@ -167,32 +328,110 @@ func (c *Client) toPage(item dcPageResponse) *Page {
 }
 
 func (c *Client) doGet(ctx context.Context, targetURL string) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Accept", "application/json")
-	switch strings.ToLower(c.cfg.AuthMode) {
-	case "basic":
-		req.SetBasicAuth(c.cfg.Username, c.cfg.Password)
-	default:
-		if c.cfg.PAT != "" {
-			req.Header.Set("Authorization", "Bearer "+c.cfg.PAT)
+	for attempt := 0; ; attempt++ {
+		if err := ctx.Err(); err != nil {
+			return nil, err
 		}
-	}
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
-	if err != nil {
-		return nil, err
-	}
-	if resp.StatusCode >= 400 {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Accept", "application/json")
+		switch strings.ToLower(c.cfg.AuthMode) {
+		case "basic":
+			req.SetBasicAuth(c.cfg.Username, c.cfg.Password)
+		default:
+			if c.cfg.PAT != "" {
+				req.Header.Set("Authorization", "Bearer "+c.cfg.PAT)
+			}
+		}
+
+		resp, err := c.http.Do(req)
+		if err != nil {
+			return nil, err
+		}
+		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
+		_ = resp.Body.Close()
+		if readErr != nil {
+			return nil, readErr
+		}
+		if resp.StatusCode < 400 {
+			return body, nil
+		}
+		if isRetryableStatus(resp.StatusCode) && attempt < c.maxRetries {
+			delay := c.retryDelay(resp.Header.Get("Retry-After"), attempt, time.Now())
+			if err := waitBackoff(ctx, delay); err != nil {
+				return nil, err
+			}
+			continue
+		}
 		return nil, fmt.Errorf("confluence DC HTTP %d", resp.StatusCode)
 	}
-	return body, nil
+}
+
+func isRetryableStatus(code int) bool {
+	return code == http.StatusTooManyRequests || code == http.StatusServiceUnavailable
+}
+
+func (c *Client) retryDelay(retryAfterHeader string, attempt int, now time.Time) time.Duration {
+	if d, ok := parseRetryAfter(retryAfterHeader, now); ok {
+		if d < 0 {
+			return 0
+		}
+		if d > c.retryMaxBackoff {
+			return c.retryMaxBackoff
+		}
+		return d
+	}
+	delay := c.retryBaseBackoff
+	for range attempt {
+		if delay >= c.retryMaxBackoff/2 {
+			delay = c.retryMaxBackoff
+			break
+		}
+		delay *= 2
+	}
+	if delay > c.retryMaxBackoff {
+		delay = c.retryMaxBackoff
+	}
+	// Ограниченный джиттер в диапазоне [0.5, 1.0] от вычисленной задержки.
+	jitterFactor := 0.5 + rand.Float64()*0.5
+	return time.Duration(float64(delay) * jitterFactor)
+}
+
+func parseRetryAfter(header string, now time.Time) (time.Duration, bool) {
+	val := strings.TrimSpace(header)
+	if val == "" {
+		return 0, false
+	}
+	if secs, err := strconv.Atoi(val); err == nil {
+		if secs <= 0 {
+			return 0, true
+		}
+		return time.Duration(secs) * time.Second, true
+	}
+	if ts, err := http.ParseTime(val); err == nil {
+		d := ts.Sub(now)
+		if d <= 0 {
+			return 0, true
+		}
+		return d, true
+	}
+	return 0, false
+}
+
+func waitBackoff(ctx context.Context, delay time.Duration) error {
+	if delay <= 0 {
+		return ctx.Err()
+	}
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
 }
 
 // ConvertHTMLToMarkdown преобразует HTML из body.view Confluence в чистый GFM Markdown.
@@ -229,13 +468,23 @@ func Sync(
 	}
 
 	var pages []Page
+	seenPageIDs := make(map[string]struct{})
+	appendPage := func(p Page) {
+		if p.ID != "" {
+			if _, dup := seenPageIDs[p.ID]; dup {
+				return
+			}
+			seenPageIDs[p.ID] = struct{}{}
+		}
+		pages = append(pages, p)
+	}
 	for _, pid := range cfg.PageIDs {
 		p, err := client.FetchPage(ctx, pid)
 		if err != nil {
 			_ = repo.RecordSourceSyncResult(ctx, sourceID, err.Error())
 			return nil, err
 		}
-		pages = append(pages, *p)
+		appendPage(*p)
 	}
 	for _, spaceKey := range cfg.SpaceKeys {
 		spPages, err := client.FetchSpacePages(ctx, spaceKey, cfg.MaxPages)
@@ -243,17 +492,14 @@ func Sync(
 			_ = repo.RecordSourceSyncResult(ctx, sourceID, err.Error())
 			return nil, err
 		}
-		pages = append(pages, spPages...)
+		for _, p := range spPages {
+			appendPage(p)
+		}
 	}
 
 	summary := &SyncSummary{}
 	var syncedEntries []openviking.DirectoryEntry
-	type pendingPub struct {
-		intentID string
-		res      openviking.BatchResource
-	}
-	var pendingPubs []pendingPub
-	var publishedAny bool
+	var pendingPubs []sources.PendingPublication
 	for _, p := range pages {
 		md, err := ConvertHTMLToMarkdown(p.HTML)
 		if err != nil {
@@ -351,9 +597,9 @@ func Sync(
 			SourceVersion: fmt.Sprintf("v%d", p.Version),
 		})
 		if ov != nil && res.Intent != nil && (res.Intent.Status == store.PublicationPending || res.Intent.Status == store.PublicationDegraded) {
-			pendingPubs = append(pendingPubs, pendingPub{
-				intentID: res.Intent.ID,
-				res: openviking.BatchResource{
+			pendingPubs = append(pendingPubs, sources.PendingPublication{
+				IntentID: res.Intent.ID,
+				Resource: openviking.BatchResource{
 					URI:      vikingURI,
 					Title:    cleanTitle,
 					Markdown: sanitized,
@@ -363,35 +609,12 @@ func Sync(
 		}
 	}
 
-	if ov != nil && len(pendingPubs) > 0 {
-		if batchPub, ok := ov.(openviking.BatchPublisher); ok {
-			items := make([]openviking.BatchResource, 0, len(pendingPubs))
-			for _, pp := range pendingPubs {
-				items = append(items, pp.res)
-			}
-			if err := batchPub.BatchPutResources(ctx, "viking://resources", items); err != nil {
-				for _, pp := range pendingPubs {
-					_ = repo.MarkPublicationIntentResult(ctx, pp.intentID, store.PublicationDegraded, "remote publication failed (outcome unknown)")
-				}
-				_ = repo.RecordSourceSyncResult(ctx, sourceID, "remote publication failed")
-				return nil, fmt.Errorf("publish confluence page to openviking: %w", err)
-			}
-			for _, pp := range pendingPubs {
-				_ = repo.MarkPublicationIntentResult(ctx, pp.intentID, store.PublicationConfirmed, "")
-			}
-			publishedAny = true
-		} else {
-			for _, pp := range pendingPubs {
-				if err := ov.PutResource(ctx, pp.res.URI, pp.res.Title, pp.res.Markdown, pp.res.Meta); err != nil {
-					_ = repo.MarkPublicationIntentResult(ctx, pp.intentID, store.PublicationDegraded, "remote publication failed (outcome unknown)")
-					_ = repo.RecordSourceSyncResult(ctx, sourceID, "remote publication failed")
-					return nil, fmt.Errorf("publish confluence page to openviking: %w", err)
-				}
-				_ = repo.MarkPublicationIntentResult(ctx, pp.intentID, store.PublicationConfirmed, "")
-				publishedAny = true
-			}
-		}
+	pubRes, err := sources.PublishPendingIntents(ctx, repo, ov, pendingPubs)
+	if err != nil {
+		_ = repo.RecordSourceSyncResult(ctx, sourceID, "remote publication failed")
+		return nil, fmt.Errorf("publish confluence page to openviking: %w", err)
 	}
+	publishedAny := pubRes.PublishedCount > 0
 
 	if ov != nil && publishedAny && len(syncedEntries) > 0 {
 		_ = openviking.PublishDirectoryOverviews(ctx, ov, syncedEntries)

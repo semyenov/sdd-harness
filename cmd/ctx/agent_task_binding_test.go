@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -78,6 +79,9 @@ func TestCLIAgentStartAutoBindsTaskIDAndReusesInPageMailAndPhase(t *testing.T) {
 		"--dir", wtParent,
 	}, nil, &stdout, &stderr); err != nil {
 		t.Fatalf("ctx agent start failed: %v\nstderr=%s", err, stderr.String())
+	}
+	if strings.Contains(stderr.String(), "ПРЕДУПРЕЖДЕНИЕ:") {
+		t.Fatalf("expected no sync warning on successful ctx agent start, got stderr:\n%s", stderr.String())
 	}
 	wtDir := filepath.Join(wtParent, "feat-demo-bind")
 	binding, err := ctxclient.LoadSessionBinding(wtDir)
@@ -319,5 +323,62 @@ func TestCLIAgentStartAutoBindsTaskIDAndReusesInPageMailAndPhase(t *testing.T) {
 	doneTask, err := st.GetTask(ctx, binding.TaskID)
 	if err != nil || doneTask.Status != contracts.TaskStatusDone {
 		t.Fatalf("expected server task status=done after finish --merge, got %+v err=%v", doneTask, err)
+	}
+}
+
+func TestStartFeatureOfflineHubSetsSyncErrorAndCLIWarnsStderr(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("CTX_HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("CONTROL_PLANE_URL", "")
+	t.Setenv("SDD_CONTROL_PLANE_URL", "")
+	t.Setenv("SDD_API_TOKEN", "")
+
+	repoDir := initTempRepoForCLI(t)
+	wtParent := filepath.Join(repoDir, ".worktrees")
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = w.Write([]byte(`{"detail":"hub unavailable"}`))
+	}))
+	defer srv.Close()
+
+	// 1. Direct StartFeature call sets SyncError while still creating worktree locally.
+	res, err := ctxclient.StartFeature(context.Background(), ctxclient.New(srv.URL, "secret-tok-value"), ctxclient.StartFeatureOptions{
+		Repo:      repoDir,
+		Name:      "offline-direct",
+		Why:       "Offline sync warning direct",
+		ParentDir: wtParent,
+	})
+	if err != nil {
+		t.Fatalf("expected offline StartFeature without --ticket to succeed locally, got err=%v", err)
+	}
+	if res.TaskID != "" {
+		t.Fatalf("expected empty TaskID when Hub is unavailable, got %q", res.TaskID)
+	}
+	if res.SyncError == "" {
+		t.Fatalf("expected non-empty SyncError when ListTasksByChangeSlug fails")
+	}
+	if strings.Contains(res.SyncError, "secret-tok-value") {
+		t.Fatalf("SyncError must not leak bearer token: %q", res.SyncError)
+	}
+
+	// 2. CLI `ctx agent start` prints explicit warning to stderr while succeeding locally.
+	var stdout, stderr bytes.Buffer
+	if err := runCLI([]string{
+		"--url", srv.URL, "--token", "secret-tok-value",
+		"agent", "start", "offline-warn",
+		"--why", "Проверка офлайн-предупреждения",
+		"--repo", repoDir,
+		"--dir", wtParent,
+	}, nil, &stdout, &stderr); err != nil {
+		t.Fatalf("expected offline ctx agent start to succeed locally, got err=%v\nstderr=%s", err, stderr.String())
+	}
+	if !strings.Contains(stderr.String(), "ПРЕДУПРЕЖДЕНИЕ:") {
+		t.Fatalf("expected warning in stderr when CTX Hub is unavailable, got:\n%s", stderr.String())
+	}
+	if strings.Contains(stderr.String(), "secret-tok-value") {
+		t.Fatalf("stderr warning must not leak bearer token:\n%s", stderr.String())
 	}
 }

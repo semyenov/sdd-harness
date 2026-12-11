@@ -213,3 +213,106 @@ func TestRepoRegisterSyncsSpecsAndBlocksSecrets(t *testing.T) {
 		t.Fatalf("expected 422 for secret in spec, got %d", resp2.StatusCode)
 	}
 }
+
+func TestRepoRegisterMarksExposedSpecsAsContract(t *testing.T) {
+	ctx := context.Background()
+	repo := store.NewMemoryStore()
+	if err := repo.UpsertActor(ctx, store.Actor{
+		ID:        "dev-1",
+		Name:      "Dev One",
+		Role:      contracts.RoleMember,
+		TokenHash: store.HashToken("tok-dev-contracts"),
+		Active:    true,
+	}); err != nil {
+		t.Fatalf("UpsertActor: %v", err)
+	}
+
+	scanner, err := security.NewScanner()
+	if err != nil {
+		t.Fatalf("NewScanner: %v", err)
+	}
+	router, _ := NewRouter(Dependencies{Repo: repo, Scanner: scanner})
+	ts := httptest.NewServer(router)
+	defer ts.Close()
+
+	// 1. Register repo with root exposes and container exposes -> matching specs get spec_kind="contract".
+	payload := `{
+		"repo_id": "acme/payments-core",
+		"display_name": "Payments Core",
+		"default_branch": "main",
+		"kind": "service",
+		"stack": "go",
+		"architecture_json": {
+			"schema_version": "v1",
+			"repo_id": "acme/payments-core",
+			"exposes": [
+				{"slug": "root-api", "kind": "api"}
+			],
+			"containers": [
+				{
+					"id": "payments-api",
+					"kind": "service",
+					"exposes": [
+						{"slug": "action-pages", "kind": "contract"}
+					]
+				}
+			]
+		},
+		"specs": [
+			{"slug": "root-api", "title": "Root API", "markdown": "# Root API\nContract body."},
+			{"slug": "action-pages", "title": "Action Pages", "markdown": "# Action Pages\nContract body."},
+			{"slug": "internal-guide", "title": "Internal Guide", "markdown": "# Internal Guide\nInternal body."}
+		]
+	}`
+	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/repos/register", bytes.NewBufferString(payload))
+	req.Header.Set("Authorization", "Bearer tok-dev-contracts")
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("POST /api/v1/repos/register: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200, got %d", resp.StatusCode)
+	}
+
+	for slug, wantKind := range map[string]string{
+		"root-api":       "contract",
+		"action-pages":   "contract",
+		"internal-guide": "internal",
+	} {
+		sp, gErr := repo.GetSpecByRepoSlug(ctx, "acme/payments-core", slug)
+		if gErr != nil {
+			t.Fatalf("GetSpecByRepoSlug(%q): %v", slug, gErr)
+		}
+		if sp.SpecKind != wantKind {
+			t.Fatalf("spec %q SpecKind = %q, want %q", slug, sp.SpecKind, wantKind)
+		}
+	}
+
+	// 2. Register repo without exposes -> specs default to "internal".
+	payloadNoExposes := `{
+		"repo_id": "acme/internal-svc",
+		"specs": [
+			{"slug": "domain-rules", "title": "Domain Rules", "markdown": "# Domain Rules\nInternal spec."}
+		]
+	}`
+	req2, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/repos/register", bytes.NewBufferString(payloadNoExposes))
+	req2.Header.Set("Authorization", "Bearer tok-dev-contracts")
+	req2.Header.Set("Content-Type", "application/json")
+	resp2, err := http.DefaultClient.Do(req2)
+	if err != nil {
+		t.Fatalf("POST /api/v1/repos/register (no exposes): %v", err)
+	}
+	_ = resp2.Body.Close()
+	if resp2.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200, got %d", resp2.StatusCode)
+	}
+	sp2, err := repo.GetSpecByRepoSlug(ctx, "acme/internal-svc", "domain-rules")
+	if err != nil {
+		t.Fatalf("GetSpecByRepoSlug(domain-rules): %v", err)
+	}
+	if sp2.SpecKind != "internal" {
+		t.Fatalf("spec domain-rules SpecKind = %q, want internal", sp2.SpecKind)
+	}
+}
