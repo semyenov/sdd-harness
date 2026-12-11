@@ -13,7 +13,7 @@
 ```bash
 ctx agent brief --dir .
 ```
-Команда без `curl`, без цепочки `git`-команд и без чтения `.ctx/session.json` сразу возвращает: текущий worktree/ветку/чистоту, фазу SDD, закрепленный спек и дрейф, активные изменения и связанные worktree (с `behind_main` и прогрессом `tasks.md`), рекомендуемый `Skill step` / `Next step` и состояние `CTX Hub` / `OpenViking`. Нужные материалы команды добираются точечно по запросу через `ctx agent pack`, `ctx agent search`, `ctx agent spec get` и `ctx agent proposal list`.
+По умолчанию используйте текстовый вывод (без `--json`, чтобы не раздувать контекст на репозиториях с множеством worktree). Команда без `curl`, без цепочки `git`-команд и без чтения `.ctx/session.json` сразу возвращает: текущий worktree/ветку/чистоту, фазу SDD, закрепленный спек и дрейф, активные изменения и связанные worktree (с `behind_main` и прогрессом `tasks.md`), рекомендуемый `Skill step` / `Next step` и состояние `CTX Hub` / `OpenViking`. Нужные материалы команды добираются точечно по запросу через `ctx agent pack`, `ctx agent search`, `ctx agent spec get` и `ctx agent proposal list`.
 
 ## 2. Проверка намерения и быстрый роутинг
 
@@ -58,7 +58,7 @@ ctx agent brief --dir .
 Сформируйте короткий `kebab-case` slug (если есть номер тикета -- начните с него, например `riskint-169-...`) и выполните:
 
 ```bash
-ctx agent start <slug> --why "<краткое зачем>"
+ctx agent start <slug> --why "<краткое зачем>" [--ticket <KEY>] [--owned-path <path>...] [--depends-on <slug>...]
 ```
 
 Зафиксируйте для следующих шагов:
