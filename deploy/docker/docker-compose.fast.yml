@@ -21,6 +21,8 @@ services:
     build:
       context: ../../.runtime/linux-bin
       dockerfile: ../../deploy/docker/Dockerfile.control-plane.fast
+      args:
+        ALPINE_IMAGE: ${ALPINE_IMAGE:-alpine:3.21}
     volumes:
       - ../../../ri-adapter-bki-formats:/var/lib/sdd/repos/ri-adapter-bki-formats:ro
       - ../../../rint-docs:/var/lib/sdd/repos/rint-docs:ro

@@ -1,4 +1,5 @@
-FROM alpine:3.21
+ARG ALPINE_IMAGE=alpine:3.21
+FROM ${ALPINE_IMAGE}
 RUN apk add --no-cache git ca-certificates wget && \
     git config --system --add safe.directory '*' && \
     adduser -D -u 10001 sdd
