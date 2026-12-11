@@ -55,8 +55,7 @@ func ParseSpecInvariants(specMarkdown string) []SpecInvariant {
 		forAll     []string
 		holds      []string
 		desc       []string
-		inFence    bool
-		fenceChar  byte
+		fences     fenceTracker
 	)
 
 	flush := func() {
@@ -76,21 +75,8 @@ func ParseSpecInvariants(specMarkdown string) []SpecInvariant {
 	for idx, rawLine := range lines {
 		trimmed := strings.TrimSpace(rawLine)
 
-		// Track fenced code blocks (``` or ~~~).
-		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
-			ch := trimmed[0]
-			if !inFence {
-				inFence = true
-				fenceChar = ch
-				continue
-			}
-			if ch == fenceChar {
-				inFence = false
-				fenceChar = 0
-				continue
-			}
-		}
-		if inFence {
+		// Track CommonMark fenced code blocks (3+ '`' or '~').
+		if fences.step(trimmed) {
 			continue
 		}
 

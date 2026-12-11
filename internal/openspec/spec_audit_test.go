@@ -137,3 +137,45 @@ func TestAuditSpecs_MissingSpecsDir(t *testing.T) {
 		t.Fatalf("expected empty notice in markdown, got:\n%s", report.FormatMarkdown())
 	}
 }
+
+func TestAuditSpecs_IgnoresNestedFourBacktickFences(t *testing.T) {
+	root := t.TempDir()
+	capDir := filepath.Join(root, "openspec", "specs", "openspec-governance")
+	if err := os.MkdirAll(capDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "openspec", "config.yaml"), []byte("schema: spec-driven\ncanonical_capabilities:\n  - openspec-governance\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	spec := "# Capability: openspec-governance\n\n" +
+		"## Requirements\n\n" +
+		"Inline ```code``` span must not open a fence.\n\n" +
+		"### Requirement: Real requirement\n" +
+		"The system SHALL count accurately.\n\n" +
+		"#### Scenario: Real scenario\n" +
+		"- **GIVEN** nested fences\n" +
+		"- **WHEN** audited\n" +
+		"- **THEN** inner fake headings are ignored\n\n" +
+		"````markdown\n" +
+		"```markdown\n" +
+		"### Requirement: Fake nested requirement\n" +
+		"#### Scenario: Fake nested scenario\n" +
+		"```\n" +
+		"````\n"
+	if err := os.WriteFile(filepath.Join(capDir, "spec.md"), []byte(spec), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	report, err := AuditSpecs(root)
+	if err != nil {
+		t.Fatalf("AuditSpecs: %v", err)
+	}
+	if len(report.Entries) != 1 {
+		t.Fatalf("len(Entries) = %d, want 1", len(report.Entries))
+	}
+	got := report.Entries[0]
+	if got.Requirements != 1 || got.Scenarios != 1 {
+		t.Fatalf("got requirements=%d scenarios=%d, want 1 and 1", got.Requirements, got.Scenarios)
+	}
+}

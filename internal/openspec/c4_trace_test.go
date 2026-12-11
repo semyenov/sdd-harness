@@ -3,6 +3,9 @@ package openspec
 import (
 	"context"
 	"errors"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -612,4 +615,43 @@ func hasDiagnosticCode(diags []TraceDiagnostic, code string) bool {
 		}
 	}
 	return false
+}
+
+func TestC4TraceFiles_LineBudgets(t *testing.T) {
+	expectedFiles := []string{
+		"c4_trace.go",
+		"c4_trace_snapshot.go",
+		"c4_trace_index.go",
+		"c4_trace_graph.go",
+	}
+	fset := token.NewFileSet()
+	for _, name := range expectedFiles {
+		raw, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatalf("expected decomposed file %s: %v", name, err)
+		}
+		lines := strings.Count(string(raw), "\n")
+		if len(raw) > 0 && raw[len(raw)-1] != '\n' {
+			lines++
+		}
+		if lines >= 1000 {
+			t.Errorf("%s has %d lines, must be strictly < 1000", name, lines)
+		}
+		af, err := parser.ParseFile(fset, name, raw, 0)
+		if err != nil {
+			t.Fatalf("parse %s: %v", name, err)
+		}
+		for _, decl := range af.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok {
+				continue
+			}
+			start := fset.Position(fn.Pos()).Line
+			end := fset.Position(fn.End()).Line
+			fnLines := end - start + 1
+			if fnLines > 120 {
+				t.Errorf("%s:%s has %d lines, must be <= 120", name, fn.Name.Name, fnLines)
+			}
+		}
+	}
 }

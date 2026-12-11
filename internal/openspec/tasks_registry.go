@@ -99,8 +99,13 @@ func GenerateTaskRegistryFromSpecs(changeDir string) (*TaskRegistry, error) {
 		_, _ = hasher.Write([]byte(normalized))
 		_, _ = hasher.Write([]byte{0})
 
+		var fences fenceTracker
 		for line := range strings.SplitSeq(normalized, "\n") {
-			m := reScenario.FindStringSubmatch(strings.TrimSpace(line))
+			trimmed := strings.TrimSpace(line)
+			if fences.step(trimmed) {
+				continue
+			}
+			m := reScenario.FindStringSubmatch(trimmed)
 			if m == nil {
 				continue
 			}

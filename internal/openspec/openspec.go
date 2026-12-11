@@ -33,8 +33,34 @@ var (
 	reScenarioThen = regexp.MustCompile(`(?i)\bTHEN\b`)
 )
 
+// validateChangeName rejects empty, reserved, path-separating, or control-character change names.
+func validateChangeName(name string) error {
+	for i := range len(name) {
+		if name[i] < 0x20 || name[i] == 0x7f {
+			return fmt.Errorf("invalid change name %q: control characters are not allowed", name)
+		}
+	}
+	trimmed := strings.TrimSpace(name)
+	if trimmed == "" {
+		return fmt.Errorf("invalid change name %q: must not be empty", name)
+	}
+	if trimmed != name {
+		return fmt.Errorf("invalid change name %q: leading or trailing whitespace is not allowed", name)
+	}
+	if trimmed == "archive" || trimmed == "." || trimmed == ".." {
+		return fmt.Errorf("invalid change name %q: reserved name", name)
+	}
+	if strings.ContainsAny(trimmed, `/\`) {
+		return fmt.Errorf("invalid change name %q: path separators are not allowed", name)
+	}
+	return nil
+}
+
 // ValidateChange строго валидирует один каталог изменения в <root>/openspec/changes/<changeName>.
 func ValidateChange(repoRoot, changeName string) []Issue {
+	if err := validateChangeName(changeName); err != nil {
+		return []Issue{{Path: "openspec/changes", Message: err.Error()}}
+	}
 	changeDir := filepath.Join(repoRoot, "openspec", "changes", changeName)
 	var issues []Issue
 	allowNewCap := false
@@ -312,6 +338,9 @@ func IsScaffoldSpecPlaceholder(content string) bool {
 // ArchiveChange строго валидирует изменение, сливает его delta-спецификации в openspec/specs/
 // и переносит каталог изменения в openspec/changes/archive/YYYY-MM-DD-<changeName>/.
 func ArchiveChange(repoRoot, changeName string) (string, error) {
+	if err := validateChangeName(changeName); err != nil {
+		return "", err
+	}
 	if issues := ValidateChange(repoRoot, changeName); len(issues) > 0 {
 		var msgs []string
 		for _, is := range issues {
@@ -468,6 +497,32 @@ func mergeDeltaIntoBaseline(existing, delta, capName string) string {
 		out.WriteString("\n")
 	}
 	return out.String()
+}
+
+type fenceTracker struct {
+	inFence  bool
+	fenceCh  byte
+	fenceLen int
+}
+
+// step updates CommonMark fence state for a trimmed line and reports whether the line
+// is a fence delimiter or resides inside an open fenced code block.
+func (f *fenceTracker) step(trimmed string) bool {
+	if f.inFence {
+		if isFenceClose(trimmed, f.fenceCh, f.fenceLen) {
+			f.inFence = false
+			f.fenceCh = 0
+			f.fenceLen = 0
+		}
+		return true
+	}
+	if ch, n, ok := parseFenceOpen(trimmed); ok {
+		f.inFence = true
+		f.fenceCh = ch
+		f.fenceLen = n
+		return true
+	}
+	return false
 }
 
 // parseFenceOpen проверяет, открывает ли строка fenced code block (CommonMark: 3+ '`' или '~').
@@ -653,8 +708,7 @@ func relOr(root, p string) string {
 // openspec/changes/<changeName>/specs/<cap>/spec.md в отсортированном порядке и
 // возвращает их текст вместе с нижнерегистровым дайджестом SHA-256.
 func ChangeSpecBundle(repoRoot, changeName string) (body string, sha256Hex string, ok bool) {
-	changeName = strings.TrimSpace(changeName)
-	if changeName == "" || changeName == "archive" || strings.Contains(changeName, "/") || strings.Contains(changeName, "\\") {
+	if err := validateChangeName(changeName); err != nil {
 		return "", "", false
 	}
 	specsDir := filepath.Join(repoRoot, "openspec", "changes", changeName, "specs")

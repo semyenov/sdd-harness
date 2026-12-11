@@ -51,7 +51,7 @@ var (
 	reTicketSeg = regexp.MustCompile(`^[A-Z][A-Z0-9]+-[0-9]+$`)
 	reFileNum   = regexp.MustCompile(`(?i)^(?:adr[-_]?)?0*([0-9]+)(?:[-_.\s]|$)`)
 	reH1Line    = regexp.MustCompile(`(?m)^#\s+(.+?)\s*$`)
-	reH1Num     = regexp.MustCompile(`(?i)\b(?:adr[-_\s#]*)?0*([0-9]+)\b`)
+	reH1Num     = regexp.MustCompile(`(?i)^(?:adr[-_\s#]*)?0*([0-9]+)\b|\badr[-_\s#]+0*([0-9]+)\b`)
 	reMDLink    = regexp.MustCompile(`\[([^\]]*)\]\(([^)\s]+)\)`)
 	reKVBullet  = regexp.MustCompile(`(?i)^[-*]\s*\*{0,2}([^:*]+?)\*{0,2}\s*:\s*(.+)$`)
 	reKVPlain   = regexp.MustCompile(`(?i)^\*{0,2}(status|статус|scope|область|ticket|тикет|c4|affects_c4|title|название)\*{0,2}\s*:\s*(.+)$`)
@@ -230,22 +230,26 @@ type frontmatterDoc struct {
 
 func parseFrontmatter(text string, cfg Config, res *ParsedADR) (bool, string, []contracts.ADRParseWarning) {
 	trimmed := strings.TrimPrefix(text, "\ufeff")
-	if !strings.HasPrefix(trimmed, "---\n") && !strings.HasPrefix(trimmed, "---\r\n") {
+	normalized := strings.ReplaceAll(trimmed, "\r\n", "\n")
+	lines := strings.Split(normalized, "\n")
+	if len(lines) == 0 || lines[0] != "---" {
 		return false, text, nil
 	}
-	rest := trimmed[4:]
-	if strings.HasPrefix(trimmed, "---\r\n") {
-		rest = trimmed[5:]
+	endLine := -1
+	for i := 1; i < len(lines); i++ {
+		if lines[i] == "---" {
+			endLine = i
+			break
+		}
 	}
-	endIdx := strings.Index(rest, "\n---")
-	if endIdx < 0 {
+	if endLine < 0 {
 		return false, text, []contracts.ADRParseWarning{{
 			Code:    "malformed_frontmatter",
 			Message: "unclosed YAML frontmatter block",
 		}}
 	}
-	yamlBlock := rest[:endIdx]
-	body := strings.TrimLeft(rest[endIdx+4:], "\r\n")
+	yamlBlock := strings.Join(lines[1:endLine], "\n")
+	body := strings.TrimLeft(strings.Join(lines[endLine+1:], "\n"), "\n")
 
 	var doc frontmatterDoc
 	if err := yaml.Unmarshal([]byte(yamlBlock), &doc); err != nil {
@@ -285,10 +289,77 @@ func parseFrontmatter(text string, cfg Config, res *ParsedADR) (bool, string, []
 	return true, body, nil
 }
 
+type adrFenceTracker struct {
+	inFence  bool
+	fenceCh  byte
+	fenceLen int
+}
+
+func (f *adrFenceTracker) step(trimmed string) bool {
+	if f.inFence {
+		if isADRFenceClose(trimmed, f.fenceCh, f.fenceLen) {
+			f.inFence = false
+			f.fenceCh = 0
+			f.fenceLen = 0
+		}
+		return true
+	}
+	if ch, n, ok := parseADRFenceOpen(trimmed); ok {
+		f.inFence = true
+		f.fenceCh = ch
+		f.fenceLen = n
+		return true
+	}
+	return false
+}
+
+func parseADRFenceOpen(trimmed string) (byte, int, bool) {
+	if len(trimmed) < 3 {
+		return 0, 0, false
+	}
+	ch := trimmed[0]
+	if ch != '`' && ch != '~' {
+		return 0, 0, false
+	}
+	n := 0
+	for n < len(trimmed) && trimmed[n] == ch {
+		n++
+	}
+	if n < 3 {
+		return 0, 0, false
+	}
+	if ch == '`' && strings.ContainsRune(trimmed[n:], '`') {
+		return 0, 0, false
+	}
+	return ch, n, true
+}
+
+func isADRFenceClose(trimmed string, openCh byte, openLen int) bool {
+	if len(trimmed) < openLen || trimmed[0] != openCh {
+		return false
+	}
+	n := 0
+	for n < len(trimmed) && trimmed[n] == openCh {
+		n++
+	}
+	if n < openLen {
+		return false
+	}
+	return strings.TrimSpace(trimmed[n:]) == ""
+}
+
 func parseKeyValueMetadata(body string, cfg Config, res *ParsedADR) bool {
 	found := false
-	for rawLine := range strings.SplitSeq(body, "\n") {
+	seenStatus := false
+	seenScope := false
+	seenTicket := false
+	var fences adrFenceTracker
+	normalized := strings.ReplaceAll(body, "\r\n", "\n")
+	for rawLine := range strings.SplitSeq(normalized, "\n") {
 		line := strings.TrimSpace(rawLine)
+		if fences.step(line) {
+			continue
+		}
 		if line == "" {
 			continue
 		}
@@ -317,6 +388,10 @@ func parseKeyValueMetadata(body string, cfg Config, res *ParsedADR) bool {
 
 		switch kLower {
 		case "status", "статус":
+			if seenStatus {
+				continue
+			}
+			seenStatus = true
 			found = true
 			st, ok := NormalizeStatus(vClean, cfg.StatusAliases)
 			res.Status = st
@@ -327,11 +402,19 @@ func parseKeyValueMetadata(body string, cfg Config, res *ParsedADR) bool {
 				})
 			}
 		case "scope", "область":
+			if seenScope {
+				continue
+			}
+			seenScope = true
 			found = true
 			if sc := contracts.ADRScope(strings.ToLower(vClean)); contracts.ValidADRScope(sc) {
 				res.Scope = sc
 			}
 		case "ticket", "тикет", "ticket_key":
+			if seenTicket {
+				continue
+			}
+			seenTicket = true
 			found = true
 			if m := reJiraKey.FindStringSubmatch(vClean); len(m) == 2 {
 				res.TicketKey = m[1]
@@ -393,13 +476,23 @@ func extractNumberFromFilename(base string) *int {
 }
 
 func extractNumberFromH1(h1 string) *int {
-	if h1 == "" {
+	trimmed := strings.TrimSpace(h1)
+	if trimmed == "" {
 		return nil
 	}
-	if m := reH1Num.FindStringSubmatch(h1); len(m) == 2 {
-		if n, err := strconv.Atoi(m[1]); err == nil {
-			return &n
-		}
+	m := reH1Num.FindStringSubmatch(trimmed)
+	if len(m) < 3 {
+		return nil
+	}
+	rawNum := m[1]
+	if rawNum == "" {
+		rawNum = m[2]
+	}
+	if rawNum == "" {
+		return nil
+	}
+	if n, err := strconv.Atoi(rawNum); err == nil {
+		return &n
 	}
 	return nil
 }
@@ -424,42 +517,55 @@ func extractLinks(body string, res *ParsedADR) {
 		seenEv[e.Kind+"|"+e.Ref] = true
 	}
 
-	for _, m := range reMDLink.FindAllStringSubmatch(body, -1) {
-		title := strings.TrimSpace(m[1])
-		target := strings.TrimSpace(m[2])
-		lower := strings.ToLower(target)
-
-		if (strings.HasSuffix(lower, ".puml") || strings.HasSuffix(lower, ".mmd")) &&
-			!strings.HasPrefix(lower, "http://") && !strings.HasPrefix(lower, "https://") {
-			if !seenDiag[target] {
-				seenDiag[target] = true
-				res.DiagramRefs = append(res.DiagramRefs, target)
-			}
+	var fences adrFenceTracker
+	normalized := strings.ReplaceAll(body, "\r\n", "\n")
+	for rawLine := range strings.SplitSeq(normalized, "\n") {
+		if fences.step(strings.TrimSpace(rawLine)) {
 			continue
 		}
+		for _, m := range reMDLink.FindAllStringSubmatch(rawLine, -1) {
+			title := strings.TrimSpace(m[1])
+			target := strings.TrimSpace(m[2])
+			lower := strings.ToLower(target)
 
-		kind := classifyEvidenceURL(lower)
-		if kind != "" {
-			key := kind + "|" + target
-			if !seenEv[key] {
-				seenEv[key] = true
-				res.EvidenceRefs = append(res.EvidenceRefs, contracts.ADREvidenceRef{
-					Kind:  kind,
-					Ref:   target,
-					Title: title,
-				})
+			if (strings.HasSuffix(lower, ".puml") || strings.HasSuffix(lower, ".mmd")) &&
+				!strings.HasPrefix(lower, "http://") && !strings.HasPrefix(lower, "https://") {
+				if !seenDiag[target] {
+					seenDiag[target] = true
+					res.DiagramRefs = append(res.DiagramRefs, target)
+				}
+				continue
+			}
+
+			kind := classifyEvidenceURL(lower)
+			if kind != "" {
+				key := kind + "|" + target
+				if !seenEv[key] {
+					seenEv[key] = true
+					res.EvidenceRefs = append(res.EvidenceRefs, contracts.ADREvidenceRef{
+						Kind:  kind,
+						Ref:   target,
+						Title: title,
+					})
+				}
 			}
 		}
 	}
 }
 
 func classifyEvidenceURL(lowerURL string) string {
+	if strings.HasPrefix(lowerURL, "mailto:") {
+		return "email"
+	}
+	if !strings.HasPrefix(lowerURL, "http://") && !strings.HasPrefix(lowerURL, "https://") {
+		return ""
+	}
 	switch {
 	case strings.Contains(lowerURL, "jira") || strings.Contains(lowerURL, "/browse/"):
 		return "jira"
 	case strings.Contains(lowerURL, "confluence") || strings.Contains(lowerURL, "/wiki/"):
 		return "confluence"
-	case strings.HasPrefix(lowerURL, "mailto:") || strings.Contains(lowerURL, "owa") || strings.Contains(lowerURL, "mail"):
+	case strings.Contains(lowerURL, "owa") || strings.Contains(lowerURL, "mail"):
 		return "email"
 	case strings.Contains(lowerURL, "slack") || strings.Contains(lowerURL, "teams") || strings.Contains(lowerURL, "chat") || strings.Contains(lowerURL, "t.me"):
 		return "chat"
@@ -472,31 +578,27 @@ func classifyEvidenceURL(lowerURL string) string {
 func matchGlob(pattern, name string) bool {
 	patSegs := strings.Split(path.Clean(pattern), "/")
 	nameSegs := strings.Split(path.Clean(name), "/")
-	return matchSegments(patSegs, nameSegs)
+	memo := make(map[[2]int]bool, (len(patSegs)+1)*(len(nameSegs)+1))
+	return matchSegments(patSegs, nameSegs, 0, 0, memo)
 }
 
-func matchSegments(pat, name []string) bool {
-	for len(pat) > 0 {
-		if pat[0] == "**" {
-			if len(pat) == 1 {
-				return true
-			}
-			for i := 0; i <= len(name); i++ {
-				if matchSegments(pat[1:], name[i:]) {
-					return true
-				}
-			}
-			return false
-		}
-		if len(name) == 0 {
-			return false
-		}
-		ok, err := path.Match(pat[0], name[0])
-		if err != nil || !ok {
-			return false
-		}
-		pat = pat[1:]
-		name = name[1:]
+func matchSegments(pat, name []string, pi, ni int, memo map[[2]int]bool) bool {
+	key := [2]int{pi, ni}
+	if cached, ok := memo[key]; ok {
+		return cached
 	}
-	return len(name) == 0
+	res := false
+	switch {
+	case pi == len(pat):
+		res = ni == len(name)
+	case pat[pi] == "**":
+		res = matchSegments(pat, name, pi+1, ni, memo) ||
+			(ni < len(name) && matchSegments(pat, name, pi, ni+1, memo))
+	case ni < len(name):
+		if ok, err := path.Match(pat[pi], name[ni]); err == nil && ok {
+			res = matchSegments(pat, name, pi+1, ni+1, memo)
+		}
+	}
+	memo[key] = res
+	return res
 }

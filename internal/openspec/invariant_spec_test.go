@@ -143,3 +143,23 @@ func TestUnitNormalization(t *testing.T) {}
 		t.Errorf("expected invariant to be uncovered, got %+v", report.Items[0])
 	}
 }
+
+func TestParseSpecInvariants_IgnoresNestedFourBacktickFences(t *testing.T) {
+	md := "# Example Spec\n\n" +
+		"Inline ```code``` span must not swallow invariants.\n\n" +
+		"#### Invariant: Real invariant\n" +
+		"- FORALL x\n" +
+		"- HOLDS f(x) == f(f(x))\n\n" +
+		"````markdown\n" +
+		"```markdown\n" +
+		"#### Invariant: Fenced invariant\n" +
+		"- FORALL y\n" +
+		"- HOLDS false\n" +
+		"```\n" +
+		"````\n"
+
+	invs := ParseSpecInvariants(md)
+	if len(invs) != 1 || invs[0].Title != "Real invariant" {
+		t.Fatalf("ParseSpecInvariants = %+v, want single 'Real invariant'", invs)
+	}
+}

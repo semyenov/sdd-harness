@@ -555,3 +555,103 @@ func TestProposalAllowsNewCapabilitySkipsCodeFences(t *testing.T) {
 		t.Fatalf("expected canonical_capabilities rejection when new_capability: true is only inside code fences, got %+v", issues)
 	}
 }
+
+func TestValidateChangeName_RejectsTraversalAndReserved(t *testing.T) {
+	root := t.TempDir()
+	// Place a valid change-like structure outside openspec/changes/ to verify traversal cannot read or rename it.
+	escapeDir := filepath.Join(root, "openspec", "specs")
+	if err := os.MkdirAll(filepath.Join(escapeDir, "specs", "demo"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(escapeDir, "proposal.md"), []byte("# Escape\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(escapeDir, "tasks.md"), []byte("- [ ] task\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	spec := "## ADDED Requirements\n\n### Requirement: Escape\nThe system SHALL reject traversal.\n\n#### Scenario: Escaped\n- **GIVEN** a dir\n- **WHEN** read\n- **THEN** fail\n"
+	if err := os.WriteFile(filepath.Join(escapeDir, "specs", "demo", "spec.md"), []byte(spec), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	badNames := []string{
+		"../specs",
+		"archive",
+		".",
+		"..",
+		"nested/change",
+		`win\change`,
+	}
+	for _, name := range badNames {
+		issues := openspec.ValidateChange(root, name)
+		if len(issues) == 0 {
+			t.Fatalf("ValidateChange(%q) returned 0 issues, want rejection", name)
+		}
+		if !strings.Contains(strings.ToLower(issues[0].Message), "invalid change name") {
+			t.Fatalf("ValidateChange(%q) issue = %+v, want invalid change name error before filesystem access", name, issues)
+		}
+		if _, err := openspec.ArchiveChange(root, name); err == nil {
+			t.Fatalf("ArchiveChange(%q) succeeded, want error", name)
+		}
+		if _, _, ok := openspec.ChangeSpecBundle(root, name); ok {
+			t.Fatalf("ChangeSpecBundle(%q) returned ok=true, want false", name)
+		}
+	}
+	// Ensure escapeDir was not moved or removed by ArchiveChange("../specs").
+	if _, err := os.Stat(filepath.Join(escapeDir, "proposal.md")); err != nil {
+		t.Fatalf("escapeDir was mutated during rejected ArchiveChange: %v", err)
+	}
+}
+
+func TestValidateChangeName_RejectsEmptyAndControlChars(t *testing.T) {
+	root := t.TempDir()
+	badNames := []string{
+		"",
+		"   ",
+		"bad\x00name",
+		"bad\nname",
+		"bad\rname",
+		"bad\tname",
+		"bad\x1fname",
+		"bad\x7fname",
+	}
+	for _, name := range badNames {
+		issues := openspec.ValidateChange(root, name)
+		if len(issues) == 0 || !strings.Contains(strings.ToLower(issues[0].Message), "invalid change name") {
+			t.Fatalf("ValidateChange(%q) = %+v, want invalid change name issue", name, issues)
+		}
+		if _, err := openspec.ArchiveChange(root, name); err == nil {
+			t.Fatalf("ArchiveChange(%q) succeeded, want error", name)
+		}
+		if _, _, ok := openspec.ChangeSpecBundle(root, name); ok {
+			t.Fatalf("ChangeSpecBundle(%q) returned ok=true, want false", name)
+		}
+	}
+}
+
+func TestValidateChangeName_AcceptsValidNames(t *testing.T) {
+	root := t.TempDir()
+	changeDir := filepath.Join(root, "openspec", "changes", "feat-valid-1")
+	specDir := filepath.Join(changeDir, "specs", "openspec-governance")
+	if err := os.MkdirAll(specDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(changeDir, "proposal.md"), []byte("# Proposal\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(changeDir, "tasks.md"), []byte("- [ ] task\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	delta := "# Capability: openspec-governance\n\n## ADDED Requirements\n\n### Requirement: Valid\nThe system SHALL accept valid names.\n\n#### Scenario: Accepted\n- **GIVEN** valid name\n- **WHEN** validated\n- **THEN** passes\n"
+	if err := os.WriteFile(filepath.Join(specDir, "spec.md"), []byte(delta), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if issues := openspec.ValidateChange(root, "feat-valid-1"); len(issues) != 0 {
+		t.Fatalf("ValidateChange(feat-valid-1) unexpected issues: %+v", issues)
+	}
+	body, sum, ok := openspec.ChangeSpecBundle(root, "feat-valid-1")
+	if !ok || body == "" || len(sum) != 64 {
+		t.Fatalf("ChangeSpecBundle(feat-valid-1) = (len=%d, sum=%q, ok=%v), want valid bundle", len(body), sum, ok)
+	}
+}

@@ -2,7 +2,6 @@ package openspec
 
 import (
 	"fmt"
-	"path"
 	"regexp"
 	"strings"
 )
@@ -125,26 +124,17 @@ func matchGlobPath(pattern, target string) bool {
 	if pat == "" {
 		return false
 	}
-	if prefix, ok := strings.CutSuffix(pat, "/**"); ok {
-		return target == prefix || strings.HasPrefix(target, prefix+"/")
-	}
-	if strings.Contains(pat, "**") {
-		parts := strings.Split(pat, "**")
-		if len(parts) == 2 {
-			prefix := strings.TrimSuffix(parts[0], "/")
-			suffix := strings.TrimPrefix(parts[1], "/")
-			if prefix != "" && !strings.HasPrefix(target, prefix+"/") && target != prefix {
-				return false
-			}
-			if suffix != "" && !strings.HasSuffix(target, suffix) {
-				return false
-			}
-			return true
+	if dirPat, isDir := strings.CutSuffix(pat, "/"); isDir {
+		if dirPat == "" {
+			return false
 		}
+		return matchGlob(dirPat, target) || matchGlob(dirPat+"/**", target)
 	}
-	ok, err := path.Match(pat, target)
-	if err == nil && ok {
+	if matchGlob(pat, target) {
 		return true
 	}
-	return target == pat || strings.HasPrefix(target, strings.TrimSuffix(pat, "/")+"/")
+	if !strings.ContainsAny(pat, "*?[") {
+		return strings.HasPrefix(target, pat+"/")
+	}
+	return false
 }
