@@ -220,11 +220,10 @@ func TestDockerReleaseManifestsHardening(t *testing.T) {
 	if !strings.Contains(localText, "postgres_local_data:/var/lib/postgresql/data") {
 		t.Fatalf("docker-compose.local.yml must mount /var/lib/postgresql/data for postgres 17")
 	}
-	ctxServeIdx := strings.Index(localText, "  ctx-serve:")
-	if ctxServeIdx < 0 {
+	postgresSection, _, foundCtxServe := strings.Cut(localText, "  ctx-serve:")
+	if !foundCtxServe {
 		t.Fatalf("missing ctx-serve section in docker-compose.local.yml")
 	}
-	postgresSection := localText[:ctxServeIdx]
 	if strings.Contains(postgresSection, "sdd-control-plane") || strings.Contains(postgresSection, "control-plane") {
 		t.Fatalf("postgres service in docker-compose.local.yml must not declare control-plane aliases:\n%s", postgresSection)
 	}

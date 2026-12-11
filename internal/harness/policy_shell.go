@@ -1,6 +1,9 @@
 package harness
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // isPureCtxAgentCommand возвращает true только для одиночного вызова `ctx agent ...`
 // без склейки команд, перенаправлений и подстановок оболочки (&&, ||, ;, |, >, <, $(...), `...`).
@@ -91,8 +94,7 @@ func hasSensitiveFileShellRead(cmd string) bool {
 			}
 			// Check input redirections targeting sensitive files anywhere in the stage
 			// (including leading redirections such as `<.env cat` or `< credentials.json base64`).
-			for i := 0; i < len(tokens); i++ {
-				tok := tokens[i]
+			for i, tok := range tokens {
 				if tok == "<" && i+1 < len(tokens) && isSensitiveShellToken(tokens[i+1]) {
 					return true
 				}
@@ -129,10 +131,8 @@ func hasSensitiveFileShellRead(cmd string) bool {
 			if !isSecretReadingShellCommand(cmdName) {
 				continue
 			}
-			for _, arg := range tokens[idx+1:] {
-				if isSensitiveShellToken(arg) {
-					return true
-				}
+			if slices.ContainsFunc(tokens[idx+1:], isSensitiveShellToken) {
+				return true
 			}
 		}
 	}
@@ -454,10 +454,8 @@ func isReadOnlySegmentTokens(tokens []string) bool {
 		}
 		return true
 	case "rg":
-		for _, a := range args {
-			if isSensitiveShellToken(a) {
-				return false
-			}
+		if slices.ContainsFunc(args, isSensitiveShellToken) {
+			return false
 		}
 		for _, a := range args {
 			if a == "--" {
@@ -469,10 +467,8 @@ func isReadOnlySegmentTokens(tokens []string) bool {
 		}
 		return true
 	case "sort":
-		for _, a := range args {
-			if isSensitiveShellToken(a) {
-				return false
-			}
+		if slices.ContainsFunc(args, isSensitiveShellToken) {
+			return false
 		}
 		for _, a := range args {
 			if a == "--" {
@@ -503,12 +499,7 @@ func isReadOnlySegmentTokens(tokens []string) bool {
 	case "cat", "head", "tail", "grep", "egrep", "fgrep",
 		"wc", "stat", "file", "uniq", "cut", "tr", "diff",
 		"shasum", "sha256sum", "md5sum", "jq":
-		for _, a := range args {
-			if isSensitiveShellToken(a) {
-				return false
-			}
-		}
-		return true
+		return !slices.ContainsFunc(args, isSensitiveShellToken)
 	case "ls", "pwd", "which", "type", "uname", "ps", "lsof",
 		"printenv", "echo", "printf":
 		return true

@@ -80,9 +80,7 @@ func TestEngineSessionBindingNoDataRace(t *testing.T) {
 	const iters = 40
 
 	// Concurrent PreTool / PostTool (triggers handlePreTool, handlePostTool, CheckFileOverlapConflict, matchPendingMarkerOnDisk).
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		for i := range iters {
 			eng.Handle(context.Background(), hookwire.Request{
 				Agent:      hookwire.AgentAgy,
@@ -103,12 +101,10 @@ func TestEngineSessionBindingNoDataRace(t *testing.T) {
 				ToolArgs:   map[string]any{"path": filepath.Join(root, "openspec", "changes", "demo", "proposal.md")},
 			})
 		}
-	}()
+	})
 
 	// Concurrent SessionStart / BeforeTurn / Stop (triggers handleSessionStart, handleBeforeTurn, handleStop, engine_guidance.go).
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		for i := range iters {
 			eng.Handle(context.Background(), hookwire.Request{
 				Agent:     hookwire.AgentAgy,
@@ -130,12 +126,10 @@ func TestEngineSessionBindingNoDataRace(t *testing.T) {
 				CWD:       root,
 			})
 		}
-	}()
+	})
 
 	// Concurrent disk session mutations, MarkContextDelta, SetDefaultActorID, and direct CheckFileOverlapConflict.
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		for i := range iters {
 			writeSessFile(i)
 			eng.MarkContextDelta(root, int64(i+1), fmt.Sprintf("delta-%d", i), i%2 == 0)
@@ -145,7 +139,7 @@ func TestEngineSessionBindingNoDataRace(t *testing.T) {
 				ToolArgs: map[string]any{"path": filepath.Join(root, "internal", "app.go")},
 			})
 		}
-	}()
+	})
 
 	wg.Wait()
 }
