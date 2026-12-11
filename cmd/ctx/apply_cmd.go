@@ -116,11 +116,13 @@ func matchesApplyTarget(p string, prefixes []string, exact map[string]bool) bool
 }
 
 // ApplyCmd реализует операторскую команду `ctx apply` для безопасного обновления локальных
-// бинарников и Docker control-plane без ручного угадывания целей Make и без обрыва активных агентов.
+// бинарников, Docker control-plane и применения подготовленных комплектов bundle/.
 type ApplyCmd struct {
 	Dir      string `default:"." help:"Каталог репозитория"`
 	StateDir string `env:"SDD_HARNESS_STATE_DIR" help:"Каталог состояния CTX Daemon (по умолчанию ~/.ctx/state)"`
-	DryRun   bool   `name:"dry-run" help:"Только показать план пересборки без выполнения команд"`
+	Bundle   bool   `name:"bundle" help:"Применить подготовленный комплект openspec/changes/<slug>/bundle/ в целевой worktree и удалить bundle/"`
+	Change   string `name:"change" help:"Имя изменения OpenSpec для режима --bundle (автоопределение, если комплект один)"`
+	DryRun   bool   `name:"dry-run" help:"Только показать план без выполнения команд и записи файлов"`
 	All      bool   `help:"Принудительно запланировать обе цели (install-local и reload-cp)"`
 	Force    bool   `help:"Игнорировать предупреждения об активных агентах и незакрытых маркерах аудита"`
 	JSON     bool   `name:"json" help:"Вывести план/результат в формате JSON"`
@@ -128,6 +130,9 @@ type ApplyCmd struct {
 
 func (c *ApplyCmd) Run(cli *CLI) error {
 	ctx := context.Background()
+	if c.Bundle {
+		return runApplyBundle(ctx, cli, c)
+	}
 	repoDir, err := filepath.Abs(c.Dir)
 	if err != nil {
 		return err
