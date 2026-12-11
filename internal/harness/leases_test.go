@@ -3,11 +3,13 @@ package harness_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -471,69 +473,601 @@ func TestAutoClaimLocalLeaseOnMutatingPreToolUse(t *testing.T) {
 	}
 }
 
+type leaseContender struct {
+	agent     hookwire.AgentKind
+	sessionID string
+	fileName  string
+}
+
+type leaseContenderResult struct {
+	contender leaseContender
+	resp      hookwire.Response
+}
+
+func setupLeaseRaceWorktree(t *testing.T, slug string, b harness.SessionBinding) string {
+	t.Helper()
+	repo := t.TempDir()
+	wt := filepath.Join(repo, ".worktrees", "feat-"+slug)
+	if err := os.MkdirAll(filepath.Join(wt, ".ctx"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(wt, ".git"), []byte("gitdir: .."), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	b.WorktreeRoot = wt
+	raw, err := json.Marshal(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(wt, ".ctx", "session.json"), raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return wt
+}
+
+func findSessionSnapshotByID(eng *harness.Engine, sessionID string) (harness.SessionBinding, bool) {
+	for _, s := range eng.SessionsSnapshot() {
+		if s.SessionID == sessionID {
+			return s, true
+		}
+	}
+	return harness.SessionBinding{}, false
+}
+
+func runConcurrentLeaseClaimRound(
+	t *testing.T,
+	eng *harness.Engine,
+	wt string,
+	contenders []leaseContender,
+) []leaseContenderResult {
+	t.Helper()
+	startCh := make(chan struct{})
+	resCh := make(chan leaseContenderResult, len(contenders))
+	var wg sync.WaitGroup
+	for _, c := range contenders {
+		wg.Go(func() {
+			<-startCh
+			resp := eng.Handle(context.Background(), hookwire.Request{
+				Agent:     c.agent,
+				Event:     hookwire.EventPreTool,
+				SessionID: c.sessionID,
+				CWD:       wt,
+				ToolName:  "edit_file",
+				ToolArgs:  map[string]any{"path": filepath.Join(wt, c.fileName)},
+			})
+			resCh <- leaseContenderResult{contender: c, resp: resp}
+		})
+	}
+	close(startCh)
+	wg.Wait()
+	close(resCh)
+
+	results := make([]leaseContenderResult, 0, len(contenders))
+	for r := range resCh {
+		results = append(results, r)
+	}
+	return results
+}
+
 func TestConcurrentMutatingPreToolAutoClaimNoRace(t *testing.T) {
+	const rounds = 10
+	for round := range rounds {
+		var dirtyCalls atomic.Int32
+		eng, err := harness.NewEngine(harness.EngineCallbacks{
+			OnLeaseDirty: func() {
+				dirtyCalls.Add(1)
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		sessID := fmt.Sprintf("sdd-race-%d", round)
+		wt := setupLeaseRaceWorktree(t, fmt.Sprintf("race-%d", round), harness.SessionBinding{
+			SessionID:    sessID,
+			ActorID:      "dev-1",
+			RepoName:     "demo",
+			Phase:        contracts.PhaseImplement,
+			SpecSlug:     fmt.Sprintf("race-%d", round),
+			SpecSHA256:   "abc123",
+			SpecApproved: true,
+		})
+
+		contenders := []leaseContender{
+			{agent: hookwire.AgentAgy, sessionID: fmt.Sprintf("sess-race-a-%d", round), fileName: "a.go"},
+			{agent: hookwire.AgentCodex, sessionID: fmt.Sprintf("sess-race-b-%d", round), fileName: "b.go"},
+		}
+		results := runConcurrentLeaseClaimRound(t, eng, wt, contenders)
+
+		var winner *leaseContender
+		var losers []leaseContender
+		for _, res := range results {
+			switch res.resp.Decision {
+			case hookwire.DecisionAllow:
+				if winner != nil {
+					t.Fatalf("round %d: expected strictly 1 allow, got second allow from %+v", round, res)
+				}
+				c := res.contender
+				winner = &c
+			case hookwire.DecisionDeny:
+				if res.resp.Status != "lease_conflict" {
+					t.Fatalf("round %d: expected status=lease_conflict, got %+v", round, res.resp)
+				}
+				if !strings.Contains(res.resp.Reason, "ctx agent lease takeover --key") {
+					t.Fatalf("round %d: expected takeover hint in reason, got %q", round, res.resp.Reason)
+				}
+				if strings.Contains(res.resp.Reason, wt) {
+					t.Fatalf("round %d: host path leaked in lease_conflict reason: %q", round, res.resp.Reason)
+				}
+				losers = append(losers, res.contender)
+			default:
+				t.Fatalf("round %d: unexpected decision %+v", round, res.resp)
+			}
+		}
+		if winner == nil || len(losers) != 1 {
+			t.Fatalf("round %d: expected strictly 1 allow and 1 lease_conflict, got results=%+v", round, results)
+		}
+		if dirtyCalls.Load() == 0 {
+			t.Fatalf("round %d: expected OnLeaseDirty called for winning claim", round)
+		}
+
+		snap, ok := findSessionSnapshotByID(eng, sessID)
+		if !ok {
+			t.Fatalf("round %d: expected session %q in SessionsSnapshot", round, sessID)
+		}
+		if snap.LastAgentKind != winner.agent || snap.LastHookSessionID != winner.sessionID || !snap.IsBusy || snap.LeaseReleased {
+			t.Fatalf("round %d: owner mismatch: got agent=%q sess=%q busy=%v released=%v; want winner=%+v",
+				round, snap.LastAgentKind, snap.LastHookSessionID, snap.IsBusy, snap.LeaseReleased, *winner)
+		}
+
+		// Follow-up write by winner must succeed.
+		winnerAgain := eng.Handle(context.Background(), hookwire.Request{
+			Agent:     winner.agent,
+			Event:     hookwire.EventPreTool,
+			SessionID: winner.sessionID,
+			CWD:       wt,
+			ToolName:  "edit_file",
+			ToolArgs:  map[string]any{"path": filepath.Join(wt, winner.fileName)},
+		})
+		if winnerAgain.Decision != hookwire.DecisionAllow {
+			t.Fatalf("round %d: expected winner follow-up allowed, got %+v", round, winnerAgain)
+		}
+
+		// Follow-up write by loser must still be denied with lease_conflict and must not overwrite owner.
+		loser := losers[0]
+		loserAgain := eng.Handle(context.Background(), hookwire.Request{
+			Agent:     loser.agent,
+			Event:     hookwire.EventPreTool,
+			SessionID: loser.sessionID,
+			CWD:       wt,
+			ToolName:  "edit_file",
+			ToolArgs:  map[string]any{"path": filepath.Join(wt, loser.fileName)},
+		})
+		if loserAgain.Decision != hookwire.DecisionDeny || loserAgain.Status != "lease_conflict" {
+			t.Fatalf("round %d: expected loser follow-up denied with lease_conflict, got %+v", round, loserAgain)
+		}
+		snapAfter, ok := findSessionSnapshotByID(eng, sessID)
+		if !ok || snapAfter.LastAgentKind != winner.agent || snapAfter.LastHookSessionID != winner.sessionID {
+			t.Fatalf("round %d: loser follow-up mutated owner: got %+v, want %+v", round, snapAfter, *winner)
+		}
+	}
+}
+
+func TestConcurrentLeaseClaimMultiContenderAndClaimReadyCLI(t *testing.T) {
+	agents := []hookwire.AgentKind{hookwire.AgentAgy, hookwire.AgentCodex, hookwire.AgentPiGo}
+
+	t.Run("free_worktree_8_contenders", func(t *testing.T) {
+		for round := range 5 {
+			var dirtyCalls atomic.Int32
+			eng, err := harness.NewEngine(harness.EngineCallbacks{
+				OnLeaseDirty: func() { dirtyCalls.Add(1) },
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			sessID := fmt.Sprintf("sdd-multi-%d", round)
+			wt := setupLeaseRaceWorktree(t, fmt.Sprintf("multi-%d", round), harness.SessionBinding{
+				SessionID:    sessID,
+				ActorID:      "dev-1",
+				RepoName:     "demo",
+				Phase:        contracts.PhaseImplement,
+				SpecSlug:     fmt.Sprintf("multi-%d", round),
+				SpecSHA256:   "abc123",
+				SpecApproved: true,
+			})
+			contenders := make([]leaseContender, 8)
+			for i := range contenders {
+				contenders[i] = leaseContender{
+					agent:     agents[i%len(agents)],
+					sessionID: fmt.Sprintf("sess-multi-%d-%d", round, i),
+					fileName:  fmt.Sprintf("f%d.go", i),
+				}
+			}
+			results := runConcurrentLeaseClaimRound(t, eng, wt, contenders)
+			allows := 0
+			conflicts := 0
+			var winner leaseContender
+			for _, res := range results {
+				if res.resp.Decision == hookwire.DecisionAllow {
+					allows++
+					winner = res.contender
+				} else if res.resp.Decision == hookwire.DecisionDeny && res.resp.Status == "lease_conflict" {
+					conflicts++
+					if strings.Contains(res.resp.Reason, wt) {
+						t.Fatalf("round %d: host path leaked in reason %q", round, res.resp.Reason)
+					}
+				}
+			}
+			if allows != 1 || conflicts != 7 {
+				t.Fatalf("round %d: expected 1 allow and 7 lease_conflict, got allows=%d conflicts=%d", round, allows, conflicts)
+			}
+			if dirtyCalls.Load() == 0 {
+				t.Fatalf("round %d: expected OnLeaseDirty invoked", round)
+			}
+			snap, ok := findSessionSnapshotByID(eng, sessID)
+			if !ok || snap.LastAgentKind != winner.agent || snap.LastHookSessionID != winner.sessionID {
+				t.Fatalf("round %d: expected owner %+v, got %+v", round, winner, snap)
+			}
+		}
+	})
+
+	t.Run("claim_ready_cli_and_generic_agent_lease", func(t *testing.T) {
+		cases := []struct {
+			name    string
+			convID  string
+			owner   string
+			sessID  string
+			specTag string
+		}{
+			{
+				name:    "ctx_cli_prefix",
+				convID:  "ctx-cli-demo-feat-cli",
+				owner:   "agent",
+				sessID:  "sdd-cli-1",
+				specTag: "cli-1",
+			},
+			{
+				name:    "generic_agent_takeover",
+				convID:  "sdd-cli-2",
+				owner:   "agent",
+				sessID:  "sdd-cli-2",
+				specTag: "cli-2",
+			},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				eng, err := harness.NewEngine(harness.EngineCallbacks{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				wt := setupLeaseRaceWorktree(t, tc.specTag, harness.SessionBinding{
+					SessionID:              tc.sessID,
+					ActorID:                "dev-1",
+					RepoName:               "demo",
+					Phase:                  contracts.PhaseImplement,
+					SpecSlug:               tc.specTag,
+					SpecSHA256:             "abc123",
+					SpecApproved:           true,
+					AgentConversationID:    tc.convID,
+					AgentConversationOwner: tc.owner,
+				})
+				contenders := make([]leaseContender, 8)
+				for i := range contenders {
+					contenders[i] = leaseContender{
+						agent:     agents[i%len(agents)],
+						sessionID: fmt.Sprintf("sess-ide-%s-%d", tc.specTag, i),
+						fileName:  fmt.Sprintf("ide%d.go", i),
+					}
+				}
+				results := runConcurrentLeaseClaimRound(t, eng, wt, contenders)
+				allows := 0
+				conflicts := 0
+				var winner leaseContender
+				for _, res := range results {
+					if res.resp.Decision == hookwire.DecisionAllow {
+						allows++
+						winner = res.contender
+					} else if res.resp.Decision == hookwire.DecisionDeny && res.resp.Status == "lease_conflict" {
+						conflicts++
+					}
+				}
+				if allows != 1 || conflicts != 7 {
+					t.Fatalf("%s: expected 1 allow and 7 lease_conflict, got allows=%d conflicts=%d", tc.name, allows, conflicts)
+				}
+				snap, ok := findSessionSnapshotByID(eng, tc.sessID)
+				if !ok || snap.LastAgentKind != winner.agent || snap.LastHookSessionID != winner.sessionID {
+					t.Fatalf("%s: expected winner %+v to own worktree, got %+v", tc.name, winner, snap)
+				}
+			})
+		}
+	})
+}
+
+func TestConcurrentLeaseClaimNegativePaths(t *testing.T) {
+	t.Run("empty_session_id_fails_closed", func(t *testing.T) {
+		for round := range 5 {
+			eng, err := harness.NewEngine(harness.EngineCallbacks{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			sessID := fmt.Sprintf("sdd-empty-%d", round)
+			wt := setupLeaseRaceWorktree(t, fmt.Sprintf("empty-%d", round), harness.SessionBinding{
+				SessionID:    sessID,
+				ActorID:      "dev-1",
+				RepoName:     "demo",
+				Phase:        contracts.PhaseImplement,
+				SpecSlug:     fmt.Sprintf("empty-%d", round),
+				SpecSHA256:   "abc123",
+				SpecApproved: true,
+			})
+			contenders := []leaseContender{
+				{agent: hookwire.AgentAgy, sessionID: "", fileName: "empty1.go"},
+				{agent: hookwire.AgentCodex, sessionID: "", fileName: "empty2.go"},
+				{agent: hookwire.AgentAgy, sessionID: fmt.Sprintf("sess-valid-a-%d", round), fileName: "va.go"},
+				{agent: hookwire.AgentCodex, sessionID: fmt.Sprintf("sess-valid-b-%d", round), fileName: "vb.go"},
+			}
+			results := runConcurrentLeaseClaimRound(t, eng, wt, contenders)
+
+			validAllows := 0
+			validConflicts := 0
+			for _, res := range results {
+				if res.contender.sessionID == "" {
+					continue
+				}
+				if res.resp.Decision == hookwire.DecisionAllow {
+					validAllows++
+				} else if res.resp.Decision == hookwire.DecisionDeny && res.resp.Status == "lease_conflict" {
+					validConflicts++
+				}
+			}
+			if validAllows != 1 || validConflicts != 1 {
+				t.Fatalf("round %d: expected 1 valid allow and 1 valid lease_conflict, got validAllows=%d validConflicts=%d", round, validAllows, validConflicts)
+			}
+			snap, ok := findSessionSnapshotByID(eng, sessID)
+			if !ok || snap.LastHookSessionID == "" {
+				t.Fatalf("round %d: empty SessionID must never own lease, got %+v", round, snap)
+			}
+
+			// Once claimed by a valid session, an empty SessionID must fail closed with lease_conflict.
+			denyEmpty := eng.Handle(context.Background(), hookwire.Request{
+				Agent:    hookwire.AgentAgy,
+				Event:    hookwire.EventPreTool,
+				CWD:      wt,
+				ToolName: "edit_file",
+				ToolArgs: map[string]any{"path": filepath.Join(wt, "after_empty.go")},
+			})
+			if denyEmpty.Decision != hookwire.DecisionDeny || denyEmpty.Status != "lease_conflict" {
+				t.Fatalf("round %d: expected empty SessionID denied fail-closed with lease_conflict, got %+v", round, denyEmpty)
+			}
+		}
+	})
+
+	t.Run("remote_other_actor_lease_blocks_all", func(t *testing.T) {
+		var dirtyCalls atomic.Int32
+		eng, err := harness.NewEngine(harness.EngineCallbacks{
+			OnLeaseDirty: func() { dirtyCalls.Add(1) },
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		const sessID = "sdd-remote-block"
+		wt := setupLeaseRaceWorktree(t, "remote-block", harness.SessionBinding{
+			SessionID:    sessID,
+			ActorID:      "dev-1",
+			RepoName:     "demo",
+			Phase:        contracts.PhaseImplement,
+			SpecSlug:     "remote-block",
+			SpecSHA256:   "abc123",
+			SpecApproved: true,
+		})
+		eng.SyncRemoteLeases([]harness.RemoteLease{{
+			WorktreeKey: "demo/feat/remote-block",
+			ActorID:     "dev-2",
+			AgentKind:   "codex",
+			SessionID:   "remote-owner-1",
+			Phase:       contracts.PhaseImplement,
+			State:       "working",
+			ExpiresAt:   time.Now().UTC().Add(5 * time.Minute),
+		}})
+
+		contenders := make([]leaseContender, 8)
+		for i := range contenders {
+			contenders[i] = leaseContender{
+				agent:     hookwire.AgentAgy,
+				sessionID: fmt.Sprintf("sess-local-%d", i),
+				fileName:  fmt.Sprintf("r%d.go", i),
+			}
+		}
+		results := runConcurrentLeaseClaimRound(t, eng, wt, contenders)
+		allows := 0
+		conflicts := 0
+		for _, res := range results {
+			if res.resp.Decision == hookwire.DecisionAllow {
+				allows++
+			} else if res.resp.Decision == hookwire.DecisionDeny && res.resp.Status == "lease_conflict" {
+				conflicts++
+				if strings.Contains(res.resp.Reason, wt) {
+					t.Fatalf("host path leaked in remote lease_conflict reason: %q", res.resp.Reason)
+				}
+			}
+		}
+		if allows != 0 || conflicts != 8 {
+			t.Fatalf("expected 0 allows and 8 lease_conflict under active remote lease, got allows=%d conflicts=%d", allows, conflicts)
+		}
+		if dirtyCalls.Load() != 0 {
+			t.Fatalf("expected OnLeaseDirty not called when remote lease blocks all contenders, got %d", dirtyCalls.Load())
+		}
+		snap, ok := findSessionSnapshotByID(eng, sessID)
+		if !ok || snap.LastHookSessionID != "" || snap.LastAgentKind != "" {
+			t.Fatalf("expected no local owner claimed when blocked by remote lease, got %+v", snap)
+		}
+	})
+}
+
+func TestConcurrentLeaseClaimWithSnapshotSpoolAndRemoteSyncNoRace(t *testing.T) {
 	eng, err := harness.NewEngine(harness.EngineCallbacks{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	repo := t.TempDir()
-	wt := filepath.Join(repo, ".worktrees", "feat-race")
-	if err := os.MkdirAll(filepath.Join(wt, ".ctx"), 0o755); err != nil {
-		t.Fatal(err)
+	spoolA, err := harness.OpenAuditSpool(t.TempDir(), "")
+	if err != nil {
+		t.Fatalf("OpenAuditSpool A: %v", err)
 	}
-	_ = os.WriteFile(filepath.Join(wt, ".git"), []byte("gitdir: .."), 0o644)
-	raw, _ := json.Marshal(harness.SessionBinding{
-		SessionID:    "sdd-race",
+	spoolB, err := harness.OpenAuditSpool(t.TempDir(), "")
+	if err != nil {
+		t.Fatalf("OpenAuditSpool B: %v", err)
+	}
+
+	const sessID = "sdd-stress"
+	wt := setupLeaseRaceWorktree(t, "stress", harness.SessionBinding{
+		SessionID:    sessID,
 		ActorID:      "dev-1",
 		RepoName:     "demo",
-		WorktreeRoot: wt,
 		Phase:        contracts.PhaseImplement,
-		SpecSlug:     "race",
+		SpecSlug:     "stress",
 		SpecSHA256:   "abc123",
 		SpecApproved: true,
 	})
-	if err := os.WriteFile(filepath.Join(wt, ".ctx", "session.json"), raw, 0o644); err != nil {
+	targetFile := filepath.Join(wt, "work.go")
+	if err := os.WriteFile(targetFile, []byte("package demo\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
-	startCh := make(chan struct{})
-	resCh := make(chan hookwire.Response, 2)
-	go func() {
-		<-startCh
-		resCh <- eng.Handle(context.Background(), hookwire.Request{
-			Agent:     hookwire.AgentAgy,
-			Event:     hookwire.EventPreTool,
-			SessionID: "sess-race-a",
-			CWD:       wt,
-			ToolName:  "edit_file",
-			ToolArgs:  map[string]any{"path": filepath.Join(wt, "a.go")},
-		})
-	}()
-	go func() {
-		<-startCh
-		resCh <- eng.Handle(context.Background(), hookwire.Request{
-			Agent:     hookwire.AgentCodex,
-			Event:     hookwire.EventPreTool,
-			SessionID: "sess-race-b",
-			CWD:       wt,
-			ToolName:  "edit_file",
-			ToolArgs:  map[string]any{"path": filepath.Join(wt, "b.go")},
-		})
-	}()
-	close(startCh)
+	const iters = 35
+	var stop atomic.Bool
+	var wg sync.WaitGroup
 
-	r1 := <-resCh
-	r2 := <-resCh
-	allows := 0
-	conflicts := 0
-	for _, r := range []hookwire.Response{r1, r2} {
-		if r.Decision == hookwire.DecisionAllow {
-			allows++
-		} else if r.Decision == hookwire.DecisionDeny && r.Status == "lease_conflict" {
-			conflicts++
+	// 1. Concurrent PreTool / PostTool / BroadcastNotice mutating lease state, notices, and file hashes.
+	wg.Go(func() {
+		defer stop.Store(true)
+		for i := range iters {
+			sid := fmt.Sprintf("sess-stress-%d", i%3)
+			agent := hookwire.AgentAgy
+			if i%2 == 1 {
+				agent = hookwire.AgentCodex
+			}
+			callID := fmt.Sprintf("call-%d", i)
+			eng.Handle(context.Background(), hookwire.Request{
+				Agent:      agent,
+				Event:      hookwire.EventPreTool,
+				SessionID:  sid,
+				CWD:        wt,
+				ToolName:   "edit_file",
+				ToolCallID: callID,
+				ToolArgs:   map[string]any{"path": targetFile},
+			})
+			eng.Handle(context.Background(), hookwire.Request{
+				Agent:      agent,
+				Event:      hookwire.EventPostTool,
+				SessionID:  sid,
+				CWD:        wt,
+				ToolName:   "edit_file",
+				ToolCallID: callID,
+				ToolArgs:   map[string]any{"path": targetFile},
+			})
+			eng.BroadcastNotice(int64(i+1), fmt.Sprintf("notice-%d", i))
+		}
+	})
+
+	// 2. Concurrent SessionsSnapshot readers inspecting and mutating returned copies to prove alias isolation.
+	wg.Go(func() {
+		for i := 0; !stop.Load() || i < iters; i++ {
+			snaps := eng.SessionsSnapshot()
+			for idx := range snaps {
+				s := &snaps[idx]
+				_ = s.LastHookSessionID
+				_ = s.LastActiveAt
+				for k, v := range s.AgentWrittenHashes {
+					_, _ = k, v
+				}
+				for k, v := range s.ObservedFileHashes {
+					_, _ = k, v
+				}
+				if s.AgentWrittenHashes != nil {
+					s.AgentWrittenHashes[fmt.Sprintf("caller-only-%d", i)] = "mutated"
+				}
+				for j := range s.PendingNotices {
+					s.PendingNotices[j] = "caller-mutated"
+				}
+			}
+		}
+	})
+
+	// 3. Concurrent SetAuditSpool updates racing with Engine.Handle reads of AuditSpool.
+	wg.Go(func() {
+		for i := 0; !stop.Load() || i < iters; i++ {
+			switch i % 3 {
+			case 0:
+				eng.SetAuditSpool(spoolA)
+			case 1:
+				eng.SetAuditSpool(spoolB)
+			default:
+				eng.SetAuditSpool(nil)
+			}
+		}
+	})
+
+	// 4. Concurrent SyncRemoteLeases, HandleRemoteLeaseEvent, and atomic disk .ctx/session.json updates.
+	wg.Go(func() {
+		for i := 0; !stop.Load() || i < iters; i++ {
+			eng.SyncRemoteLeases([]harness.RemoteLease{{
+				WorktreeKey: "demo/feat/stress",
+				ActorID:     "dev-1",
+				AgentKind:   "agy",
+				SessionID:   fmt.Sprintf("sess-stress-%d", i%3),
+				Phase:       contracts.PhaseImplement,
+				State:       "working",
+				ExpiresAt:   time.Now().UTC().Add(2 * time.Minute),
+			}})
+			if i%2 == 0 {
+				eng.HandleRemoteLeaseEvent("takeover", "demo/feat/stress", "dev-1", "codex", fmt.Sprintf("sess-stress-%d", i%3))
+			} else {
+				eng.HandleRemoteLeaseEvent("released", "demo/feat/stress", "dev-1", "codex", "")
+			}
+			raw, _ := json.Marshal(harness.SessionBinding{
+				SessionID:       sessID,
+				ActorID:         "dev-1",
+				RepoName:        "demo",
+				WorktreeRoot:    wt,
+				Phase:           contracts.PhaseImplement,
+				SpecSlug:        "stress",
+				SpecSHA256:      fmt.Sprintf("sha-%d", i),
+				SpecApproved:    true,
+				LeaseReleasedAt: fmt.Sprintf("2026-12-11T17:00:%02dZ", i%60),
+			})
+			tmp := filepath.Join(wt, ".ctx", fmt.Sprintf("session.json.tmp.%d", i))
+			if err := os.WriteFile(tmp, raw, 0o600); err == nil {
+				_ = os.Rename(tmp, filepath.Join(wt, ".ctx", "session.json"))
+			}
+		}
+	})
+
+	wg.Wait()
+
+	// Verify SessionsSnapshot copies do not share mutable maps/slices with Engine state.
+	eng.SetAuditSpool(nil)
+	eng.BroadcastNotice(999, "isolation-check")
+	snaps1 := eng.SessionsSnapshot()
+	for i := range snaps1 {
+		if snaps1[i].SessionID == sessID {
+			if len(snaps1[i].PendingNotices) > 0 {
+				snaps1[i].PendingNotices[0] = "tampered-by-caller"
+			}
+			if snaps1[i].AgentWrittenHashes != nil {
+				snaps1[i].AgentWrittenHashes["tampered.go"] = "bad"
+			}
 		}
 	}
-	if allows != 1 || conflicts != 1 {
-		t.Fatalf("expected strictly 1 allow and 1 lease_conflict in concurrent claim race, got r1=%+v r2=%+v", r1, r2)
+	snaps2 := eng.SessionsSnapshot()
+	for _, s := range snaps2 {
+		if s.SessionID == sessID {
+			for _, n := range s.PendingNotices {
+				if n == "tampered-by-caller" {
+					t.Fatalf("SessionsSnapshot leaked mutable PendingNotices slice alias")
+				}
+			}
+			if _, leaked := s.AgentWrittenHashes["tampered.go"]; leaked {
+				t.Fatalf("SessionsSnapshot leaked mutable AgentWrittenHashes map alias")
+			}
+		}
 	}
 }
