@@ -107,27 +107,21 @@ CTX Hub MUST отдавать авторизованную двухколоно�
 
 ### Requirement: Канонические полные URL для всех детальных страниц Web UI
 
-Все браузерные детальные страницы MUST использовать полные канонические префиксы ресурсов (`/tasks/{id}`, `/specs/{slug}`, `/pages/{id}`, `/reviews/{id}`, `/proposals/{id}`), а устаревшие однобуквенные короткие маршруты (`/t/{id}`, `/s/{slug}`, `/p/{id}`, `/r/{id}`) MUST NOT регистрироваться в маршрутизаторе.
+Все браузерные детальные страницы MUST использовать унифицированные иерархические канонические URL ресурсов (`/<project>/tasks/{key_or_id}`, `/<project>/<repo>/specs/{slug}`, `/<project>/<repo>/specs/{slug}/revisions/{rev}`, `/<project>/pages/{id}`, `/<project>/reviews/{key_or_id}`, `/<project>/proposals/{id}`, `/<project>/adrs/{id}`, `/<project>/<repo>/adrs/{id}`, а для глобальных спецификаций без `repo_name` -- `/specs/{slug}` и `/specs/{slug}/revisions/{rev}`). Устаревшие плоские маршруты (`/tasks/{id_or_ticket}`, `/specs/{slug_or_uuid}`, `/pages/{id}`, `/reviews/{id}`, `/proposals/{id}`, `/adrs/{id}`) MUST обеспечивать канонический редирект `302 Found` (или экран выбора при неоднозначности), а устаревшие однобуквенные короткие маршруты (`/t/{id}`, `/s/{slug}`, `/p/{id}`, `/r/{id}`) MUST NOT регистрироваться в маршрутизаторе.
 
-#### Scenario: Канонические детальные маршруты отдают SSR-страницы, а устаревшие короткие маршруты возвращают 404
+#### Scenario: Иерархические детальные маршруты отдают 200 OK, плоские перенаправляют 302, а однобуквенные возвращают 404
 
-- **WHEN** авторизованный пользователь запрашивает `/tasks/{id}`, `/specs/{slug}`, `/pages/{id}`, `/reviews/{id}` или `/proposals/{id}`
-- **THEN** сервер отвечает `200 OK` и рендерит соответствующую SSR детальную страницу с каноническими ссылками
-- **AND** запросы к удаленным устаревшим коротким маршрутам (`/t/{id}`, `/s/{slug}`, `/p/{id}`, `/r/{id}`) возвращают `404 Not Found`.
-
-#### Scenario: Генерируемые ссылки в Web UI, ответах API и CLI используют канонические полные URL
-
-- **WHEN** сервер рендерит HTML-списки, SVG-диаграммы, результаты поиска, уведомления или поля путей API (`thread_path`, `message_path`, `page_path`), либо CLI выводит ссылки на задачи, спецификации, страницы или согласования
-- **THEN** все сгенерированные ссылки используют `/tasks/{id}`, `/specs/{slug}`, `/pages/{id}` и `/reviews/{id}` без однобуквенных префиксов.
+- **GIVEN** авторизованный пользователь и проект `payments` с репозиторием `payments/ledger` и сущностями (задача `SDD-25`, спецификация `checkout-api`, страница действия, согласование, предложение, ADR)
+- **WHEN** пользователь запрашивает иерархические детальные маршруты, плоские детальные маршруты и удаленные однобуквенные маршруты (`/t/some-task-id`, `/s/some-spec-slug`, `/p/some-page-id`, `/r/some-review-id`)
+- **THEN** иерархические детальные маршруты отвечают `200 OK`, плоские детальные маршруты отвечают `302 Found` на канонические пути, а удаленные однобуквенные маршруты возвращают `404 Not Found`.
 
 ### Requirement: Стилизованные HTML-страницы ошибок для браузерных маршрутов
-Web UI SHALL рендерить стилизованные HTML-страницы ошибок с поддержкой тем и соблюдением CSP для ошибок HTTP 4xx и 5xx на браузерных маршрутах (включая неизвестные маршруты, отсутствующие ресурсы, запрещенные действия, недопустимый метод и серверные ошибки), сохраняя точный код статуса HTTP.
+Web UI SHALL рендерить стилизованные HTML-страницы ошибок с поддержкой тем и соблюдением CSP для ошибок HTTP 4xx и 5xx на браузерных маршрутах (включая структурно неизвестные или зарезервированные маршруты, авторизованные запросы к отсутствующим проектам/репозиториям/ресурсам, запрещенные действия, недопустимый метод и серверные ошибки), сохраняя точный код статуса HTTP. Для исключения неавторизованного existence oracle по именам проектов и репозиториев неавторизованные HTML-запросы к синтаксически валидным незарезервированным маршрутам `/{project}` и `/{project}/{repo}` MUST рендерить изолированную форму входа (`#login-form`) строго до обращения к БД, тогда как структурно невалидные/зарезервированные пути немедленно возвращают `404` HTML, а маршруты `/api/...` и запросы с `Accept: application/json` получают `404` JSON.
 
-#### Scenario: Неизвестный браузерный маршрут возвращает стилизованную HTML-страницу 404
-- **WHEN** браузер запрашивает неизвестный маршрут, такой как `/nonexistent` или `/t/some-task-id`
-- **THEN** сервер отвечает со статусом HTTP `404` и `Content-Type: text/html; charset=utf-8`
-- **AND** HTML содержит код статуса `404`, заголовок и пояснение на русском языке, а также ссылки навигации на `/inbox` и `/tasks`
-- **AND** ответ устанавливает строгий заголовок `Content-Security-Policy` и не содержит inline-атрибутов `style=` и URL `http://`
+#### Scenario: Структурно неизвестные/зарезервированные маршруты и авторизованные отсутствующие проекты возвращают стилизованный 404 HTML
+- **GIVEN** запущенный сервер CTX Hub с проектом `payments`
+- **WHEN** неавторизованный браузер запрашивает `/nonexistent/unknown/path`, `/inbox/nonexistent` и `/t/some-task-id/reply`, авторизованный браузер запрашивает `/nonexistent` и `/t/some-task-id`, а неавторизованный браузер запрашивает `/payments` и `/nonexistent`
+- **THEN** структурно неизвестные/зарезервированные маршруты и авторизованные запросы к отсутствующим проектам/однобуквенным путям возвращают `404` стилизованный HTML на русском языке со строгим CSP и без inline `style=""`, а неавторизованные HTML-запросы к `/payments` и `/nonexistent` одинаково рендерят `#login-form` без раскрытия существования проекта.
 
 #### Scenario: Отсутствующий браузерный ресурс возвращает стилизованную HTML-страницу 404
 - **WHEN** авторизованный браузер запрашивает отсутствующий ресурс, такой как `/tasks/<missing-id>`, `/proposals/<missing-id>`, `/specs/<missing-slug>`, `/pages/<missing-id>` или `/reviews/<missing-id>`
@@ -145,7 +139,7 @@ Web UI SHALL рендерить стилизованные HTML-страницы
 - **AND** HTML рендерит автономную центрированную карточку ошибки без необходимости запросов к базе данных для навигационной оболочки
 
 #### Scenario: Маршруты API и JSON-клиенты продолжают получать ошибки в формате JSON
-- **WHEN** клиент запрашивает неизвестный маршрут `/api/...` или отправляет `Accept: application/json` на отсутствующий маршрут
+- **WHEN** клиент запрашивает неизвестный маршрут `/api/...`, `/api/tasks` или отправляет `Accept: application/json` на отсутствующий маршрут `/nonexistent`
 - **THEN** сервер отвечает со статусом HTTP `404` и JSON `Content-Type` (`application/problem+json` или `application/json`)
 - **AND** тело ответа является валидным JSON, а не HTML
 
@@ -534,16 +528,16 @@ Web UI MUST рендерить глобальный переключатель �
 - **THEN** сервер игнорирует внешний URL и перенаправляет на `/inbox`.
 
 ### Requirement: Приоритет разрешения репозитория
-Все страницы Web UI с репозиторной областью видимости MUST разрешать активный репозиторий так, чтобы явный query-параметр URL `?repo=` имел приоритет над cookie `ctx_repo`.
+Иерархические маршруты Web UI (`/<project>/...`, `/<project>/<repo>/...`) и прямые детальные ссылки сущностей MUST определять область видимости исключительно по явным сегментам URL-пути или владельцу объекта и MUST NOT читать или перезаписывать cookie `ctx_repo`. Устаревшие плоские списковые страницы (`/tasks`, `/specs`, `/proposals`, `/adrs`, `/architecture`, `/agents`, `/events`, `/timeline`, `/inbox`) MUST сохранять приоритет query-параметра `?repo=` над cookie `ctx_repo` до переключения в Волне 3.
 
-#### Scenario: Явный query-параметр URL переопределяет cookie ctx_repo
-- **WHEN** у пользователя установлен cookie `ctx_repo=service-a` и он запрашивает `GET /specs?repo=service-b`
-- **THEN** страница фильтрует данные по `service-b`, а не по `service-a`.
+#### Scenario: Иерархический путь переопределяет cookie ctx_repo без его изменения
+- **GIVEN** авторизованный пользователь с cookie `ctx_repo=core/gateway` и зарегистрированные репозитории `payments/ledger` и `core/gateway`
+- **WHEN** пользователь запрашивает `GET /payments/ledger/specs`
+- **THEN** страница отображает только спецификации `payments/ledger` и не отправляет заголовок `Set-Cookie` для `ctx_repo`.
 
-#### Scenario: Cookie ctx_repo применяется при отсутствии параметра repo в URL
-- **WHEN** у пользователя установлен cookie `ctx_repo=service-a` и он запрашивает `GET /tasks` без `?repo=`
-- **THEN** страница фильтрует данные по `service-a`
-- **AND** переключатель в сайдбаре показывает `service-a` как выбранный.
+#### Scenario: Явный query-параметр URL переопределяет cookie ctx_repo на плоских списках
+- **WHEN** у пользователя установлен cookie `ctx_repo=service-a` и он запрашивает `GET /specs?repo=service-b` и `GET /tasks`
+- **THEN** `GET /specs?repo=service-b` фильтрует данные по `service-b`, а `GET /tasks` фильтрует данные по `service-a` и показывает `service-a` в переключателе сайдбара.
 
 ### Requirement: Сквозная изоляция страниц и счетчиков навигации
 Когда разрешен активный репозиторий, все рабочие страницы и счетчики сайдбара/шапки MUST быть ограничены этим репозиторием.
@@ -816,10 +810,10 @@ Web UI MUST рендерить глобальный переключатель �
 - **THEN** сервер возвращает `200 OK` с документом `spec-a` из `alpha/service-a`.
 
 ### Requirement: Редирект старых URL, дисамбигуация и anti-oracle защита при недоступных объектах
-Старые маршруты `/specs/{slug}` (включая UUID-идентификатор спецификации и опциональный `?repo=`) и `/tasks/{id}` MUST выполнять аутентификацию до чтения данных из БД и разрешать объект без опоры на cookie `ctx_repo`:
-- при однозначном разрешении доступной репозиторной спецификации (по UUID, по `?repo=` или по единственному доступному совпадению `slug`) сервер MUST перенаправлять (`302 Found`) на канонический адрес `/<project>/<repo>/specs/<slug>`;
-- при неоднозначном старом адресе `/specs/{slug}` (2 и более доступных документа в разных репозиториях) сервер MUST возвращать `200 OK` со страницей выбора (в `BaseLayout`, со строгим CSP и без inline `style=""`), содержащей исключительно доступные пользователю спецификации с указанием репозитория и канонической ссылки;
-- при неизвестном идентификаторе или недоступном (отозванном/карантинном) документе сервер MUST возвращать общий ответ `404 Not Found` и MUST NOT раскрывать название спецификации, `slug` или репозиторий-владелец.
+Старые маршруты `/specs/{slug}` (включая UUID-идентификатор спецификации и опциональный `?repo=`), `/specs/{slug}/revisions/{rev}`, `/tasks/{id_or_ticket}`, `/adrs/{id}`, `/proposals/{id}`, `/pages/{id}` и `/reviews/{id}` MUST выполнять аутентификацию до чтения данных из БД и разрешать объект без опоры на cookie `ctx_repo`:
+- при однозначном разрешении доступного объекта (с проверкой ACL `canAccessTaskMail` и статуса материала) сервер MUST перенаправлять (`302 Found`, `Cache-Control: no-store`) на канонический адрес из `internal/contracts`, сохраняя query-параметры (`?snapshot=...`, `?view=...`, `?return_to=...`);
+- при неоднозначном старом адресе `/specs/{slug}`, `/specs/{slug}/revisions/{rev}` или `/tasks/{ticket}` (2 и более доступных объекта) сервер MUST возвращать `200 OK` со страницей выбора `views.DisambiguationPage` (`data-disambiguation="true"`, `BaseLayout`, строгий CSP, без inline `style=""`), содержащей исключительно доступные пользователю объекты с каноническими ссылками;
+- при неизвестном идентификаторе, отказе ACL или отозванном/карантинном материале сервер MUST возвращать единый `404 Not Found` и MUST NOT выдавать `302` или раскрывать метаданные объекта.
 
 #### Scenario: Старая UUID-ссылка и однозначная ссылка /specs/{slug} перенаправляют на канонический адрес
 - **GIVEN** в `alpha/service-a` существует доступная спецификация `orders-api` с устойчивым идентификатором `<spec-uuid>`
@@ -829,7 +823,7 @@ Web UI MUST рендерить глобальный переключатель �
 #### Scenario: Неоднозначный старый адрес /specs/{slug} предлагает выбор только среди доступных документов
 - **GIVEN** спецификация со slug `shared-auth` существует в трех репозиториях: `alpha/service-a` (активный материал), `alpha/service-b` (активный материал) и `secret/internal-c` (отозванный/карантинный материал с заголовком `Confidential Title`)
 - **WHEN** авторизованный пользователь запрашивает `GET /specs/shared-auth` без `?repo=`
-- **THEN** сервер возвращает `200 OK` со страницей выбора, содержащей канонические ссылки `/alpha/service-a/specs/shared-auth` и `/alpha/service-b/specs/shared-auth`
+- **THEN** сервер возвращает `200 OK` со страницей выбора (`data-disambiguation="true"`), содержащей канонические ссылки `/alpha/service-a/specs/shared-auth` и `/alpha/service-b/specs/shared-auth`
 - **AND** ответ не содержит упоминаний `secret/internal-c` или `Confidential Title`.
 
 #### Scenario: Неизвестный ID и недоступная спецификация возвращают 404 без утечки метаданных
@@ -917,3 +911,37 @@ SSR-страницы CTX Hub MUST обеспечивать двусторонн�
 - **WHEN** браузер инициализирует `initCodeCopyButtons()` и пользователь нажимает «Копировать»
 - **THEN** блоки `.ctx-codeblock` сохраняют ровно одну кнопку `[data-copy-code]` с обрезкой хвостового `\n`, standalone `<pre>` и inline-команды `<code>` копируются через единый `copyText` (с `fallbackCopy` для HTTP)
 - **AND** сборка `ui_enhance.js` не содержит `innerHTML` и остается детерминированной
+
+### Requirement: Иерархический каталог проектов `/projects`, проектные/репозиторные SSR-маршруты и просмотр неизменяемых ревизий спецификаций
+CTX Hub MUST обслуживать полный набор иерархических SSR-маршрутов на чистом Go (`templ`, строгий CSP, `Cache-Control: no-store`, без inline `style=""`):
+- `GET /projects` (каталог проектов со ссылками `/<project>` и `/<project>/<repo>`, независимый от `ctx_repo`);
+- проектные маршруты `/<project>`, `/<project>/tasks`, `/<project>/tasks/{key_or_id}` (case-insensitive `ticket_key` и UUID -> `302` на канонический ключ), `/<project>/architecture`, `/<project>/specs`, `/<project>/adrs`, `/<project>/adrs/{id}`, `/<project>/proposals`, `/<project>/proposals/{id}`, `/<project>/pages/{id}`, `/<project>/reviews/{key_or_id}`, `/<project>/agents`, `/<project>/events`, `/<project>/timeline`;
+- репозиторные маршруты `/<project>/<repo>`, `/<project>/<repo>/architecture`, `/<project>/<repo>/specs`, `/<project>/<repo>/specs/{slug}`, `/<project>/<repo>/specs/{slug}/revisions/{rev}`, `/<project>/<repo>/adrs`, `/<project>/<repo>/adrs/{id}`, `/<project>/<repo>/tasks`, `/<project>/<repo>/proposals`, `/<project>/<repo>/agents`, `/<project>/<repo>/events`;
+- глобальные спецификации без `repo_name` на `/specs/{slug}` и `/specs/{slug}/revisions/{rev}`;
+- просмотр неизменяемой ревизии из `spec_revisions` (`GetSpecRevision`/`ListSpecRevisions`) с бейджами `data-spec-repo-badge`, `data-spec-revision-badge`, `data-spec-id-badge`, баннером `data-spec-revision-banner`, ссылкой `data-spec-latest-link` на актуальную версию и отключением head-мутаций на исторических ревизиях.
+
+#### Scenario: Закрепленная ревизия спецификации рендерит неизменяемый снимок с бейджем репозитория и ссылкой на актуальную версию
+- **GIVEN** авторизованный пользователь и спецификация `checkout-api` в `payments/ledger` с неизменяемой ревизией 2 (`"Snapshot V2 content"`) и текущим head ревизии 3 (`"Head V3 content"`)
+- **WHEN** пользователь открывает `GET /payments/ledger/specs/checkout-api/revisions/2`
+- **THEN** сервер возвращает `200 OK`, рендерит `"Snapshot V2 content"` (без `"Head V3 content"`), отображает `data-spec-repo-badge`, `data-spec-revision-badge`, `data-spec-revision-banner` со ссылкой `data-spec-latest-link` на `/payments/ledger/specs/checkout-api` и скрывает head-форму открытия согласования.
+
+### Requirement: Совместимость иерархических URL и ревизий SDD-101 Wave 2 с C1-C4 навигацией и трассируемостью спецификаций
+После слияния ветки `sdd-101-unified-urls-wave2` с `main` SSR-страницы спецификаций, архитектуры и канонических редиректов MUST одновременно сохранять все инварианты обеих веток без дублирования маршрутов chi и без регрессий безопасности:
+- Страница спецификации (`SpecDetailPage`) на маршрутах `/<project>/<repo>/specs/{slug}`, `/<project>/<repo>/specs/{slug}/revisions/{rev}`, `/specs/{slug}` и `/specs/{slug}/revisions/{rev}` MUST одновременно отображать контекст источника и ревизии Волны 2 (`data-spec-repo-badge`, `data-spec-revision-badge`, `data-spec-revision-banner`, `data-spec-latest-link`, список ревизий в паспорте, отключение head-мутаций на исторической ревизии) и архитектурные/трассировочные связи из `main` (C2-контейнеры, C3-компоненты, репозитории-потребители и релевантные ADR).
+- Страница архитектуры (`/architecture`, `/<project>/architecture`, `/<project>/<repo>/architecture`) MUST сохранять C1-C4 навигацию и переходы к спецификациям из `main`, при этом иерархические маршруты MUST применять явный scope из URL и MUST NOT читать или изменять cookie `ctx_repo`.
+- Плоские маршруты (`/specs/{slug}`, `/specs/{slug}/revisions/{rev}`, `/tasks/{id_or_ticket}`, `/adrs/{id}`, `/proposals/{id}`, `/pages/{id}`, `/reviews/{id}`) MUST сохранять аутентификацию строго до чтения БД, редиректы `302 Found` с сохранением query-параметров, ACL-фильтрованную дизамбигуацию только среди доступных актору объектов и единый `404 Not Found` без existence oracle, а удаленные однобуквенные маршруты (`/t/{id}`, `/s/{slug}`, `/p/{id}`, `/r/{id}`) MUST возвращать `404 Not Found`.
+
+#### Scenario: Карточка спецификации и исторической ревизии одновременно отображает контекст ревизии SDD-101 и связи C2/C3/consumers/ADR
+- **GIVEN** авторизованный пользователь, зарегистрированный репозиторий `payments/ledger` с C2/C3-манифестом, зависимым репозиторием-потребителем и спецификацией `checkout-api` с ревизиями 1..3
+- **WHEN** пользователь открывает `GET /payments/ledger/specs/checkout-api` и `GET /payments/ledger/specs/checkout-api/revisions/2`
+- **THEN** обе страницы возвращают `200 OK` со строгим CSP, `Cache-Control: no-store` и без inline `style=""`, отображают бейджи `data-spec-repo-badge` и `data-spec-revision-badge` и связанные C2/C3/consumers/ADR блоки, а на `/revisions/2` рендерится неизменяемый снимок ревизии 2 с баннером `data-spec-revision-banner` и ссылкой `data-spec-latest-link` на `/payments/ledger/specs/checkout-api`.
+
+#### Scenario: Иерархическая страница архитектуры сохраняет C1-C4 навигацию и изоляцию от ctx_repo
+- **GIVEN** авторизованный пользователь с cookie `ctx_repo=core/gateway` и зарегистрированными проектами `payments` и `core` с C4-архитектурой
+- **WHEN** пользователь открывает `GET /payments/architecture` и `GET /payments/ledger/architecture`
+- **THEN** обе страницы возвращают `200 OK` с C1-C4 навигацией, отфильтрованной строго по URL (`payments` и `payments/ledger` соответственно), и не выставляют заголовок `Set-Cookie` для `ctx_repo`.
+
+#### Scenario: Согласованный роутер сохраняет 302-редиректы, ACL-дизамбигуацию и отсутствие existence oracle без дубликатов маршрутов
+- **GIVEN** собранный `api.NewRouter(deps)` с двумя одноименными активными спецификациями, одной отозванной спецификацией и ограниченной страницей действия
+- **WHEN** авторизованный не-администратор запрашивает неоднозначный `/specs/{slug}`, защищенную `/pages/{id}`, несуществующую `/specs/missing` и удаленный `/t/some-task-id`
+- **THEN** роутер инициализируется без конфликтов маршрутов, неоднозначный `/specs/{slug}` рендерит `200 OK` экран выбора только по доступным активным спецификациям, а недоступные, отозванные, отсутствующие и однобуквенные маршруты возвращают единый `404 Not Found` без `Location`-утечек.

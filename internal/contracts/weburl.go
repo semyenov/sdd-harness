@@ -221,6 +221,14 @@ func URLProjectTask(project, taskKeyOrID string) (string, error) {
 	return base + "/tasks/" + id, nil
 }
 
+func URLProjectProposals(project string) (string, error) {
+	base, err := URLProject(project)
+	if err != nil {
+		return "", err
+	}
+	return base + "/proposals", nil
+}
+
 func URLProjectProposal(project, id string) (string, error) {
 	base, err := URLProject(project)
 	if err != nil {
@@ -255,6 +263,14 @@ func URLProjectReview(project, taskKeyOrID string) (string, error) {
 		return "", err
 	}
 	return base + "/reviews/" + cleanID, nil
+}
+
+func URLProjectADRs(project string) (string, error) {
+	base, err := URLProject(project)
+	if err != nil {
+		return "", err
+	}
+	return base + "/adrs", nil
 }
 
 func URLProjectADR(project, id string) (string, error) {
@@ -360,6 +376,14 @@ func URLRepoSpecRevision(project, repo, slug string, revision int64) (string, er
 		return "", err
 	}
 	return base + "/revisions/" + rev, nil
+}
+
+func URLRepoADRs(project, repo string) (string, error) {
+	base, err := URLRepo(project, repo)
+	if err != nil {
+		return "", err
+	}
+	return base + "/adrs", nil
 }
 
 func URLRepoADR(project, repo, id string) (string, error) {

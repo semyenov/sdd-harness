@@ -274,6 +274,7 @@ func handleGetProposalsHTML(w http.ResponseWriter, req *http.Request, deps Depen
 }
 
 func handleGetProposalDetailHTML(w http.ResponseWriter, req *http.Request, deps Dependencies) {
+	req = req.WithContext(withResolvedRouteScope(req.Context(), resolvedRouteScope{Mode: routeScopeDirectEntity}))
 	res, err := authenticateHTTPRequest(req.Context(), deps.Repo, req)
 	if err != nil {
 		renderLoginPage(w, req.Context())
@@ -298,6 +299,15 @@ func handleGetProposalDetailHTML(w http.ResponseWriter, req *http.Request, deps 
 		renderErrorPage(w, req, deps, http.StatusNotFound, "Предложение не найдено.")
 		return
 	}
+	if canonical, cErr := resolveProposalCanonicalURL(ctx, deps.Repo, pr); cErr == nil && canonical != "" {
+		writeCanonicalRedirect(w, req, canonical)
+		return
+	}
+	renderProposalDetailHTML(w, req, deps, res, pr)
+}
+
+func renderProposalDetailHTML(w http.ResponseWriter, req *http.Request, deps Dependencies, res *authResult, pr *store.ProposalRecord) {
+	ctx := req.Context()
 
 	actorNames := loadActorNames(ctx, deps.Repo)
 	authorName := resolveActorName(actorNames, pr.AuthorActorID)

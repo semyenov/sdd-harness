@@ -258,7 +258,7 @@ func handleGetTasksHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 	if activeRepo != "" {
 		scopedTasks := make([]contracts.Task, 0, len(allTasks))
 		for _, t := range allTasks {
-			if repoResolver.MatchesTask(t.ID, activeRepo) {
+			if repoResolver.MatchesTaskRecord(t, activeRepo) {
 				scopedTasks = append(scopedTasks, t)
 			}
 		}
@@ -360,16 +360,28 @@ func handleGetTasksHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 		csrfToken = res.Session.CSRFToken
 	}
 
+	routeScope, hasRouteScope := resolvedRouteScopeFromCtx(ctx)
 	items := make([]views.TaskOverviewItem, 0, len(tasks))
 	for _, t := range tasks {
 		assigneeName := resolveActorName(actorNames, t.AssigneeActorID)
 		createdByName := resolveActorName(actorNames, t.CreatedBy)
 		wf := wfByID[t.ID]
 		latestVer := latestWorkflowVersion(wf)
+		threadPath := "/tasks/" + t.ID
+		reviewBasePath := "/reviews/" + t.ID
+		if hasRouteScope && routeScope.Mode == routeScopeExplicit && routeScope.ProjectID != "" {
+			leaf := taskCanonicalLeaf(&t)
+			if p, pErr := contracts.URLProjectTask(routeScope.ProjectID, leaf); pErr == nil {
+				threadPath = p
+			}
+			if r, rErr := contracts.URLProjectReview(routeScope.ProjectID, leaf); rErr == nil {
+				reviewBasePath = r
+			}
+		}
 		reviewPath := ""
 		if wf.Pending != nil {
 			if preview, pErr := decisionBody(t.ID, wf); pErr == nil {
-				reviewPath = "/reviews/" + t.ID + "?snapshot=" + store.HashBytes([]byte(preview))
+				reviewPath = reviewBasePath + "?snapshot=" + store.HashBytes([]byte(preview))
 			}
 		}
 		agentBadge := ""
@@ -398,7 +410,7 @@ func handleGetTasksHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 			CreatedBy:           t.CreatedBy,
 			CreatedByName:       createdByName,
 			LatestVersion:       latestVer,
-			ThreadPath:          "/tasks/" + t.ID,
+			ThreadPath:          threadPath,
 			ArchivePath:         "/inbox?scope=all&task_id=" + t.ID,
 			ReviewPath:          reviewPath,
 			OpenPageCount:       openPagesByTask[t.ID],

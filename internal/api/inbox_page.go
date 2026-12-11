@@ -52,6 +52,9 @@ func registerInboxAndThreadHTMLRoutes(r chi.Router, deps Dependencies) {
 	r.Get("/specs/{slug}", func(w http.ResponseWriter, req *http.Request) {
 		handleGetSpecHTML(w, req, deps)
 	})
+	r.Get("/specs/{slug}/revisions/{rev}", func(w http.ResponseWriter, req *http.Request) {
+		handleGetGlobalSpecRevisionHTML(w, req, deps)
+	})
 	r.Get("/tasks/{task_id}", func(w http.ResponseWriter, req *http.Request) {
 		handleGetTaskThreadHTML(w, req, deps)
 	})

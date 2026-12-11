@@ -22,6 +22,37 @@ const (
 )
 
 type activeRepoCtxKey struct{}
+type routeScopeCtxKey struct{}
+
+type routeScopeMode int
+
+const (
+	routeScopeLegacy routeScopeMode = iota
+	routeScopeExplicit
+	routeScopeDirectEntity
+)
+
+// resolvedRouteScope carries URL-derived scope for hierarchical and direct-link SSR routes,
+// isolating them completely from the ctx_repo cookie (SDD-97 / SDD-101 Wave 2).
+type resolvedRouteScope struct {
+	Mode      routeScopeMode
+	ProjectID string
+	RepoSlug  string
+	RepoID    string
+	ActiveVal string
+}
+
+func withResolvedRouteScope(ctx context.Context, scope resolvedRouteScope) context.Context {
+	return context.WithValue(ctx, routeScopeCtxKey{}, scope)
+}
+
+func resolvedRouteScopeFromCtx(ctx context.Context) (resolvedRouteScope, bool) {
+	if ctx == nil {
+		return resolvedRouteScope{}, false
+	}
+	v, ok := ctx.Value(routeScopeCtxKey{}).(resolvedRouteScope)
+	return v, ok
+}
 
 // ActiveScope represents a normalized operational scope:
 //   - Kind == "" (all repositories/projects)
@@ -95,10 +126,19 @@ func normalizeRepoFilter(raw string) string {
 }
 
 // resolveActiveRepo resolves the active repository scope for a Web UI request.
-// Priority: explicit ?repo= query param > ctx_repo cookie > "" (all repositories).
+// Explicit URL-derived hierarchical scopes and direct entity links never consult ctx_repo.
+// Legacy flat list pages resolve: explicit ?repo= query param > ctx_repo cookie > "" (all repositories).
 func resolveActiveRepo(req *http.Request) string {
 	if req == nil {
 		return ""
+	}
+	if scope, ok := resolvedRouteScopeFromCtx(req.Context()); ok {
+		switch scope.Mode {
+		case routeScopeExplicit:
+			return normalizeRepoFilter(scope.ActiveVal)
+		case routeScopeDirectEntity:
+			return ""
+		}
 	}
 	if req.URL != nil {
 		q := req.URL.Query()
@@ -356,6 +396,17 @@ func (r *repoScopeResolver) MatchesTask(taskID, activeRepo string) bool {
 		return false
 	}
 	return slices.Contains(repos, scope.Value)
+}
+
+func (r *repoScopeResolver) MatchesTaskRecord(task contracts.Task, activeRepo string) bool {
+	scope := parseActiveScope(activeRepo)
+	if scope.Kind == "" {
+		return true
+	}
+	if scope.Kind == "project" && strings.EqualFold(strings.TrimSpace(task.ProjectKey), scope.Value) {
+		return true
+	}
+	return r.MatchesTask(task.ID, activeRepo)
 }
 
 func isReservedRepoSubdir(seg string) bool {
