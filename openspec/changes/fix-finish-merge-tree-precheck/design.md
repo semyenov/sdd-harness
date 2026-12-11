@@ -59,6 +59,10 @@ Behavior:
 
 <!-- Append-only: record per-pass triage counts (intent_gap, bad_spec, patch, defer, reject) and addressed findings. -->
 
+- **Pass 1 (2026-12-11):** `intent_gap=0, bad_spec=0, patch=2 (1 medium, 1 low), defer=2 (uncommitted-working-tree conflict precheck conflicts with pre-existing agent_ops_test.go:1108-1175 Committed==true contract; pre-existing 326-LOC FinishChange), reject=0`.
+  - Patched (medium): Pinned `mainRef` to immutable `GitHeadSHA(ctx, target.mainRoot)` once at the top of `preflightFinishMergeConflicts` and passed it to `isGitAncestor`, `GitMergeTreeCheckRefs`, and `tryResolveSemanticSpecMergeForRefs` while keeping `target.mainBranch` in human-readable error messages.
+  - Patched (low): Passed `isActive bool` into `preflightFinishMergeConflicts` so already-archived `--merge` retries emit `"перед слиянием в <mainBranch>"` instead of claiming OpenSpec archiving was skipped, covered by `TestFinishChangeMergeTreePrecheckArchivedChangeWording`.
+
 ## Verification Strategy
 
 All tests in `internal/ctxclient/agent_finish_test.go` MUST be hermetic using `t.TempDir()`, temporary git repos/worktrees, and isolated `CTX_HOME`/`HOME` without touching host `~/.ctx` or repo `.worktrees/`.

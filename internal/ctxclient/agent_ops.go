@@ -297,7 +297,7 @@ func FinishChange(ctx context.Context, client *Client, opts FinishChangeOptions)
 	}
 
 	if opts.Merge && mergeTarget != nil {
-		if err := preflightFinishMergeConflicts(ctx, absDir, mergeTarget); err != nil {
+		if err := preflightFinishMergeConflicts(ctx, absDir, mergeTarget, isActive); err != nil {
 			return nil, err
 		}
 	}

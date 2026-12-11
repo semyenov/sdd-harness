@@ -486,3 +486,69 @@ func TestFinishChangePostCommitMergeTreeDefenseInDepth(t *testing.T) {
 	}
 	assertMainWorktreeCleanAtHead(t, repo, mainHeadBefore)
 }
+
+func TestFinishChangeMergeTreePrecheckArchivedChangeWording(t *testing.T) {
+	repo := initPrecheckTestRepo(t)
+	if err := os.MkdirAll(filepath.Join(repo, "internal"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "internal", "app.go"), []byte("package internal\nconst Version = 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runFinishGit(t, repo, "add", "internal/app.go")
+	runFinishGit(t, repo, "commit", "-m", "chore: seed app.go")
+
+	wt := startFinishFeature(t, repo, "archived-retry")
+	if _, err := ctxclient.UpdateWorktreePhaseWithSpec(wt, contracts.PhaseImplement, "archived-retry"); err != nil {
+		t.Fatalf("phase implement: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(wt, "internal", "app.go"), []byte("package internal\nconst Version = 2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ctxclient.UpdateWorktreePhaseWithSpec(wt, contracts.PhaseReview, "archived-retry"); err != nil {
+		t.Fatalf("phase review: %v", err)
+	}
+	// Archive and commit first without --merge (so isActive becomes false).
+	if _, err := ctxclient.FinishChange(context.Background(), nil, ctxclient.FinishChangeOptions{
+		WorktreeDir:   wt,
+		ChangeName:    "archived-retry",
+		CommitMessage: "feat(archived-retry): archive without merge",
+		Merge:         false,
+		NoSync:        true,
+	}); err != nil {
+		t.Fatalf("initial FinishChange without merge failed: %v", err)
+	}
+
+	// Advance main with a conflicting edit to internal/app.go.
+	if err := os.WriteFile(filepath.Join(repo, "internal", "app.go"), []byte("package internal\nconst Version = 3\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runFinishGit(t, repo, "add", "internal/app.go")
+	runFinishGit(t, repo, "commit", "-m", "chore: conflicting main edit")
+	mainHeadBefore, err := ctxclient.GitHeadSHA(context.Background(), repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Retrying with --merge on already-archived change must report pre-merge conflict wording accurately.
+	res, err := ctxclient.FinishChange(context.Background(), nil, ctxclient.FinishChangeOptions{
+		WorktreeDir: wt,
+		ChangeName:  "archived-retry",
+		Merge:       true,
+		NoSync:      true,
+	})
+	if err == nil {
+		t.Fatalf("expected conflict error when retrying --merge on archived change, got res=%+v", res)
+	}
+	if res != nil {
+		t.Fatalf("expected nil result on precheck rejection, got %+v", res)
+	}
+	errMsg := err.Error()
+	if !strings.Contains(errMsg, "перед слиянием в main") || !strings.Contains(errMsg, "internal/app.go") || !strings.Contains(errMsg, "ctx agent merge-sync --dir ") {
+		t.Fatalf("expected accurate pre-merge wording, file list, and merge-sync hint, got: %s", errMsg)
+	}
+	if strings.Contains(errMsg, "до архивации") || strings.Contains(errMsg, "архивация не выполнена") {
+		t.Fatalf("unexpected pre-archive wording for already-archived change: %s", errMsg)
+	}
+	assertMainWorktreeCleanAtHead(t, repo, mainHeadBefore)
+}
