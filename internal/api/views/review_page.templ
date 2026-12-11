@@ -4,6 +4,20 @@ import (
 	"strconv"
 )
 
+func reviewTaskHref(data ReviewPageData) string {
+	if data.TaskPath != "" {
+		return data.TaskPath
+	}
+	return "/tasks/" + data.TaskID
+}
+
+func reviewCanonicalCopyPath(data ReviewPageData) string {
+	if data.CanonicalPath != "" {
+		return data.CanonicalPath
+	}
+	return "/reviews/" + data.TaskID
+}
+
 // ReviewReqDiff represents a single requirement diff entry on GET /reviews/{id}.
 type ReviewReqDiff struct {
 	Key        string
@@ -32,6 +46,8 @@ type ReviewSource struct {
 type ReviewPageData struct {
 	Shell               NavShell
 	TaskID              string
+	TaskPath            string
+	CanonicalPath       string
 	Snapshot            string
 	Title               string
 	Description         string
@@ -708,7 +724,8 @@ templ ReviewPage(data ReviewPageData, assets AssetPaths) {
 							if !data.CanSign && data.NextQueueRemaining > 0 {
 								<a class="flex items-center justify-between gap-2 w-full h-8 px-3 rounded-md bg-accent hover:bg-accent-hover text-[12.5px] font-semibold text-accent-text no-underline transition-colors" href={ templ.URL(data.NextQueueURL) } data-tooltip={ data.NextQueueTitle }><span>Следующий запрос ({ strconv.Itoa(data.NextQueueRemaining) })</span><span aria-hidden="true">→</span></a>
 							}
-							<a class="flex items-center justify-between gap-2 w-full h-8 px-3 rounded-md border border-border bg-bg hover:bg-surface text-[12.5px] font-medium text-text-strong no-underline transition-colors" href={ templ.URL("/tasks/" + data.TaskID) }><span>Тред задачи</span><span aria-hidden="true">→</span></a>
+							<a class="flex items-center justify-between gap-2 w-full h-8 px-3 rounded-md border border-border bg-bg hover:bg-surface text-[12.5px] font-medium text-text-strong no-underline transition-colors" href={ templ.URL(reviewTaskHref(data)) }><span>Тред задачи</span><span aria-hidden="true">→</span></a>
+							<button type="button" class="flex items-center justify-between gap-2 w-full h-8 px-3 rounded-md border border-border bg-bg hover:bg-surface text-[12.5px] font-medium text-text-strong cursor-pointer transition-colors" data-copy-url={ reviewCanonicalCopyPath(data) } data-tooltip="Скопировать ссылку на согласование"><span data-copy-label>Скопировать ссылку</span><span aria-hidden="true">#</span></button>
 							<a class="flex items-center justify-between gap-2 w-full h-8 px-3 rounded-md border border-border bg-bg hover:bg-surface text-[12.5px] font-medium text-text-strong no-underline transition-colors" href={ templ.URL(data.InboxPath) }>
 								<span>
 									if data.ReturnTo != "" {

@@ -30,9 +30,17 @@ type ProposalOverviewItem struct {
 	DecisionPagePath string
 	OpenDecisionPath string
 	PrimaryHref      string
+	DetailPath       string
 	ApprovePath      string
 	RejectPath       string
 	CreatedAt        string
+}
+
+func proposalItemDetailHref(item ProposalOverviewItem) string {
+	if item.DetailPath != "" {
+		return item.DetailPath
+	}
+	return "/proposals/" + item.ID
 }
 
 // ProposalsPageData holds all typed view data for GET /proposals.
@@ -241,7 +249,7 @@ templ ProposalsListSection(data ProposalsPageData) {
 									@button.Button(button.Props{
 										Variant: button.VariantGhost,
 										Size:    button.SizeSm,
-										Href:    "/proposals/" + item.ID,
+										Href:    proposalItemDetailHref(item),
 										Class:   "h-auto px-2 py-0.5 gap-1 text-[12px] font-medium text-muted hover:text-text-strong no-underline",
 									}) {
 										<span>Открыть</span><span aria-hidden="true">&rarr;</span>

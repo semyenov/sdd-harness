@@ -440,6 +440,7 @@ func handleRespondActionPage(w http.ResponseWriter, req *http.Request, deps Depe
 			return
 		}
 	}
+	canonicalPagePath := resolveActionPageCanonicalURLWithFallback(req.Context(), deps.Repo, page)
 	evPayload := map[string]any{
 		"page_id":            page.ID,
 		"task_id":            page.TaskID,
@@ -451,7 +452,8 @@ func handleRespondActionPage(w http.ResponseWriter, req *http.Request, deps Depe
 		"annotations_count":  len(normAnnotations),
 		"selected_ids":       cleanSelected,
 		"page_sha256":        page.ContentSHA256,
-		"page_path":          "/pages/" + page.ID,
+		"page_path":          canonicalPagePath,
+		"web_url":            canonicalPagePath,
 	}
 	if page.Audience == store.AudienceRestricted {
 		evPayload["visible_actors"] = collectRestrictedAudienceActors(req.Context(), deps.Repo, page.CreatedBy, page.RecipientActorID, page.TaskID)
@@ -495,6 +497,7 @@ func handleRespondActionPage(w http.ResponseWriter, req *http.Request, deps Depe
 	if updated.Audience != store.AudienceRestricted {
 		auditReason = "selected=" + strings.Join(updated.Response.SelectedIDs, ",")
 	}
+	updatedPagePath := resolveActionPageCanonicalURLWithFallback(req.Context(), deps.Repo, updated)
 	_ = deps.Repo.InsertAuditEvents(req.Context(), []contracts.AuditEvent{{
 		OccurredAt: time.Now().UTC(),
 		ActorID:    res.Actor.ID,
@@ -505,7 +508,7 @@ func handleRespondActionPage(w http.ResponseWriter, req *http.Request, deps Depe
 		Decision:   "allow",
 		Audience:   updated.Audience,
 		Reason:     auditReason,
-		FilePath:   "/pages/" + updated.ID,
+		FilePath:   updatedPagePath,
 		FileSHA256: updated.ContentSHA256,
 	}})
 
@@ -515,7 +518,7 @@ func handleRespondActionPage(w http.ResponseWriter, req *http.Request, deps Depe
 		w.WriteHeader(http.StatusOK)
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"page":      updated,
-			"page_path": "/pages/" + updated.ID,
+			"page_path": updatedPagePath,
 		})
 		return
 	}
@@ -524,8 +527,8 @@ func handleRespondActionPage(w http.ResponseWriter, req *http.Request, deps Depe
 		return
 	}
 	if inboxReturnTo != "" {
-		http.Redirect(w, req, "/pages/"+updated.ID+"?return_to="+url.QueryEscape(inboxReturnTo), http.StatusSeeOther)
+		http.Redirect(w, req, updatedPagePath+"?return_to="+url.QueryEscape(inboxReturnTo), http.StatusSeeOther)
 		return
 	}
-	http.Redirect(w, req, "/pages/"+updated.ID, http.StatusSeeOther)
+	http.Redirect(w, req, updatedPagePath, http.StatusSeeOther)
 }

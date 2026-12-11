@@ -100,6 +100,14 @@ type ADRDetailPageData struct {
 	IncomingLinks  []ADRLinkView
 	BodyHTML       string
 	TOC            []web.TOCHeading
+	CanonicalPath  string
+}
+
+func adrCanonicalCopyPath(data ADRDetailPageData) string {
+	if data.CanonicalPath != "" {
+		return data.CanonicalPath
+	}
+	return "/adrs/" + data.ID
 }
 
 func adrStatusBadgeClass(status string) string {
@@ -202,7 +210,7 @@ templ ADRDetailPage(data ADRDetailPageData, assets AssetPaths) {
 			@button.Button(button.Props{
 				Variant: button.VariantGhost,
 				Size:    button.SizeSm,
-				Href:    "/adrs",
+				Href:    navSectionHrefForShell(data.Shell, "adrs"),
 				Class:   "text-[12.5px] text-muted hover:text-text-strong no-underline -ml-2",
 			}) {
 				← Все решения (ADR)
@@ -294,6 +302,9 @@ templ adrPassport(data ADRDetailPageData) {
 				}
 			</ul>
 		}
+		<div class="mt-4 pt-3 border-t border-border flex flex-col gap-1.5">
+			<button type="button" class="flex items-center justify-between gap-2 w-full h-8 px-3 rounded-md border border-border bg-bg hover:bg-surface text-[12.5px] font-medium text-text-strong cursor-pointer transition-colors" data-copy-url={ adrCanonicalCopyPath(data) } data-tooltip="Скопировать ссылку на ADR"><span data-copy-label>Скопировать ссылку</span><span aria-hidden="true">#</span></button>
+		</div>
 	</section>
 }
 

@@ -154,14 +154,35 @@ func resolveProposalProjectKey(ctx context.Context, repo store.Repository, pr *s
 }
 
 func resolveActionPageProjectKey(ctx context.Context, repo store.Repository, page store.ActionPage) string {
-	if repo == nil || strings.TrimSpace(page.TaskID) == "" {
-		return ""
+	if repo != nil && strings.TrimSpace(page.TaskID) != "" {
+		if task, err := repo.GetTask(ctx, page.TaskID); err == nil && task != nil {
+			if proj := resolveTaskProjectKey(ctx, repo, task); proj != "" {
+				return proj
+			}
+		}
 	}
-	task, err := repo.GetTask(ctx, page.TaskID)
-	if err != nil || task == nil {
-		return ""
+	if strings.TrimSpace(page.RepoName) != "" {
+		if proj, _ := resolveRepoProjectAndSlugForRecord(ctx, repo, page.RepoName, ""); proj != "" {
+			return proj
+		}
 	}
-	return resolveTaskProjectKey(ctx, repo, task)
+	if repo != nil && strings.TrimSpace(page.TargetID) != "" {
+		switch page.Kind {
+		case store.ActionPageKindProposalApprove:
+			if pr, err := repo.GetProposal(ctx, page.TargetID); err == nil && pr != nil {
+				if proj := resolveProposalProjectKey(ctx, repo, pr); proj != "" {
+					return proj
+				}
+			}
+		case store.ActionPageKindSpecApprove:
+			if sp, err := repo.GetSpecBySlug(ctx, page.TargetID); err == nil && sp != nil {
+				if proj, _ := resolveRepoProjectAndSlugForRecord(ctx, repo, specRepoRef(sp), sp.ProjectID); proj != "" {
+					return proj
+				}
+			}
+		}
+	}
+	return ""
 }
 
 func isSpecAccessible(ctx context.Context, repo store.Repository, spec *store.SpecRecord) (*store.MaterialRecord, bool, error) {
@@ -271,6 +292,138 @@ func resolveProposalCanonicalURL(ctx context.Context, repo store.Repository, pr 
 func resolveActionPageCanonicalURL(ctx context.Context, repo store.Repository, page store.ActionPage) (string, error) {
 	proj := resolveActionPageProjectKey(ctx, repo, page)
 	return contracts.URLProjectPage(proj, page.ID)
+}
+
+func safeFlatEntityPath(prefix, rawID, sectionFallback string) string {
+	cleanID, err := contracts.ValidateURLLeafIdentifier(strings.TrimSpace(rawID))
+	if err != nil {
+		return sectionFallback
+	}
+	return prefix + cleanID
+}
+
+func resolveTaskCanonicalURLWithFallback(ctx context.Context, repo store.Repository, task *contracts.Task) string {
+	if task == nil {
+		return "/tasks"
+	}
+	if canon, err := resolveTaskCanonicalURL(ctx, repo, task); err == nil && canon != "" {
+		return canon
+	}
+	return safeFlatEntityPath("/tasks/", task.ID, "/tasks")
+}
+
+func resolveTaskIDCanonicalURLWithFallback(ctx context.Context, repo store.Repository, taskID string) string {
+	id := strings.TrimSpace(taskID)
+	if id == "" {
+		return "/tasks"
+	}
+	if repo != nil {
+		if task, err := repo.GetTask(ctx, id); err == nil && task != nil {
+			return resolveTaskCanonicalURLWithFallback(ctx, repo, task)
+		}
+	}
+	return safeFlatEntityPath("/tasks/", id, "/tasks")
+}
+
+func resolveTaskAnchorURLWithFallback(ctx context.Context, repo store.Repository, task *contracts.Task, taskID, anchorPrefix, anchorID string) string {
+	base := ""
+	if task != nil {
+		base = resolveTaskCanonicalURLWithFallback(ctx, repo, task)
+	} else {
+		base = resolveTaskIDCanonicalURLWithFallback(ctx, repo, taskID)
+	}
+	cleanAnchor, err := contracts.ValidateURLLeafIdentifier(strings.TrimSpace(anchorID))
+	if err != nil || base == "/tasks" {
+		return base
+	}
+	return base + "#" + anchorPrefix + cleanAnchor
+}
+
+func resolveReviewCanonicalURLWithFallback(ctx context.Context, repo store.Repository, task *contracts.Task, taskID string) string {
+	if task == nil && repo != nil && strings.TrimSpace(taskID) != "" {
+		if loaded, err := repo.GetTask(ctx, strings.TrimSpace(taskID)); err == nil && loaded != nil {
+			task = loaded
+		}
+	}
+	if task != nil {
+		if canon, err := resolveReviewCanonicalURL(ctx, repo, task); err == nil && canon != "" {
+			return canon
+		}
+		return safeFlatEntityPath("/reviews/", task.ID, "/inbox")
+	}
+	return safeFlatEntityPath("/reviews/", taskID, "/inbox")
+}
+
+func resolveActionPageCanonicalURLWithFallback(ctx context.Context, repo store.Repository, page store.ActionPage) string {
+	if canon, err := resolveActionPageCanonicalURL(ctx, repo, page); err == nil && canon != "" {
+		return canon
+	}
+	return safeFlatEntityPath("/pages/", page.ID, "/inbox")
+}
+
+func resolveActionPageIDCanonicalURLWithFallback(ctx context.Context, repo store.Repository, pageID string) string {
+	id := strings.TrimSpace(pageID)
+	if id == "" {
+		return "/inbox"
+	}
+	if repo != nil {
+		if page, err := repo.GetActionPage(ctx, id); err == nil {
+			return resolveActionPageCanonicalURLWithFallback(ctx, repo, page)
+		}
+	}
+	return safeFlatEntityPath("/pages/", id, "/inbox")
+}
+
+func resolveProposalCanonicalURLWithFallback(ctx context.Context, repo store.Repository, pr *store.ProposalRecord) string {
+	if pr == nil {
+		return "/proposals"
+	}
+	if canon, err := resolveProposalCanonicalURL(ctx, repo, pr); err == nil && canon != "" {
+		return canon
+	}
+	return safeFlatEntityPath("/proposals/", pr.ID, "/proposals")
+}
+
+func resolveSpecCanonicalURLWithFallback(ctx context.Context, repo store.Repository, spec *store.SpecRecord) string {
+	if spec == nil {
+		return "/specs"
+	}
+	if canon, err := resolveSpecCanonicalURL(ctx, repo, spec); err == nil && canon != "" {
+		return canon
+	}
+	if global, err := contracts.URLGlobalSpec(spec.Slug); err == nil && global != "" {
+		return global
+	}
+	return "/specs"
+}
+
+func resolveADRCanonicalURLWithFallback(ctx context.Context, repo store.Repository, rec *contracts.ADR) string {
+	if rec == nil {
+		return "/adrs"
+	}
+	if canon, err := resolveADRCanonicalURL(ctx, repo, rec); err == nil && canon != "" {
+		return canon
+	}
+	// If a service ADR lost its repo_slug but still has a valid project, fall back to project ADR path.
+	if rec.Scope == contracts.ADRScopeService {
+		if projPath, err := contracts.URLProjectADR(strings.ToLower(strings.TrimSpace(rec.ProjectID)), rec.ID); err == nil && projPath != "" {
+			return projPath
+		}
+	}
+	return safeFlatEntityPath("/adrs/", rec.ID, "/adrs")
+}
+
+func resolveADRIDCanonicalURLWithFallback(ctx context.Context, repo store.Repository, adrID string) string {
+	id := strings.TrimSpace(adrID)
+	if id == "" {
+		return "/adrs"
+	}
+	if repo != nil {
+		if rec, err := repo.GetADR(ctx, id); err == nil && rec != nil {
+			return resolveADRCanonicalURLWithFallback(ctx, repo, rec)
+		}
+	}
+	return safeFlatEntityPath("/adrs/", id, "/adrs")
 }
 
 func buildRedirectLocation(canonicalPath string, origQuery url.Values, dropKeys ...string) string {

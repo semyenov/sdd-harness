@@ -166,7 +166,7 @@ func handleGetProposalsHTML(w http.ResponseWriter, req *http.Request, deps Depen
 	pageByProposalID := make(map[string]string, len(openPages))
 	for _, p := range openPages {
 		if p.TargetID != "" {
-			pageByProposalID[p.TargetID] = "/pages/" + p.ID
+			pageByProposalID[p.TargetID] = resolveActionPageCanonicalURLWithFallback(ctx, deps.Repo, p)
 		}
 	}
 	sort.Slice(proposals, func(i, j int) bool {
@@ -200,13 +200,14 @@ func handleGetProposalsHTML(w http.ResponseWriter, req *http.Request, deps Depen
 		bodyHTML, _ := renderSafeMarkdown(pr.BodyText)
 		isPending := pr.Status == contracts.ProposalPending || pr.Status == contracts.ProposalPublishing
 		escapedID := url.PathEscape(pr.ID)
+		detailPath := resolveProposalCanonicalURLWithFallback(ctx, deps.Repo, &pr)
 		decisionPagePath := pageByProposalID[pr.ID]
-		primaryHref := "/proposals/" + escapedID
+		primaryHref := detailPath
 		if isPending {
 			if decisionPagePath != "" {
 				primaryHref = decisionPagePath
 			} else {
-				primaryHref = "/proposals/" + escapedID + "#decision"
+				primaryHref = detailPath + "#decision"
 			}
 		}
 		items = append(items, views.ProposalOverviewItem{
@@ -230,6 +231,7 @@ func handleGetProposalsHTML(w http.ResponseWriter, req *http.Request, deps Depen
 			DecisionPagePath: decisionPagePath,
 			OpenDecisionPath: "/proposals/" + escapedID + "/open-decision",
 			PrimaryHref:      primaryHref,
+			DetailPath:       detailPath,
 			ApprovePath:      "/proposals/" + escapedID + "/approve",
 			RejectPath:       "/proposals/" + escapedID + "/reject",
 			CreatedAt:        pr.CreatedAt.UTC().Format("2006-01-02 15:04 UTC"),
@@ -326,11 +328,11 @@ func renderProposalDetailHTML(w http.ResponseWriter, req *http.Request, deps Dep
 				continue
 			}
 			if p.Status == store.ActionPageStatusOpen {
-				decisionPagePath = "/pages/" + p.ID
+				decisionPagePath = resolveActionPageCanonicalURLWithFallback(ctx, deps.Repo, p)
 				break
 			}
 			if decisionPagePath == "" {
-				decisionPagePath = "/pages/" + p.ID
+				decisionPagePath = resolveActionPageCanonicalURLWithFallback(ctx, deps.Repo, p)
 			}
 		}
 	}
@@ -338,7 +340,7 @@ func renderProposalDetailHTML(w http.ResponseWriter, req *http.Request, deps Dep
 	taskLabel := ""
 	taskPath := ""
 	if strings.TrimSpace(pr.TaskUUID) != "" {
-		taskPath = "/tasks/" + url.PathEscape(pr.TaskUUID)
+		taskPath = resolveTaskIDCanonicalURLWithFallback(ctx, deps.Repo, pr.TaskUUID)
 		taskLabel = shortSHA(pr.TaskUUID)
 		if t, tErr := deps.Repo.GetTask(ctx, pr.TaskUUID); tErr == nil && t != nil {
 			if k := strings.TrimSpace(t.TicketKey); k != "" {
@@ -408,7 +410,7 @@ func renderProposalDetailHTML(w http.ResponseWriter, req *http.Request, deps Dep
 		OpenDecisionPath: "/proposals/" + escapedID + "/open-decision",
 		ApprovePath:      "/proposals/" + escapedID + "/approve",
 		RejectPath:       "/proposals/" + escapedID + "/reject",
-		CanonicalPath:    "/proposals/" + escapedID,
+		CanonicalPath:    resolveProposalCanonicalURLWithFallback(ctx, deps.Repo, pr),
 		CanOpen:          canOpen,
 		CanApprove:       canApprove,
 		CSRFToken:        csrf,
@@ -436,7 +438,7 @@ func handleOpenProposalDecisionHTML(w http.ResponseWriter, req *http.Request, de
 		http.Error(w, msg, status)
 		return
 	}
-	http.Redirect(w, req, "/pages/"+page.ID, http.StatusSeeOther)
+	http.Redirect(w, req, resolveActionPageCanonicalURLWithFallback(webCtx, deps.Repo, page), http.StatusSeeOther)
 }
 
 func sanitizeProposalReturnURL(raw, fallback string) string {
@@ -532,5 +534,5 @@ func handleOpenSpecDecisionHTML(w http.ResponseWriter, req *http.Request, deps D
 		http.Error(w, msg, status)
 		return
 	}
-	http.Redirect(w, req, "/pages/"+page.ID, http.StatusSeeOther)
+	http.Redirect(w, req, resolveActionPageCanonicalURLWithFallback(webCtx, deps.Repo, page), http.StatusSeeOther)
 }

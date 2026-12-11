@@ -47,6 +47,7 @@ type Dependencies struct {
 	NotifyEnqueuer          func(ctx context.Context, ev contracts.NotificationEvent) error
 	WavePlanProvider        func(ctx context.Context) (openspec.WavePlanReport, error)
 	Version                 string
+	PublicBaseURL           string
 	RecoveryPageSize        int
 	RecoveryLeaseTTL        time.Duration
 	RecoveryMaxLeaseTTL     time.Duration
@@ -227,7 +228,9 @@ func NewRouter(deps Dependencies) (chi.Router, huma.API) {
 	registerRecoveryAndSSERoutes(r, deps, sseHub)
 
 	// Монтируем Streamable HTTP MCP на /mcp с той же токен-аутентификацией.
-	mcpHandler := sddmcp.NewHandler(deps.Repo, deps.OV, deps.Scanner)
+	mcpHandler := sddmcp.NewHandlerWithOptions(deps.Repo, deps.OV, deps.Scanner, sddmcp.Options{
+		PublicBaseURL: deps.PublicBaseURL,
+	})
 	r.Handle("/mcp", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		actor, err := authenticateRequest(req.Context(), deps.Repo, req.Header.Get("Authorization"), req.Header.Get("X-Workspace-Token"))
 		if err != nil {

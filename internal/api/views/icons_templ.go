@@ -199,6 +199,11 @@ func IconNav(key string, class string) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
+		case "projects":
+			templ_7745c5c3_Err = icon.Layers(icon.Props{Class: class + " stroke-[1.65]"}).Render(ctx, templ_7745c5c3_Buffer)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
 		case "team":
 			templ_7745c5c3_Err = icon.Users(icon.Props{Class: class + " stroke-[1.65]"}).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {

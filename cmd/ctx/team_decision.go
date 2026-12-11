@@ -6,9 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
+	"strings"
 
 	"github.com/google/uuid"
+	"github.com/sdd-harness/sdd-harness/internal/contracts"
 )
 
 type TeamDecisionCmd struct {
@@ -56,16 +57,28 @@ func (c *TeamDecisionCmd) Run(cli *CLI) error {
 		if err := json.Unmarshal(preview["text"], &shown); err != nil || shown == "" {
 			return errors.New("реестр вернул пустой снимок решения")
 		}
-		base, err := url.Parse(client.BaseURL)
-		if err != nil || base.Host == "" || (base.Scheme != "https" && base.Scheme != "http") {
-			return errors.New("некорректный адрес портала")
-		}
 		id, err := uuid.Parse(c.ID)
 		if err != nil {
 			return err
 		}
-		link := url.URL{Scheme: base.Scheme, Host: base.Host, Path: "/reviews/" + id.String(), RawQuery: fmt.Sprintf("snapshot=%x", sha256.Sum256([]byte(shown)))}
-		preview["review_url"], err = json.Marshal(link.String())
+		reviewPath := "/reviews/" + id.String()
+		if rawTask, tErr := client.DoJSON(context.Background(), "GET", "/api/v1/tasks/"+id.String(), nil); tErr == nil {
+			var taskRec contracts.Task
+			if json.Unmarshal(rawTask, &taskRec) == nil {
+				leaf := strings.TrimSpace(taskRec.TicketKey)
+				if leaf == "" {
+					leaf = id.String()
+				}
+				if canon, cErr := contracts.URLProjectReview(strings.ToLower(strings.TrimSpace(taskRec.ProjectKey)), leaf); cErr == nil {
+					reviewPath = canon
+				}
+			}
+		}
+		fullReviewURL, err := contracts.JoinBaseURL(client.BaseURL, fmt.Sprintf("%s?snapshot=%x", reviewPath, sha256.Sum256([]byte(shown))))
+		if err != nil {
+			return errors.New("некорректный адрес портала")
+		}
+		preview["review_url"], err = json.Marshal(fullReviewURL)
 		if err != nil {
 			return err
 		}

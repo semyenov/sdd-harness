@@ -151,6 +151,10 @@ type NavShell struct {
 	ActorName          string
 	CSRFToken          string
 	ActiveRepo         string
+	ActiveProject      string
+	ActiveRepoSlug     string
+	ScopePrefix        string
+	ProjectPrefix      string
 	RepoOptions        []RepoOption
 	CurrentPath        string
 	InboxCount         int
@@ -169,6 +173,7 @@ type NavShell struct {
 type LayoutConfig struct {
 	Title          string
 	ActiveNav      string
+	PageKind       string
 	Shell          *NavShell
 	Assets         AssetPaths
 	DisableHistory bool
@@ -249,13 +254,22 @@ func countAttr(count int) templ.Attributes {
 	return templ.Attributes{"data-count": strconv.Itoa(count)}
 }
 
-func mainStreamAttrs(shell NavShell, disableHistory bool) templ.Attributes {
+func mainStreamAttrs(shell NavShell, pageKind string, disableHistory bool) templ.Attributes {
 	attrs := templ.Attributes{
 		"data-stream-epoch":  shell.StreamEpoch,
 		"data-stream-cursor": strconv.FormatInt(shell.StreamCursor, 10),
 	}
+	if kind := strings.TrimSpace(pageKind); kind != "" {
+		attrs["data-page-kind"] = kind
+	}
 	if scope := strings.TrimSpace(shell.ActiveRepo); scope != "" {
 		attrs["data-active-scope"] = scope
+	}
+	if prefix := strings.TrimSpace(shell.ScopePrefix); prefix != "" {
+		attrs["data-scope-prefix"] = prefix
+	}
+	if projPrefix := strings.TrimSpace(shell.ProjectPrefix); projPrefix != "" {
+		attrs["data-project-prefix"] = projPrefix
 	}
 	if disableHistory {
 		attrs["hx-history"] = "false"

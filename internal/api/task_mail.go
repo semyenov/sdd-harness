@@ -89,6 +89,7 @@ type ListTaskMessagesOutput struct {
 		TaskID        string           `json:"task_id"`
 		TaskLabel     string           `json:"task_label,omitempty"`
 		LatestVersion string           `json:"latest_version,omitempty"`
+		ThreadPath    string           `json:"thread_path,omitempty"`
 		ReviewPath    string           `json:"review_path,omitempty"`
 		Messages      []TaskMessageDTO `json:"messages"`
 	}

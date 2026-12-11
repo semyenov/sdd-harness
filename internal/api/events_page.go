@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/sdd-harness/sdd-harness/internal/api/views"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
+	"github.com/sdd-harness/sdd-harness/internal/store"
 )
 
 const (
@@ -40,6 +42,92 @@ func buildEventsURL(category, query string, beforeID int64) string {
 		return "/events?" + enc
 	}
 	return "/events"
+}
+
+func eventPayloadCanonicalPath(ev contracts.Event) string {
+	if ev.Payload == nil {
+		return ""
+	}
+	for _, key := range []string{"web_url", "url_path", "page_path", "thread_path"} {
+		if raw, ok := ev.Payload[key].(string); ok {
+			if clean, err := contracts.ValidateCanonicalRelativePath(strings.TrimSpace(raw)); err == nil {
+				return clean
+			}
+		}
+	}
+	return ""
+}
+
+func resolveEventTargetPathWithStore(ctx context.Context, repo store.Repository, ev contracts.Event, fallbackPath string) string {
+	if p := eventPayloadCanonicalPath(ev); p != "" {
+		return p
+	}
+	if repo == nil {
+		return fallbackPath
+	}
+	entityID := strings.TrimSpace(ev.EntityID)
+	specID := strings.TrimSpace(ev.SpecID)
+	taskID := entityID
+	if ev.Payload != nil {
+		if rawTask, ok := ev.Payload["task_id"].(string); ok && strings.TrimSpace(rawTask) != "" {
+			taskID = strings.TrimSpace(rawTask)
+		}
+	}
+	switch ev.Kind {
+	case contracts.EventActionPageCreated, contracts.EventActionPageResponded, contracts.EventActionPageClosed:
+		if entityID != "" {
+			return resolveActionPageIDCanonicalURLWithFallback(ctx, repo, entityID)
+		}
+	case contracts.EventWorkflowDecisionRecorded:
+		if ev.Payload != nil {
+			if rawRev, ok := ev.Payload["review_id"].(string); ok && strings.TrimSpace(rawRev) != "" {
+				revID := strings.TrimSpace(rawRev)
+				var task *contracts.Task
+				if rawTask, ok := ev.Payload["task_id"].(string); ok && strings.TrimSpace(rawTask) != "" {
+					if t, err := repo.GetTask(ctx, strings.TrimSpace(rawTask)); err == nil && t != nil {
+						task = t
+					}
+				}
+				return resolveReviewCanonicalURLWithFallback(ctx, repo, task, revID)
+			}
+			if rawTask, ok := ev.Payload["task_id"].(string); ok && strings.TrimSpace(rawTask) != "" {
+				return resolveTaskIDCanonicalURLWithFallback(ctx, repo, strings.TrimSpace(rawTask))
+			}
+		}
+		if strings.HasPrefix(fallbackPath, "/reviews/") {
+			return fallbackPath
+		}
+		if taskID != "" {
+			return resolveTaskIDCanonicalURLWithFallback(ctx, repo, taskID)
+		}
+	case contracts.EventTaskMessagePosted, contracts.EventTaskHandoffUpdated:
+		if taskID != "" {
+			return resolveTaskIDCanonicalURLWithFallback(ctx, repo, taskID)
+		}
+	case contracts.EventTaskCreated, contracts.EventTaskUpdated, contracts.EventTaskPinsUpdated:
+		if entityID != "" {
+			return resolveTaskIDCanonicalURLWithFallback(ctx, repo, entityID)
+		}
+	case contracts.EventProposalCreated, contracts.EventProposalApproved, contracts.EventProposalRejected:
+		propID := entityID
+		if ev.Payload != nil {
+			if rawProp, ok := ev.Payload["proposal_id"].(string); ok && strings.TrimSpace(rawProp) != "" {
+				propID = strings.TrimSpace(rawProp)
+			}
+		}
+		if propID != "" {
+			if pr, err := repo.GetProposal(ctx, propID); err == nil && pr != nil {
+				return resolveProposalCanonicalURLWithFallback(ctx, repo, pr)
+			}
+		}
+	case contracts.EventSpecUpdated, contracts.EventContextUpdated:
+		if specID != "" {
+			if sp, err := repo.GetSpecBySlug(ctx, specID); err == nil && sp != nil {
+				return resolveSpecCanonicalURLWithFallback(ctx, repo, sp)
+			}
+		}
+	}
+	return fallbackPath
 }
 
 func classifyEventView(ev contracts.Event) (category, label, dotClass, targetPath, targetLabel string) {
@@ -180,6 +268,9 @@ func handleGetEventsHTML(w http.ResponseWriter, req *http.Request, deps Dependen
 			continue
 		}
 		evCat, label, dotCls, targetPath, targetLabel := classifyEventView(ev)
+		if targetPath != "" {
+			targetPath = resolveEventTargetPathWithStore(ctx, deps.Repo, ev, targetPath)
+		}
 		summary := strings.TrimSpace(ev.Summary)
 		if summary == "" {
 			summary = "Событие " + string(ev.Kind)

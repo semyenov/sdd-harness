@@ -28,7 +28,7 @@ func registerDecisionActionRoutes(api huma.API, deps Dependencies) {
 		}
 		out := &ActionPageOutput{}
 		out.Body.Page = page
-		out.Body.PagePath = "/pages/" + page.ID
+		out.Body.PagePath = resolveActionPageCanonicalURLWithFallback(ctx, deps.Repo, page)
 		return out, nil
 	})
 
@@ -44,7 +44,7 @@ func registerDecisionActionRoutes(api huma.API, deps Dependencies) {
 		}
 		out := &ActionPageOutput{}
 		out.Body.Page = page
-		out.Body.PagePath = "/pages/" + page.ID
+		out.Body.PagePath = resolveActionPageCanonicalURLWithFallback(ctx, deps.Repo, page)
 		return out, nil
 	})
 }

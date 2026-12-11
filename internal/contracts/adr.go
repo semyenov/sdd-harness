@@ -111,6 +111,7 @@ type ADR struct {
 	UpdatedAt        time.Time         `json:"updated_at"`
 	OutgoingLinks    []ADRLink         `json:"outgoing_links,omitempty"`
 	IncomingLinks    []ADRLink         `json:"incoming_links,omitempty"`
+	WebURL           string            `json:"web_url,omitempty"`
 }
 
 // ADRFilter filters ADR list queries. ProjectID is required for strict project isolation.

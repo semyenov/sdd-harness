@@ -108,6 +108,14 @@ type ActionPageData struct {
 	DraftAnnotationsOpen          bool
 	LatestOpenPagePath            string
 	LatestOpenPageTitle           string
+	CanonicalPath                 string
+}
+
+func actionPageCanonicalCopyPath(data ActionPageData) string {
+	if data.CanonicalPath != "" {
+		return data.CanonicalPath
+	}
+	return "/pages/" + data.ID
 }
 
 func actionPageStatusLabel(status string) string {
@@ -800,7 +808,7 @@ templ ActionPage(data ActionPageData, assets AssetPaths) {
 							if data.ThreadPath != "" {
 								<a class="flex items-center justify-between gap-2 w-full h-8 px-3 rounded-md border border-border bg-bg hover:bg-surface text-[12.5px] font-medium text-text-strong no-underline transition-colors" href={ templ.URL(data.ThreadPath) }><span>Тред задачи</span><span aria-hidden="true">→</span></a>
 							}
-							<button type="button" class="flex items-center justify-between gap-2 w-full h-8 px-3 rounded-md border border-border bg-bg hover:bg-surface text-[12.5px] font-medium text-text-strong cursor-pointer transition-colors" data-copy-url={ "/pages/" + data.ID } title="Скопировать ссылку на страницу"><span data-copy-label>Скопировать ссылку</span><span aria-hidden="true">#</span></button>
+							<button type="button" class="flex items-center justify-between gap-2 w-full h-8 px-3 rounded-md border border-border bg-bg hover:bg-surface text-[12.5px] font-medium text-text-strong cursor-pointer transition-colors" data-copy-url={ actionPageCanonicalCopyPath(data) } title="Скопировать ссылку на страницу"><span data-copy-label>Скопировать ссылку</span><span aria-hidden="true">#</span></button>
 							if data.ReviewPath != "" {
 								<a class="flex items-center justify-between gap-2 w-full h-8 px-3 rounded-md border border-border bg-bg hover:bg-surface text-[12.5px] font-medium text-text-strong no-underline transition-colors" href={ templ.URL(data.ReviewPath) }><span>Согласование</span><span aria-hidden="true">→</span></a>
 							}

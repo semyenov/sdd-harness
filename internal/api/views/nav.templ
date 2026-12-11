@@ -45,6 +45,8 @@ func navSectionTitle(active string) string {
 		return "Активность"
 	case "architecture":
 		return "Архитектура"
+	case "projects":
+		return "Проекты"
 	case "team":
 		return "Команда"
 	default:
@@ -56,6 +58,8 @@ func navSectionHref(active string) string {
 	switch active {
 	case "inbox":
 		return "/inbox"
+	case "projects":
+		return "/projects"
 	case "tasks":
 		return "/tasks"
 	case "proposals":
@@ -79,6 +83,29 @@ func navSectionHref(active string) string {
 	}
 }
 
+func navSectionHrefForShell(shell NavShell, key string) string {
+	switch key {
+	case "inbox":
+		return "/inbox"
+	case "projects":
+		return "/projects"
+	case "team":
+		return "/team"
+	case "timeline":
+		if p := strings.TrimSpace(shell.ProjectPrefix); p != "" {
+			return p + "/timeline"
+		}
+		return "/timeline"
+	case "tasks", "proposals", "specs", "adrs", "agents", "architecture", "events":
+		if p := strings.TrimSpace(shell.ScopePrefix); p != "" {
+			return p + "/" + key
+		}
+		return "/" + key
+	default:
+		return navSectionHref(key)
+	}
+}
+
 func sidebarTooltip(key string) string {
 	switch key {
 	case "inbox":
@@ -99,6 +126,8 @@ func sidebarTooltip(key string) string {
 		return "Карта архитектуры и дрейф"
 	case "events":
 		return "Лента событий и аудита"
+	case "projects":
+		return "Каталог проектов и репозиториев"
 	case "team":
 		return "Участники и роли команды"
 	default:
@@ -126,6 +155,8 @@ func sidebarShortcut(key string) string {
 		return "g r"
 	case "events":
 		return "g e"
+	case "projects":
+		return "g o"
 	case "team":
 		return "g m"
 	default:
@@ -172,7 +203,7 @@ templ ContentHeader(active string, shell NavShell) {
 				</a>
 				<div class="hidden lg:flex items-center gap-2 text-[13px] min-w-0">
 					if strings.TrimSpace(shell.BreadcrumbTitle) != "" {
-						<a href={ templ.URL(navSectionHref(active)) } class="text-muted hover:text-text-strong no-underline transition-colors shrink-0">{ navSectionTitle(active) }</a>
+						<a href={ templ.URL(navSectionHrefForShell(shell, active)) } class="text-muted hover:text-text-strong no-underline transition-colors shrink-0">{ navSectionTitle(active) }</a>
 						<span class="text-border-strong select-none shrink-0">/</span>
 						<button type="button" class="ctx-copyable shrink-0 max-w-[220px]" data-copy-text={ strings.TrimSpace(shell.BreadcrumbTitle) } data-tooltip="Скопировать" data-tooltip-pos="bottom">{ strings.TrimSpace(shell.BreadcrumbTitle) }</button>
 						if strings.TrimSpace(shell.BreadcrumbSubtitle) != "" && !strings.EqualFold(strings.TrimSpace(shell.BreadcrumbSubtitle), strings.TrimSpace(shell.BreadcrumbTitle)) {
@@ -506,30 +537,31 @@ templ TopNav(active string, shell NavShell) {
 				} else {
 					@SidebarLink("ctx-nav-inbox", "/inbox", active, "inbox", "Входящие", "g i", countAttr(shell.InboxCount))
 				}
-				@SidebarLink("", "/tasks", active, "tasks", "Задачи", "g t", nil)
+				@SidebarLink("", navSectionHrefForShell(shell, "tasks"), active, "tasks", "Задачи", "g t", nil)
 				if shell.ProposalsCount > 0 {
-					@SidebarLink("ctx-nav-proposals", "/proposals", active, "proposals", "Предложения", "", countAttr(shell.ProposalsCount)) {
+					@SidebarLink("ctx-nav-proposals", navSectionHrefForShell(shell, "proposals"), active, "proposals", "Предложения", "", countAttr(shell.ProposalsCount)) {
 						<span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center text-[11px] font-semibold leading-none rounded-full bg-warn-bg text-warn-text border border-warn-border/60">{ strconv.Itoa(shell.ProposalsCount) }</span>
 					}
 				} else {
-					@SidebarLink("ctx-nav-proposals", "/proposals", active, "proposals", "Предложения", "g p", countAttr(shell.ProposalsCount))
+					@SidebarLink("ctx-nav-proposals", navSectionHrefForShell(shell, "proposals"), active, "proposals", "Предложения", "g p", countAttr(shell.ProposalsCount))
 				}
-				@SidebarLink("", "/specs", active, "specs", "Спецификации", "g s", nil)
-				@SidebarLink("", "/adrs", active, "adrs", "Решения (ADR)", "g d", nil)
+				@SidebarLink("", navSectionHrefForShell(shell, "specs"), active, "specs", "Спецификации", "g s", nil)
+				@SidebarLink("", navSectionHrefForShell(shell, "adrs"), active, "adrs", "Решения (ADR)", "g d", nil)
 				if shell.AgentsCount > 0 {
-					@SidebarLink("ctx-nav-agents", "/agents", active, "agents", "Агенты", "", mergeAttrs(countAttr(shell.AgentsCount), agentsStateAttr(shell.AgentsCount, shell.AgentsState))) {
+					@SidebarLink("ctx-nav-agents", navSectionHrefForShell(shell, "agents"), active, "agents", "Агенты", "", mergeAttrs(countAttr(shell.AgentsCount), agentsStateAttr(shell.AgentsCount, shell.AgentsState))) {
 						<span class="inline-flex items-center gap-1 inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center text-[11px] font-semibold leading-none rounded-full bg-ok-bg text-ok-text border border-ok-border/60">
 							@StatusDot("ok", true)
 							{ strconv.Itoa(shell.AgentsCount) }
 						</span>
 					}
 				} else {
-					@SidebarLink("ctx-nav-agents", "/agents", active, "agents", "Агенты", "g a", mergeAttrs(countAttr(shell.AgentsCount), agentsStateAttr(shell.AgentsCount, shell.AgentsState)))
+					@SidebarLink("ctx-nav-agents", navSectionHrefForShell(shell, "agents"), active, "agents", "Агенты", "g a", mergeAttrs(countAttr(shell.AgentsCount), agentsStateAttr(shell.AgentsCount, shell.AgentsState)))
 				}
-				@SidebarLink("ctx-nav-timeline", "/timeline", active, "timeline", "Активность", "g l", nil)
+				@SidebarLink("ctx-nav-timeline", navSectionHrefForShell(shell, "timeline"), active, "timeline", "Активность", "g l", nil)
 
 				@SidebarSectionLabel("Система")
-				@SidebarLink("", "/architecture", active, "architecture", "Архитектура", "g r", nil)
+				@SidebarLink("", navSectionHrefForShell(shell, "architecture"), active, "architecture", "Архитектура", "g r", nil)
+				@SidebarLink("", "/projects", active, "projects", "Проекты", "g o", nil)
 				@SidebarLink("", "/team", active, "team", "Команда", "g m", nil)
 			</nav>
 

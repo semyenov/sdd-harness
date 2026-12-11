@@ -535,8 +535,8 @@ func TestThreadLiveRefreshAndUIEnhanceAsset(t *testing.T) {
 		t.Fatalf("expected 200 on %s, got %d", uiAssets.uiEnhance.path, jsResp.StatusCode)
 	}
 	for _, want := range []string{
-		`window.location.pathname.startsWith("/tasks/")`,
-		`"#task-live-region"`,
+		`data-page-kind`,
+		`"task_detail": "#task-live-region"`,
 		`function canAutoSoftRefresh(targetSelector)`,
 		`if (targetSelector !== "#task-live-region") return false;`,
 		`targetEl.contains(active)`,

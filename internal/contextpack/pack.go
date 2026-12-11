@@ -63,6 +63,7 @@ type MaterialItem struct {
 	Overview      string                `json:"overview,omitempty"`
 	Truncated     bool                  `json:"truncated,omitempty"`
 	BodyText      string                `json:"body_text"`
+	WebURL        string                `json:"web_url,omitempty"`
 }
 
 // Response возвращается эндпоинтом POST /api/v1/context/pack и MCP-инструментом sdd_get_context_pack.

@@ -246,9 +246,25 @@ type ThreadPageData struct {
 	ErrorMessage          string
 	TaskContextItems      []ThreadContextItem
 	SourceProposalID      string
+	SourceProposalPath    string
+	CanonicalPath         string
 	Subscriptions         []ThreadSubscription
 	IsSubscribed          bool
 	CanToggleSubscription bool
+}
+
+func threadCanonicalCopyPath(data ThreadPageData) string {
+	if data.CanonicalPath != "" {
+		return data.CanonicalPath
+	}
+	return "/tasks/" + data.TaskID
+}
+
+func threadSourceProposalHref(data ThreadPageData) string {
+	if data.SourceProposalPath != "" {
+		return data.SourceProposalPath
+	}
+	return "/proposals/" + data.SourceProposalID
 }
 
 func threadTabClass(active bool) string {
@@ -422,6 +438,7 @@ templ ThreadPage(data ThreadPageData, assets AssetPaths) {
 	@BaseLayout(LayoutConfig{
 		Title:     data.TaskLabel + " · " + data.TaskTitle + " — CTX",
 		ActiveNav: "tasks",
+		PageKind:  "task_detail",
 		Shell:     &data.Shell,
 		Assets:    assets,
 	}) {
@@ -432,7 +449,7 @@ templ ThreadPage(data ThreadPageData, assets AssetPaths) {
 						<h1 class="text-[22px] sm:text-[24px] font-bold tracking-tight text-text-strong leading-tight m-0">{ data.TaskTitle }</h1>
 					</div>
 					<div class="sr-only">
-						<a href="/tasks">Все задачи</a>
+						<a href={ templ.URL(navSectionHrefForShell(data.Shell, "tasks")) }>Все задачи</a>
 						if data.TaskStatusLabel != "" {
 							<span>{ data.TaskStatusLabel }</span>
 						}
@@ -942,10 +959,10 @@ templ ThreadPage(data ThreadPageData, assets AssetPaths) {
 								<a class="flex items-center justify-between gap-2 w-full h-8 px-3 rounded-md bg-accent hover:bg-accent-hover text-[12.5px] font-semibold text-accent-text no-underline transition-colors" href={ templ.URL(data.ReviewPath) }><span>Согласование</span><span>→</span></a>
 							}
 							if data.SourceProposalID != "" {
-								<a class="flex items-center justify-between gap-2 w-full h-8 px-3 rounded-md border border-border bg-bg hover:bg-surface text-[12.5px] font-medium text-text-strong no-underline transition-colors" href={ templ.URL("/proposals/" + data.SourceProposalID) }><span>Исходное предложение</span><span>→</span></a>
+								<a class="flex items-center justify-between gap-2 w-full h-8 px-3 rounded-md border border-border bg-bg hover:bg-surface text-[12.5px] font-medium text-text-strong no-underline transition-colors" href={ templ.URL(threadSourceProposalHref(data)) }><span>Исходное предложение</span><span>→</span></a>
 							}
 							<a class="flex items-center justify-between gap-2 w-full h-8 px-3 rounded-md border border-border bg-bg hover:bg-surface text-[12.5px] font-medium text-text-strong no-underline transition-colors" href={ templ.URL("/inbox?scope=all&task_id=" + data.TaskID) }><span>Вся лента задачи</span><span>→</span></a>
-							<button type="button" class="flex items-center justify-between gap-2 w-full h-8 px-3 rounded-md border border-border bg-bg hover:bg-surface text-[12.5px] font-medium text-text-strong cursor-pointer transition-colors" data-copy-url={ "/tasks/" + data.TaskID } data-tooltip="Скопировать ссылку на задачу"><span data-copy-label>Скопировать ссылку</span><span aria-hidden="true">#</span></button>
+							<button type="button" class="flex items-center justify-between gap-2 w-full h-8 px-3 rounded-md border border-border bg-bg hover:bg-surface text-[12.5px] font-medium text-text-strong cursor-pointer transition-colors" data-copy-url={ threadCanonicalCopyPath(data) } data-tooltip="Скопировать ссылку на задачу"><span data-copy-label>Скопировать ссылку</span><span aria-hidden="true">#</span></button>
 						</div>
 					</div>
 				}

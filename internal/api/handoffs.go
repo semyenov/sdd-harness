@@ -206,7 +206,7 @@ func registerTaskHandoffRoutes(r chi.Router, api huma.API, deps Dependencies) {
 
 		out := &TaskHandoffOutput{}
 		out.Body.Handoff = created
-		out.Body.ThreadPath = fmt.Sprintf("/tasks/%s#handoff-%s", created.TaskID, created.ID)
+		out.Body.ThreadPath = resolveTaskAnchorURLWithFallback(ctx, deps.Repo, task, created.TaskID, "handoff-", created.ID)
 		return out, nil
 	})
 
@@ -260,7 +260,7 @@ func registerTaskHandoffRoutes(r chi.Router, api huma.API, deps Dependencies) {
 		}
 		out := &TaskHandoffOutput{}
 		out.Body.Handoff = h
-		out.Body.ThreadPath = fmt.Sprintf("/tasks/%s#handoff-%s", h.TaskID, h.ID)
+		out.Body.ThreadPath = resolveTaskAnchorURLWithFallback(ctx, deps.Repo, nil, h.TaskID, "handoff-", h.ID)
 		return out, nil
 	})
 
@@ -361,7 +361,7 @@ func registerTaskHandoffRoutes(r chi.Router, api huma.API, deps Dependencies) {
 		emitHandoffEventAndAudit(ctx, deps.Repo, actor.ID, updated, "task_handoff.completed")
 		out := &TaskHandoffOutput{}
 		out.Body.Handoff = updated
-		out.Body.ThreadPath = fmt.Sprintf("/tasks/%s#handoff-%s", updated.TaskID, updated.ID)
+		out.Body.ThreadPath = resolveTaskAnchorURLWithFallback(ctx, deps.Repo, nil, updated.TaskID, "handoff-", updated.ID)
 		return out, nil
 	})
 
@@ -405,7 +405,7 @@ func registerTaskHandoffRoutes(r chi.Router, api huma.API, deps Dependencies) {
 		emitHandoffEventAndAudit(ctx, deps.Repo, actor.ID, updated, "task_handoff.declined")
 		out := &TaskHandoffOutput{}
 		out.Body.Handoff = updated
-		out.Body.ThreadPath = fmt.Sprintf("/tasks/%s#handoff-%s", updated.TaskID, updated.ID)
+		out.Body.ThreadPath = resolveTaskAnchorURLWithFallback(ctx, deps.Repo, nil, updated.TaskID, "handoff-", updated.ID)
 		return out, nil
 	})
 
@@ -533,7 +533,7 @@ func handleHandoffActionHTML(w http.ResponseWriter, req *http.Request, deps Depe
 		return
 	}
 
-	target := fmt.Sprintf("/tasks/%s#handoff-%s", existing.TaskID, existing.ID)
+	target := resolveTaskAnchorURLWithFallback(req.Context(), deps.Repo, nil, existing.TaskID, "handoff-", existing.ID)
 	if ret := safeInboxReturnPath(req.PostFormValue("return_to")); ret != "" {
 		target = ret
 	}
@@ -569,6 +569,7 @@ func emitHandoffEventAndAudit(ctx context.Context, repo store.Repository, acting
 	if repo == nil {
 		return
 	}
+	handoffThreadPath := resolveTaskAnchorURLWithFallback(ctx, repo, nil, h.TaskID, "handoff-", h.ID)
 	payload := map[string]any{
 		"handoff_id":      h.ID,
 		"task_id":         h.TaskID,
@@ -579,7 +580,8 @@ func emitHandoffEventAndAudit(ctx context.Context, repo store.Repository, acting
 		"capability":      h.Capability,
 		"worktree_key":    h.WorktreeKey,
 		"transfer_lease":  h.TransferLease,
-		"thread_path":     fmt.Sprintf("/tasks/%s#handoff-%s", h.TaskID, h.ID),
+		"thread_path":     handoffThreadPath,
+		"web_url":         handoffThreadPath,
 	}
 	if h.FromSessionID != "" {
 		payload["from_session_id"] = h.FromSessionID
@@ -600,7 +602,7 @@ func emitHandoffEventAndAudit(ctx context.Context, repo store.Repository, acting
 		HookEvent:  hookEvent,
 		Decision:   "allow",
 		Reason:     fmt.Sprintf("handoff=%s status=%s to=%s", h.ID, h.Status, h.ToActorID),
-		FilePath:   fmt.Sprintf("/tasks/%s#handoff-%s", h.TaskID, h.ID),
+		FilePath:   handoffThreadPath,
 	}})
 }
 

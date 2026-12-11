@@ -92,6 +92,9 @@ func registerADRRoutes(api huma.API, deps Dependencies) {
 		if err != nil {
 			return nil, huma.Error500InternalServerError("failed to list ADRs", err)
 		}
+		for i := range items {
+			items[i].WebURL = resolveADRCanonicalURLWithFallback(ctx, deps.Repo, &items[i])
+		}
 		out := &listADRsOutput{}
 		out.Body.Items = items
 		return out, nil
@@ -111,6 +114,7 @@ func registerADRRoutes(api huma.API, deps Dependencies) {
 		if err != nil {
 			return nil, huma.Error500InternalServerError("failed to upsert ADR", err)
 		}
+		rec.WebURL = resolveADRCanonicalURLWithFallback(ctx, deps.Repo, rec)
 		return &adrOutput{Body: *rec}, nil
 	})
 
@@ -128,6 +132,7 @@ func registerADRRoutes(api huma.API, deps Dependencies) {
 			}
 			return nil, huma.Error500InternalServerError("failed to get ADR", err)
 		}
+		rec.WebURL = resolveADRCanonicalURLWithFallback(ctx, deps.Repo, rec)
 		return &adrOutput{Body: *rec}, nil
 	})
 
@@ -152,6 +157,7 @@ func registerADRRoutes(api huma.API, deps Dependencies) {
 			}
 			return nil, huma.Error500InternalServerError("failed to approve ADR", err)
 		}
+		rec.WebURL = resolveADRCanonicalURLWithFallback(ctx, deps.Repo, rec)
 		return &adrOutput{Body: *rec}, nil
 	})
 

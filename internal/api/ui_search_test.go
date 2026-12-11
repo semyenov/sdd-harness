@@ -418,7 +418,7 @@ func TestCmdkAssetsAndPaletteEnhancements(t *testing.T) {
 
 	for _, want := range []string{
 		`href: "/team"`,
-		`m: "/team"`,
+		`m: "team"`,
 		`action: "next-inbox"`,
 		`applyTheme("system")`,
 		`applyTheme("light")`,

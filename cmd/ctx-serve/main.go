@@ -36,6 +36,7 @@ const (
 type config struct {
 	WorkflowReviewerKeys       map[string]string `env:"WORKFLOW_REVIEWER_KEYS"`
 	ListenAddr                 string            `env:"CONTROL_PLANE_ADDR" envDefault:":8080"`
+	PublicURL                  string            `env:"CTX_PUBLIC_URL"`
 	DatabaseURL                string            `env:"DATABASE_URL,required"`
 	DBMaxConns                 int32             `env:"DB_MAX_CONNS" envDefault:"32"`
 	DBMinConns                 int32             `env:"DB_MIN_CONNS" envDefault:"4"`
@@ -99,6 +100,11 @@ func main() {
 	var cfg config
 	if err := env.Parse(&cfg); err != nil {
 		logger.Error("invalid configuration", "err", err)
+		os.Exit(1)
+	}
+	publicBaseURL, err := contracts.ValidatePublicBaseURL(cfg.PublicURL)
+	if err != nil {
+		logger.Error("invalid CTX_PUBLIC_URL", "err", err)
 		os.Exit(1)
 	}
 
@@ -222,6 +228,7 @@ func main() {
 		},
 		WavePlanProvider: api.AnalyzeLocalWavePlan,
 		Version:          Version,
+		PublicBaseURL:    publicBaseURL,
 		WebSessionTTL:    cfg.WebSessionTTL,
 		SecureCookies:    cfg.SecureCookies,
 	})

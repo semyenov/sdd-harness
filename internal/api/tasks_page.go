@@ -360,24 +360,14 @@ func handleGetTasksHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 		csrfToken = res.Session.CSRFToken
 	}
 
-	routeScope, hasRouteScope := resolvedRouteScopeFromCtx(ctx)
 	items := make([]views.TaskOverviewItem, 0, len(tasks))
 	for _, t := range tasks {
 		assigneeName := resolveActorName(actorNames, t.AssigneeActorID)
 		createdByName := resolveActorName(actorNames, t.CreatedBy)
 		wf := wfByID[t.ID]
 		latestVer := latestWorkflowVersion(wf)
-		threadPath := "/tasks/" + t.ID
-		reviewBasePath := "/reviews/" + t.ID
-		if hasRouteScope && routeScope.Mode == routeScopeExplicit && routeScope.ProjectID != "" {
-			leaf := taskCanonicalLeaf(&t)
-			if p, pErr := contracts.URLProjectTask(routeScope.ProjectID, leaf); pErr == nil {
-				threadPath = p
-			}
-			if r, rErr := contracts.URLProjectReview(routeScope.ProjectID, leaf); rErr == nil {
-				reviewBasePath = r
-			}
-		}
+		threadPath := resolveTaskCanonicalURLWithFallback(ctx, deps.Repo, &t)
+		reviewBasePath := resolveReviewCanonicalURLWithFallback(ctx, deps.Repo, &t, t.ID)
 		reviewPath := ""
 		if wf.Pending != nil {
 			if preview, pErr := decisionBody(t.ID, wf); pErr == nil {

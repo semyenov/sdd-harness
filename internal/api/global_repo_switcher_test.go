@@ -183,8 +183,8 @@ func TestGlobalRepoSwitcherCookieAndPriority(t *testing.T) {
 	if recSet.Code != http.StatusSeeOther {
 		t.Fatalf("POST /ui/repo status = %d, want 303", recSet.Code)
 	}
-	if loc := recSet.Header().Get("Location"); loc != "/tasks" {
-		t.Fatalf("POST /ui/repo Location = %q, want /tasks", loc)
+	if loc := recSet.Header().Get("Location"); loc != "/default/service-a/tasks" {
+		t.Fatalf("POST /ui/repo Location = %q, want /default/service-a/tasks", loc)
 	}
 	var setCookie *http.Cookie
 	for _, c := range recSet.Result().Cookies() {

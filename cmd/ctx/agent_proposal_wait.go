@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
 	"os/signal"
 	"strings"
 	"sync"
@@ -28,7 +27,7 @@ func isProposalTerminalStatus(status contracts.ProposalStatus) bool {
 }
 
 func renderProposalWaitOutcome(cli *CLI, client *ctxclient.Client, rec *store.ProposalRecord, asJSON bool) error {
-	propURL, _ := buildPageURL(client.BaseURL, "/proposals/"+url.PathEscape(rec.ID))
+	propURL, _ := buildPageURL(client.BaseURL, canonicalProposalPath(rec))
 	if asJSON {
 		raw, err := json.MarshalIndent(proposalCLIOutput{
 			ProposalRecord: rec,

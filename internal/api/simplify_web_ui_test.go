@@ -71,8 +71,8 @@ func TestSimplifyWebUI_TopNavMoreMenuAndCmdK(t *testing.T) {
 	if jsCode != http.StatusOK {
 		t.Fatalf("GET ui_enhance.js status=%d", jsCode)
 	}
-	if !strings.Contains(jsBody, `href: "/architecture"`) {
-		t.Fatalf("ui_enhance.js Command Palette missing /architecture")
+	if !strings.Contains(jsBody, `resolveScopedNavHref("architecture")`) {
+		t.Fatalf("ui_enhance.js Command Palette missing architecture")
 	}
 	if !strings.Contains(jsBody, "positionNavMore") || !strings.Contains(jsBody, "getBoundingClientRect") {
 		t.Fatalf("ui_enhance.js must compute #ctx-more-popover position via positionNavMore and getBoundingClientRect")

@@ -367,7 +367,7 @@ func handleTaskSubscriptionToggle(deps Dependencies) http.HandlerFunc {
 			renderErrorPage(w, r, deps, http.StatusBadRequest, "Некорректный идентификатор задачи.")
 			return
 		}
-		handleTaskSubscriptionToggleForTaskID(w, r, deps, parsed.String(), "/tasks/"+parsed.String())
+		handleTaskSubscriptionToggleForTaskID(w, r, deps, parsed.String(), resolveTaskIDCanonicalURLWithFallback(r.Context(), deps.Repo, parsed.String()))
 	}
 }
 
@@ -411,7 +411,7 @@ func handleTaskSubscriptionToggleForTaskID(w http.ResponseWriter, r *http.Reques
 		})
 	}
 	if strings.TrimSpace(redirectPath) == "" {
-		redirectPath = "/tasks/" + taskID
+		redirectPath = resolveTaskIDCanonicalURLWithFallback(r.Context(), deps.Repo, taskID)
 	}
 	http.Redirect(w, r, redirectPath, http.StatusSeeOther)
 }

@@ -13,6 +13,7 @@ import (
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/ctxclient"
 	"github.com/sdd-harness/sdd-harness/internal/openspec"
+	"github.com/sdd-harness/sdd-harness/internal/store"
 )
 
 type SpecCmd struct {
@@ -164,21 +165,85 @@ type SpecGetCmd struct {
 	JSON bool   `name:"json" help:"Вывести ответ в формате JSON"`
 }
 
+type specGetCLIOutput struct {
+	*store.SpecRecord
+	SpecURL string `json:"spec_url,omitempty"`
+}
+
+func canonicalSpecPath(sp *store.SpecRecord) string {
+	if sp == nil {
+		return "/specs"
+	}
+	if u := strings.TrimSpace(sp.WebURL); u != "" {
+		if clean, err := contracts.ValidateCanonicalRelativePath(u); err == nil {
+			return clean
+		}
+	}
+	repoRef := strings.TrimSpace(sp.RepoName)
+	if repoRef == "" {
+		repoRef = strings.TrimSpace(sp.RepoID)
+	}
+	if repoRef != "" {
+		proj := strings.ToLower(strings.TrimSpace(sp.ProjectID))
+		if proj == "" {
+			if idx := strings.Index(repoRef, "/"); idx > 0 {
+				proj = strings.ToLower(strings.TrimSpace(repoRef[:idx]))
+			}
+		}
+		repoSlug := contracts.DeriveRepoSlug(repoRef)
+		if canon, err := contracts.URLSpec(proj, repoSlug, sp.Slug); err == nil {
+			return canon
+		}
+	}
+	if canon, err := contracts.URLGlobalSpec(sp.Slug); err == nil {
+		return canon
+	}
+	return "/specs/" + url.PathEscape(sp.Slug)
+}
+
+func canonicalProposalPath(rec *store.ProposalRecord) string {
+	if rec == nil {
+		return "/proposals"
+	}
+	if u := strings.TrimSpace(rec.WebURL); u != "" {
+		if clean, err := contracts.ValidateCanonicalRelativePath(u); err == nil {
+			return clean
+		}
+	}
+	proj := strings.ToLower(strings.TrimSpace(rec.ProjectID))
+	if proj == "" && strings.Contains(rec.RepoName, "/") {
+		proj = strings.ToLower(strings.TrimSpace(strings.SplitN(rec.RepoName, "/", 2)[0]))
+	}
+	if canon, err := contracts.URLProjectProposal(proj, rec.ID); err == nil {
+		return canon
+	}
+	return "/proposals/" + url.PathEscape(rec.ID)
+}
+
 func (c *SpecGetCmd) Run(cli *CLI) error {
-	sp, err := cli.client().GetSpec(context.Background(), c.Slug)
+	client := cli.client()
+	sp, err := client.GetSpec(context.Background(), c.Slug)
 	if err != nil {
 		return err
 	}
+	specURL, _ := buildPageURL(client.BaseURL, canonicalSpecPath(sp))
 	if c.JSON {
-		raw, err := json.MarshalIndent(sp, "", "  ")
+		raw, err := json.MarshalIndent(specGetCLIOutput{
+			SpecRecord: sp,
+			SpecURL:    specURL,
+		}, "", "  ")
 		if err != nil {
 			return err
 		}
 		fmt.Fprintln(cli.stdout(), string(raw))
 		return nil
 	}
-	fmt.Fprintf(cli.stdout(), "# %s (%s)\nСтатус: %s | Ревизия: %d | SHA-256: %s\n\n%s\n",
-		sp.Title, sp.Slug, sp.Status, sp.Revision, shortHex(sp.CurrentSHA256), strings.TrimSpace(sp.BodyText))
+	fmt.Fprintf(cli.stdout(), "# %s (%s)\nСтатус: %s | Ревизия: %d | SHA-256: %s\n",
+		sp.Title, sp.Slug, sp.Status, sp.Revision, shortHex(sp.CurrentSHA256))
+	if specURL != "" {
+		fmt.Fprintf(cli.stdout(), "Ссылка: %s\n", specURL)
+	}
+	fmt.Fprintf(cli.stdout(), "\n%s\n", strings.TrimSpace(sp.BodyText))
 	return nil
 }
 
@@ -262,7 +327,7 @@ func (c *ProposalCreateCmd) Run(cli *CLI) error {
 	if err != nil {
 		return err
 	}
-	propURL, _ := buildPageURL(client.BaseURL, "/proposals/"+url.PathEscape(rec.ID))
+	propURL, _ := buildPageURL(client.BaseURL, canonicalProposalPath(rec))
 	if c.JSON {
 		raw, err := json.MarshalIndent(proposalCLIOutput{
 			ProposalRecord: rec,

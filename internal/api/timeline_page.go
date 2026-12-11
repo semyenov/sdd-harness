@@ -457,6 +457,9 @@ func handleGetTimelineHTML(w http.ResponseWriter, req *http.Request, deps Depend
 			continue
 		}
 		cls := classifyTimelineEvent(ev)
+		if cls.TargetPath != "" {
+			cls.TargetPath = resolveEventTargetPathWithStore(ctx, deps.Repo, ev, cls.TargetPath)
+		}
 		allCount++
 		if cls.IsImportant {
 			importantCount++

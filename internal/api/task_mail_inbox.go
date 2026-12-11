@@ -142,7 +142,7 @@ func buildUnifiedInbox(ctx context.Context, repo store.Repository, actor *store.
 				TaskLabel:        taskDisplayLabel(task),
 				Title:            p.Title,
 				Subtitle:         p.Subtitle,
-				URLPath:          "/pages/" + p.ID,
+				URLPath:          resolveActionPageCanonicalURLWithFallback(ctx, repo, p),
 				AuthorActorID:    p.CreatedBy,
 				AuthorKind:       p.CreatedByKind,
 				AuthorAgent:      p.CreatedByAgent,
@@ -184,7 +184,7 @@ func buildUnifiedInbox(ctx context.Context, repo store.Repository, actor *store.
 				!strings.Contains(strings.ToLower(t.Title), qLower) {
 				continue
 			}
-			reviewPath := "/reviews/" + t.ID
+			reviewPath := resolveReviewCanonicalURLWithFallback(ctx, repo, &t, t.ID)
 			if preview, err := decisionBody(t.ID, wf); err == nil {
 				reviewPath += "?snapshot=" + store.HashBytes([]byte(preview))
 			}
@@ -509,7 +509,7 @@ func buildUnifiedInbox(ctx context.Context, repo store.Repository, actor *store.
 				TaskLabel:        taskDisplayLabel(task),
 				Title:            title,
 				Subtitle:         truncateSnippet(anchor.BodyMarkdown, 140),
-				URLPath:          fmt.Sprintf("/tasks/%s#msg-%s", agg.taskID, anchor.ID),
+				URLPath:          resolveTaskAnchorURLWithFallback(ctx, repo, task, agg.taskID, "msg-", anchor.ID),
 				AuthorActorID:    anchor.AuthorActorID,
 				AuthorKind:       anchor.AuthorKind,
 				AuthorAgent:      anchor.AuthorAgent,
@@ -567,7 +567,7 @@ func buildUnifiedInbox(ctx context.Context, repo store.Repository, actor *store.
 					TaskLabel:        taskDisplayLabel(task),
 					Title:            title,
 					Subtitle:         truncateSnippet(h.Summary, 140),
-					URLPath:          fmt.Sprintf("/tasks/%s#handoff-%s", h.TaskID, h.ID),
+					URLPath:          resolveTaskAnchorURLWithFallback(ctx, repo, task, h.TaskID, "handoff-", h.ID),
 					AuthorActorID:    h.FromActorID,
 					AuthorKind:       h.FromExecutorKind,
 					AuthorAgent:      h.FromAgentKind,

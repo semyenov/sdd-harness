@@ -198,7 +198,7 @@ func recordWorkflowDecisionNote(ctx context.Context, repo store.Repository, task
 	if strings.TrimSpace(version) != "" {
 		fmt.Fprintf(&b, ", версия %s", strings.TrimSpace(version))
 	}
-	reviewLink := "/reviews/" + taskID
+	reviewLink := resolveReviewCanonicalURLWithFallback(ctx, repo, nil, taskID)
 	if sha := strings.TrimSpace(snapshotSHA); sha != "" {
 		reviewLink += "?snapshot=" + sha
 	}
@@ -219,13 +219,16 @@ func recordWorkflowDecisionNote(ctx context.Context, repo store.Repository, task
 	_, _, _ = repo.PostTaskMessage(ctx, msg, nil)
 }
 
-func toTaskMessageDTO(m store.TaskMessage, latestVersion string) TaskMessageDTO {
+func toTaskMessageDTOWithPath(m store.TaskMessage, latestVersion, msgPath string) TaskMessageDTO {
+	if strings.TrimSpace(msgPath) == "" {
+		msgPath = fmt.Sprintf("/tasks/%s#msg-%s", m.TaskID, m.ID)
+	}
 	return TaskMessageDTO{
 		TaskMessage:      m,
 		LatestVersion:    latestVersion,
 		StaleVersion:     isStaleVersionRef(m.VersionRef, latestVersion),
 		UntrustedContent: m.AuthorKind != store.TaskMessageAuthorSystem,
-		MessagePath:      fmt.Sprintf("/tasks/%s#msg-%s", m.TaskID, m.ID),
+		MessagePath:      msgPath,
 	}
 }
 

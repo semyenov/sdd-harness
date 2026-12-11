@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"html/template"
 	"net/http"
-	"net/url"
 	"slices"
 	"sort"
 	"strings"
@@ -148,12 +147,14 @@ func buildTaskThreadView(ctx context.Context, deps Dependencies, taskID string, 
 
 	wf := bundle.Workflow
 	latestVer := latestWorkflowVersion(wf)
+	taskCanonicalPath := resolveTaskCanonicalURLWithFallback(ctx, deps.Repo, task)
+	reviewBasePath := resolveReviewCanonicalURLWithFallback(ctx, deps.Repo, task, task.ID)
 	reviewPath := ""
 	if wf.Pending != nil {
 		if preview, pErr := decisionBody(task.ID, wf); pErr == nil {
-			reviewPath = "/reviews/" + task.ID + "?snapshot=" + store.HashBytes([]byte(preview))
+			reviewPath = reviewBasePath + "?snapshot=" + store.HashBytes([]byte(preview))
 		} else {
-			reviewPath = "/reviews/" + task.ID
+			reviewPath = reviewBasePath
 		}
 	}
 
@@ -230,7 +231,7 @@ func buildTaskThreadView(ctx context.Context, deps Dependencies, taskID string, 
 			GateLevel:           pGate,
 			GateLabel:           gateLevelLabel(pGate),
 			IsL3:                pGate == store.GateLevelL3,
-			Path:                "/pages/" + p.ID,
+			Path:                resolveActionPageCanonicalURLWithFallback(ctx, deps.Repo, p),
 			CreatedByName:       displayActorName(actorNames, p.CreatedBy),
 			CreatedByBadge:      formatExecutorBadge(p.CreatedByKind, p.CreatedByAgent),
 			RecipientName:       displayActorName(actorNames, p.RecipientActorID),
@@ -324,7 +325,7 @@ func buildTaskThreadView(ctx context.Context, deps Dependencies, taskID string, 
 			VersionRef:       m.VersionRef,
 			LatestVersion:    latestVer,
 			StaleVersion:     isStaleVersionRef(m.VersionRef, latestVer),
-			ActionPagePath:   nonEmptyPrefix("/pages/", m.ActionPageID),
+			ActionPagePath:   resolveActionPageIDCanonicalURLIfNonEmpty(ctx, deps.Repo, m.ActionPageID),
 			DecisionID:       m.DecisionID,
 			BodyHTML:         bodyHTML,
 			QuoteText:        quote,
@@ -405,7 +406,7 @@ func buildTaskThreadView(ctx context.Context, deps Dependencies, taskID string, 
 				ShortSHA:   shortSHA(sp.CurrentSHA256),
 				FullSHA:    sp.CurrentSHA256,
 				AbstractL0: l0,
-				URLPath:    "/specs/" + url.PathEscape(sp.Slug),
+				URLPath:    resolveSpecCanonicalURLWithFallback(ctx, deps.Repo, sp),
 			})
 		}
 	}
@@ -526,6 +527,15 @@ func buildTaskThreadView(ctx context.Context, deps Dependencies, taskID string, 
 		relevantADRs: relevantADRs,
 	})
 
+	sourceProposalPath := ""
+	if strings.TrimSpace(task.SourceProposalID) != "" {
+		if pr, pErr := deps.Repo.GetProposal(ctx, strings.TrimSpace(task.SourceProposalID)); pErr == nil && pr != nil {
+			sourceProposalPath = resolveProposalCanonicalURLWithFallback(ctx, deps.Repo, pr)
+		} else {
+			sourceProposalPath = safeFlatEntityPath("/proposals/", task.SourceProposalID, "/proposals")
+		}
+	}
+
 	return threadPageView{
 		Shell:                 shell,
 		TOC:                   threadTOC,
@@ -542,9 +552,9 @@ func buildTaskThreadView(ctx context.Context, deps Dependencies, taskID string, 
 		PipelineSteps:         pipelineSteps,
 		ActiveAgents:          activeAgents,
 		View:                  viewFilter,
-		ViewAllURL:            "/tasks/" + task.ID,
-		ViewDocsURL:           "/tasks/" + task.ID + "?view=docs",
-		ViewMessagesURL:       "/tasks/" + task.ID + "?view=messages",
+		ViewAllURL:            taskCanonicalPath,
+		ViewDocsURL:           taskCanonicalPath + "?view=docs",
+		ViewMessagesURL:       taskCanonicalPath + "?view=messages",
 		DocsCount:             docsCount,
 		MessagesCount:         messagesCount,
 		DecisionNotes:         decisionNotes,
@@ -559,6 +569,8 @@ func buildTaskThreadView(ctx context.Context, deps Dependencies, taskID string, 
 		ErrorMessage:          errMsg,
 		TaskContextItems:      taskContextItems,
 		SourceProposalID:      task.SourceProposalID,
+		SourceProposalPath:    sourceProposalPath,
+		CanonicalPath:         taskCanonicalPath,
 		Subscriptions:         subs,
 		IsSubscribed:          isSubscribed,
 		CanToggleSubscription: canToggleSub,
@@ -601,8 +613,8 @@ func buildTaskThreadRenderView(view threadPageView) threadPageRenderView {
 	if view.View == "messages" && strings.TrimSpace(view.ViewDocsURL) != "" {
 		handoffPath = view.ViewDocsURL + "#task-handoffs"
 	}
-	taskPath := ""
-	if strings.TrimSpace(view.TaskID) != "" {
+	taskPath := strings.TrimSpace(view.CanonicalPath)
+	if taskPath == "" && strings.TrimSpace(view.TaskID) != "" {
 		taskPath = "/tasks/" + strings.TrimSpace(view.TaskID)
 	}
 	return threadPageRenderView{
@@ -823,6 +835,8 @@ func buildTaskThreadTemplData(view threadPageView) views.ThreadPageData {
 		ErrorMessage:          rv.ErrorMessage,
 		TaskContextItems:      contextItems,
 		SourceProposalID:      rv.SourceProposalID,
+		SourceProposalPath:    rv.SourceProposalPath,
+		CanonicalPath:         rv.CanonicalPath,
 		Subscriptions:         subs,
 		IsSubscribed:          rv.IsSubscribed,
 		CanToggleSubscription: rv.CanToggleSubscription,
@@ -862,10 +876,18 @@ func loadTaskRelevantADRs(ctx context.Context, repo store.Repository, task *cont
 			Title:       a.Title,
 			Status:      string(a.Status),
 			StatusLabel: adrStatusLabel(a.Status),
-			URLPath:     "/adrs/" + url.PathEscape(a.ID),
+			URLPath:     resolveADRCanonicalURLWithFallback(ctx, repo, &a),
 		})
 	}
 	return out
+}
+
+func resolveActionPageIDCanonicalURLIfNonEmpty(ctx context.Context, repo store.Repository, pageID string) string {
+	id := strings.TrimSpace(pageID)
+	if id == "" {
+		return ""
+	}
+	return resolveActionPageIDCanonicalURLWithFallback(ctx, repo, id)
 }
 
 func continuityFactStatusLabel(status string) string {
