@@ -2,6 +2,7 @@ package openviking
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -27,5 +28,48 @@ func TestEnsureDirectoryIndex_Ignores409ResourceBusy(t *testing.T) {
 	body = `{"status":"error","error":{"code":"INTERNAL","message":"boom"}}`
 	if err := client.EnsureDirectoryIndex(context.Background(), "viking://resources/team/decisions/", "decisions"); err == nil {
 		t.Fatalf("expected 500 error to still fail")
+	}
+}
+
+func TestBatchPutResources_TaggedOperationsDisableDeferProcessing(t *testing.T) {
+	var gotPayload struct {
+		Wait            *bool `json:"wait"`
+		DeferProcessing bool  `json:"defer_processing"`
+		Operations      []struct {
+			URI  string   `json:"uri"`
+			Tags []string `json:"tags"`
+		} `json:"operations"`
+	}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewDecoder(r.Body).Decode(&gotPayload); err != nil {
+			t.Errorf("decode batch-write payload: %v", err)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"status":"ok","result":{"written":1}}`))
+	}))
+	defer srv.Close()
+
+	client := NewClient(srv.URL, "test-key")
+	err := client.BatchPutResources(context.Background(), "viking://resources", []BatchResource{
+		{
+			URI:      "viking://resources/architecture/adr/ADR-0001.md",
+			Title:    "ADR 1",
+			Markdown: "# ADR 1\nBody",
+			Meta:     map[string]any{"source": "git"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("BatchPutResources failed: %v", err)
+	}
+	if gotPayload.DeferProcessing {
+		t.Fatalf("expected defer_processing=false when operations include tags")
+	}
+	if gotPayload.Wait == nil || *gotPayload.Wait {
+		t.Fatalf("expected wait=false, got %v", gotPayload.Wait)
+	}
+	if len(gotPayload.Operations) != 1 || len(gotPayload.Operations[0].Tags) != 1 || gotPayload.Operations[0].Tags[0] != "source=git" {
+		t.Fatalf("expected tagged operation, got %+v", gotPayload.Operations)
 	}
 }

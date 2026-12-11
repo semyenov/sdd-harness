@@ -52,7 +52,7 @@ func (c *Client) BatchPutResources(ctx context.Context, rootURI string, items []
 		_, err := doSDKWriteRetry(c, ctx, "batch_put", cleanRoot, timeout, func(opCtx context.Context, sdk *ovsdk.Client) (map[string]any, error) {
 			return sdk.BatchWrite(opCtx, cleanRoot, chunk, &ovsdk.BatchWriteOptions{
 				Wait:            &waitFalse,
-				DeferProcessing: true,
+				DeferProcessing: false,
 			})
 		})
 		if err != nil {
