@@ -1,0 +1,3 @@
+Tool error:
+tool call denied by pre-tool hook: [oversight_protected_path] write/delete to protected control-plane skill path ".agents/skills/ctx/SKILL.md" is blocked by tamper-proof oversight
+Worktree: .worktrees/feat-ctx-skill-v2-redesign (phase=implement)

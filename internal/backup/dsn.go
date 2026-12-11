@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 )
 
@@ -140,13 +141,8 @@ func (p ConnParams) RedactSecret(text string) string {
 	}
 	candidates := make([]string, 0, 4)
 	addCandidate := func(s string) {
-		if s == "" {
+		if s == "" || slices.Contains(candidates, s) {
 			return
-		}
-		for _, existing := range candidates {
-			if existing == s {
-				return
-			}
 		}
 		candidates = append(candidates, s)
 	}
