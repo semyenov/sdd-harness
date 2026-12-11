@@ -1312,7 +1312,7 @@ func TasksClearSearch(data TasksPageData) templ.Component {
 			templ_7745c5c3_Err = button.Button(button.Props{
 				Variant: button.VariantOutline,
 				Size:    button.SizeSm,
-				Href:    data.ClearSearchURL,
+				Href:    clearListSearchURL(data.ClearSearchURL, data.Shell),
 				Class:   "h-8 px-2.5 border-border bg-surface text-[12px] text-text hover:border-border-strong no-underline shadow-none",
 				Attributes: templ.Attributes{
 					"hx-boost":  "true",
@@ -2170,7 +2170,11 @@ func TasksPage(data TasksPageData, assets AssetPaths) templ.Component {
 				return templ_7745c5c3_Err
 			}
 			if data.View != "waves" {
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 146, "<form class=\"ctx-search-bar flex items-center gap-2\" method=\"GET\" action=\"/tasks\" role=\"search\" hx-get=\"/tasks\" hx-target=\"#tasks-list-wrap\" hx-select=\"#tasks-list-wrap\" hx-select-oob=\"#tasks-tabs,#tasks-clear-search\" hx-swap=\"outerHTML\" hx-push-url=\"true\">")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 146, "<form class=\"ctx-search-bar flex min-w-0 max-w-full flex-wrap items-center gap-2\" method=\"GET\" action=\"/tasks\" role=\"search\" hx-get=\"/tasks\" hx-target=\"#tasks-list-wrap\" hx-select=\"#tasks-list-wrap\" hx-select-oob=\"#tasks-tabs,#tasks-clear-search\" hx-swap=\"outerHTML\" hx-push-url=\"true\">")
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+				templ_7745c5c3_Err = listSearchRepoFilter(data.Shell).Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
@@ -2182,7 +2186,7 @@ func TasksPage(data TasksPageData, assets AssetPaths) templ.Component {
 					var templ_7745c5c3_Var101 string
 					templ_7745c5c3_Var101, templ_7745c5c3_Err = templruntime.NewAttributeExpression(data.Status).Resolve(ctx)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `tasks.templ`, Line: 493, Col: 61}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `tasks.templ`, Line: 494, Col: 61}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var101)
 					if templ_7745c5c3_Err != nil {
@@ -2193,20 +2197,20 @@ func TasksPage(data TasksPageData, assets AssetPaths) templ.Component {
 						return templ_7745c5c3_Err
 					}
 				}
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 149, "<div class=\"hidden\"><input type=\"search\" name=\"q\" value=\"")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 149, "<div class=\"flex min-w-0 max-w-full items-center gap-2\"><input class=\"h-8 w-48 min-w-0 rounded-md border border-border bg-card px-2.5 text-[13px] text-text-strong placeholder:text-muted focus-visible:outline-2 focus-visible:outline-accent\" type=\"search\" name=\"q\" value=\"")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
 				var templ_7745c5c3_Var102 string
 				templ_7745c5c3_Var102, templ_7745c5c3_Err = templruntime.NewAttributeExpression(data.Query).Resolve(ctx)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `tasks.templ`, Line: 496, Col: 55}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `tasks.templ`, Line: 497, Col: 232}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var102)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 150, "\" aria-label=\"Поиск по задачам\" placeholder=\"Поиск (/)\" hx-get=\"/tasks\" hx-include=\"closest form\" hx-trigger=\"input changed delay:250ms, search\" hx-target=\"#tasks-list-wrap\" hx-select=\"#tasks-list-wrap\" hx-select-oob=\"#tasks-tabs,#tasks-clear-search\" hx-swap=\"outerHTML\" hx-push-url=\"true\"> <button type=\"submit\">Найти</button></div>")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 150, "\" aria-label=\"Поиск по задачам\" placeholder=\"Поиск (/)\" hx-get=\"/tasks\" hx-include=\"closest form\" hx-trigger=\"input changed delay:250ms, search\" hx-target=\"#tasks-list-wrap\" hx-select=\"#tasks-list-wrap\" hx-select-oob=\"#tasks-tabs,#tasks-clear-search\" hx-swap=\"outerHTML\" hx-push-url=\"true\"> <button class=\"h-8 shrink-0 rounded-md border border-border bg-card px-2.5 text-[13px] font-medium text-text-strong hover:bg-surface\" type=\"submit\">Найти</button></div>")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}

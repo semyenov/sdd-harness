@@ -369,6 +369,48 @@ templ ActionPage(data ActionPageData, assets AssetPaths) {
 						<p class="text-[13px] text-muted mt-1 mb-0 leading-relaxed">{ data.Subtitle }</p>
 					}
 				</header>
+				<div class="sticky top-16 z-20 mb-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg border border-border bg-card px-3 py-2 text-[12.5px] text-muted shadow-sm" { actionPageDockAttrs(data)... }>
+					<div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+						<span class="inline-flex items-center gap-1.5 font-semibold text-text-strong">
+							<span class={ actionPageSummaryStatusDotClass(data.Status) } aria-hidden="true"></span>
+							{ actionPageStatusLabel(data.Status) }
+						</span>
+						if data.GateLabel != "" {
+							<span>{ data.GateLabel }</span>
+						}
+						if !actionPageIsAnnotatable(data) && data.InitialAnnCount == 0 {
+							<span data-dock-ann-pill hidden>Замечаний: <strong data-dock-ann-count>{ strconv.Itoa(data.InitialAnnCount) }</strong></span>
+						} else {
+							<span data-dock-ann-pill>Замечаний: <strong data-dock-ann-count>{ strconv.Itoa(data.InitialAnnCount) }</strong></span>
+						}
+					</div>
+					<div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+						<a class="inline-flex min-h-8 items-center rounded-md bg-accent px-2.5 font-semibold text-accent-text no-underline hover:bg-accent-hover" href="#decision-section" data-dock-jump>
+							if data.Status == "open" && data.CanRespond {
+								К выбору
+							} else {
+								К решению
+							}
+						</a>
+						if data.Status == "open" && data.CanRespond {
+							if data.NextQueueRemaining > 0 {
+								<a class="inline-flex min-h-8 items-center rounded-md border border-border px-2.5 font-medium text-text-strong no-underline hover:bg-surface" href={ templ.URL(data.NextQueueURL) } title={ data.NextQueueTitle }>@templ.Raw("Пропустить &rarr;")</a>
+							}
+						} else {
+							if data.NextQueueRemaining > 0 {
+								<a class="inline-flex min-h-8 items-center rounded-md border border-border px-2.5 font-medium text-text-strong no-underline hover:bg-surface" href={ templ.URL(data.NextQueueURL) } title={ data.NextQueueTitle }>Следующий запрос ({ strconv.Itoa(data.NextQueueRemaining) }) →</a>
+							} else {
+								<a class="inline-flex min-h-8 items-center rounded-md border border-border px-2.5 font-medium text-text-strong no-underline hover:bg-surface" href={ templ.URL(data.InboxPath) }>
+									if data.ReturnTo != "" {
+										К выборке
+									} else {
+										Во входящие
+									}
+								</a>
+							}
+						}
+					</div>
+				</div>
 				if data.StaleVersion {
 					<div class="rounded-lg border border-warn-border bg-warn-bg text-warn-text px-4 py-3 text-[13.5px] leading-relaxed mb-4" role="status">
 						<div>Запрос относится к версии <code>{ data.VersionRef }</code>, но уже существует более новая версия <code>{ data.LatestVersion }</code>.</div>
@@ -434,7 +476,7 @@ templ ActionPage(data ActionPageData, assets AssetPaths) {
 						</ul>
 					</section>
 				}
-				<section class="mt-6" id="decision-section">
+				<section class="mt-6 scroll-mt-40" id="decision-section" tabindex="-1">
 					<h2 class="text-[11px] font-semibold uppercase tracking-[0.07em] text-muted mt-0 mb-3">{ actionPageDecisionHeading(data.Status) }</h2>
 					if data.IsStaleSHA {
 						<div id="err-stale_sha" class="rounded-lg border border-warn-border bg-warn-bg text-warn-text px-4 py-3 text-[13.5px] leading-relaxed mb-4" role="alert">
@@ -662,42 +704,6 @@ templ ActionPage(data ActionPageData, assets AssetPaths) {
 						</form>
 					}
 				</section>
-				<div class="hidden" { actionPageDockAttrs(data)... }>
-					<div>
-						<span>
-							<span aria-hidden="true"></span>
-							{ actionPageStatusLabel(data.Status) }
-						</span>
-						if data.GateLabel != "" {
-							<span>{ data.GateLabel }</span>
-						}
-						if !actionPageIsAnnotatable(data) && data.InitialAnnCount == 0 {
-							<span data-dock-ann-pill hidden>Замечаний: <strong data-dock-ann-count>{ strconv.Itoa(data.InitialAnnCount) }</strong></span>
-						} else {
-							<span data-dock-ann-pill>Замечаний: <strong data-dock-ann-count>{ strconv.Itoa(data.InitialAnnCount) }</strong></span>
-						}
-					</div>
-					<div>
-						if data.Status == "open" && data.CanRespond {
-							<a href="#decision-section" data-dock-jump>К выбору</a>
-							if data.NextQueueRemaining > 0 {
-								<a href={ templ.URL(data.NextQueueURL) } title={ data.NextQueueTitle }>@templ.Raw("Пропустить &rarr;")</a>
-							}
-						} else {
-							if data.NextQueueRemaining > 0 {
-								<a href={ templ.URL(data.NextQueueURL) } title={ data.NextQueueTitle }>Следующий запрос ({ strconv.Itoa(data.NextQueueRemaining) }) →</a>
-							} else {
-								<a href={ templ.URL(data.InboxPath) }>
-									if data.ReturnTo != "" {
-										К выборке
-									} else {
-										Во входящие
-									}
-								</a>
-							}
-						}
-					</div>
-				</div>
 			</article>
 			<aside class="min-w-0 space-y-4 lg:sticky lg:top-[72px] lg:max-h-[calc(100vh-92px)] lg:overflow-y-auto lg:pb-4" aria-label="Сведения о странице действия">
 				<section class="rounded-lg border border-border bg-card p-4">

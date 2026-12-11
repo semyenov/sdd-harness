@@ -1,5 +1,38 @@
 package views
 
+import "net/url"
+
+func listSearchRepo(shell NavShell) (string, bool) {
+	requestURL, err := url.Parse(shell.CurrentPath)
+	if err != nil {
+		return "", false
+	}
+	query := requestURL.Query()
+	return query.Get("repo"), query.Has("repo")
+}
+
+templ listSearchRepoFilter(shell NavShell) {
+	{{ repo, explicit := listSearchRepo(shell) }}
+	if explicit {
+		<input type="hidden" name="repo" value={ repo }/>
+	}
+}
+
+func clearListSearchURL(path string, shell NavShell) string {
+	repo, explicit := listSearchRepo(shell)
+	if !explicit {
+		return path
+	}
+	u, err := url.Parse(path)
+	if err != nil {
+		return path
+	}
+	query := u.Query()
+	query.Set("repo", repo)
+	u.RawQuery = query.Encode()
+	return u.String()
+}
+
 templ PageHeader(title, subtitle string) {
 	<header class="mb-5">
 		<h1 class="text-[22px] font-bold tracking-tight text-text-strong leading-tight m-0">{ title }</h1>

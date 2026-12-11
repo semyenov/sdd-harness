@@ -458,7 +458,7 @@ func ProposalsClearSearch(data ProposalsPageData) templ.Component {
 			templ_7745c5c3_Err = button.Button(button.Props{
 				Variant: button.VariantOutline,
 				Size:    button.SizeSm,
-				Href:    data.ClearSearchURL,
+				Href:    clearListSearchURL(data.ClearSearchURL, data.Shell),
 				Class:   "h-8 px-2.5 border-border bg-surface text-[12px] text-text hover:border-border-strong no-underline shadow-none",
 				Attributes: templ.Attributes{
 					"hx-boost":  "true",
@@ -1407,7 +1407,11 @@ func ProposalsPage(data ProposalsPageData, assets AssetPaths) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 93, "<form class=\"ctx-search-bar flex items-center gap-2\" method=\"GET\" action=\"/proposals\" role=\"search\" hx-get=\"/proposals\" hx-target=\"#proposals-list-wrap\" hx-select=\"#proposals-list-wrap\" hx-select-oob=\"#proposals-tabs,#proposals-clear-search\" hx-swap=\"outerHTML\" hx-push-url=\"true\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 93, "<form class=\"ctx-search-bar flex min-w-0 max-w-full flex-wrap items-center gap-2\" method=\"GET\" action=\"/proposals\" role=\"search\" hx-get=\"/proposals\" hx-target=\"#proposals-list-wrap\" hx-select=\"#proposals-list-wrap\" hx-select-oob=\"#proposals-tabs,#proposals-clear-search\" hx-swap=\"outerHTML\" hx-push-url=\"true\">")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = listSearchRepoFilter(data.Shell).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -1419,7 +1423,7 @@ func ProposalsPage(data ProposalsPageData, assets AssetPaths) templ.Component {
 				var templ_7745c5c3_Var66 string
 				templ_7745c5c3_Var66, templ_7745c5c3_Err = templruntime.NewAttributeExpression(data.Status).Resolve(ctx)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `proposals.templ`, Line: 335, Col: 60}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `proposals.templ`, Line: 336, Col: 60}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var66)
 				if templ_7745c5c3_Err != nil {
@@ -1430,20 +1434,20 @@ func ProposalsPage(data ProposalsPageData, assets AssetPaths) templ.Component {
 					return templ_7745c5c3_Err
 				}
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 96, "<div class=\"hidden\"><input type=\"search\" name=\"q\" value=\"")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 96, "<div class=\"flex min-w-0 max-w-full items-center gap-2\"><input class=\"h-8 w-48 min-w-0 rounded-md border border-border bg-card px-2.5 text-[13px] text-text-strong placeholder:text-muted focus-visible:outline-2 focus-visible:outline-accent\" type=\"search\" name=\"q\" value=\"")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			var templ_7745c5c3_Var67 string
 			templ_7745c5c3_Var67, templ_7745c5c3_Err = templruntime.NewAttributeExpression(data.Query).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `proposals.templ`, Line: 338, Col: 54}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `proposals.templ`, Line: 339, Col: 231}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var67)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 97, "\" aria-label=\"Поиск по предложениям\" placeholder=\"Поиск по заголовку, тексту, типу, SHA или автору (/)\" hx-get=\"/proposals\" hx-include=\"closest form\" hx-trigger=\"input changed delay:250ms, search\" hx-target=\"#proposals-list-wrap\" hx-select=\"#proposals-list-wrap\" hx-select-oob=\"#proposals-tabs,#proposals-clear-search\" hx-swap=\"outerHTML\" hx-push-url=\"true\"> <button type=\"submit\">Найти</button></div>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 97, "\" aria-label=\"Поиск по предложениям\" placeholder=\"Поиск по заголовку, тексту, типу, SHA или автору (/)\" hx-get=\"/proposals\" hx-include=\"closest form\" hx-trigger=\"input changed delay:250ms, search\" hx-target=\"#proposals-list-wrap\" hx-select=\"#proposals-list-wrap\" hx-select-oob=\"#proposals-tabs,#proposals-clear-search\" hx-swap=\"outerHTML\" hx-push-url=\"true\"> <button class=\"h-8 shrink-0 rounded-md border border-border bg-card px-2.5 text-[13px] font-medium text-text-strong hover:bg-surface\" type=\"submit\">Найти</button></div>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

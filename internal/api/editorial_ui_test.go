@@ -1438,6 +1438,10 @@ func TestEditorialReviewPageKeyCopyAndRequirementDiff(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("GET /reviews/%s status=%d", task.ID, code)
 	}
+	assertVisibleActionDock(t, html)
+	if !strings.Contains(html, `href="#sign-section" data-dock-jump`) || !strings.Contains(html, `id="sign-section" tabindex="-1"`) {
+		t.Fatal("review dock must link to the signing section")
+	}
 
 	// Проверяем копируемый ключ браузера без innerHTML в скрипте согласования.
 	reviewScript := extractHTMLChunk(t, html, `const expectedPub =`, `</script>`)
@@ -1454,6 +1458,9 @@ func TestEditorialReviewPageKeyCopyAndRequirementDiff(t *testing.T) {
 		`copyBtn.className = "ctx-copyable"`,
 		`setAttribute("data-copy-text", pub)`,
 		`sdd-reviewer-keys`,
+		`dock.querySelector("[data-dock-actions]")`,
+		`dockActions.replaceChildren(`,
+		`dockDot.classList.replace("bg-warn-dot", "bg-ok-dot")`,
 	} {
 		if !strings.Contains(reviewScript, want) {
 			t.Fatalf("GET /r review script missing %q", want)
@@ -2974,6 +2981,9 @@ func TestEditorialInlineAnnotationsSSRAndSecurity(t *testing.T) {
 	if strings.Contains(htmlClosed, `data-annotatable="true"`) {
 		t.Fatalf("closed page must not receive data-annotatable")
 	}
+	if !strings.Contains(htmlClosed, `href="#decision-section" data-dock-jump`) {
+		t.Fatal("closed page dock must link to the decision section")
+	}
 
 	// 5. Fail-closed secret check on POST /pages/{id}/respond: 422 and no secret reflection in HTML.
 	noRedirectClient := &http.Client{
@@ -3322,6 +3332,102 @@ func TestDocTabsSingleRowAndTopNavOverflowGuard(t *testing.T) {
 	}
 }
 
+func assertVisibleActionDock(t *testing.T, body string) {
+	t.Helper()
+	beforeDock, _, found := strings.Cut(body, " data-action-dock")
+	if !found {
+		t.Fatal("page missing data-action-dock")
+	}
+	start := strings.LastIndex(beforeDock, "<div")
+	if start < 0 {
+		t.Fatal("dock container missing")
+	}
+	tag := extractHTMLChunk(t, body[start:], "<div", ">")
+	if strings.Contains(tag, "hidden") || !strings.Contains(tag, "sticky") {
+		t.Fatalf("action dock must be visible and sticky: %s", tag)
+	}
+}
+
+func TestListToolbarSearch(t *testing.T) {
+	repo := store.NewMemoryStore()
+	const token = "list-search-test-token"
+	if err := repo.UpsertActor(t.Context(), store.Actor{
+		ID: "search-admin", Name: "Search Admin", Role: contracts.RoleAdmin,
+		TokenHash: store.HashToken(token), Active: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	scanner, err := security.NewScanner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	router, _ := NewRouter(Dependencies{Repo: repo, Scanner: scanner})
+	ts := httptest.NewServer(router)
+	defer ts.Close()
+	cookies := editorialLoginCookie(t, ts, token)
+
+	for _, tc := range []struct {
+		list        string
+		filter      string
+		filterInput string
+	}{
+		{"inbox", "scope=mine&gate=L2", `name="gate" value="L2"`},
+		{"tasks", "status=active", `name="status" value="active"`},
+		{"proposals", "status=pending", `name="status" value="pending"`},
+		{"specs", "status=draft", `name="status" value="draft"`},
+		{"events", "category=tasks", `name="category" value="tasks"`},
+	} {
+		t.Run(tc.list, func(t *testing.T) {
+			path := "/" + tc.list
+			code, _, body := editorialGetHTML(t, ts, path+"?"+tc.filter+"&q=search-term", cookies)
+			if code != http.StatusOK {
+				t.Fatalf("GET %s status=%d", path, code)
+			}
+			form := extractHTMLChunk(t, body, `role="search"`, "</form>")
+			if strings.Contains(form, `<div class="hidden">`) {
+				t.Fatal("list search input has a hidden wrapper")
+			}
+			if !strings.Contains(form, tc.filterInput) {
+				t.Fatalf("search form must submit the active filter %q", tc.filterInput)
+			}
+			beforeSearch, _, found := strings.Cut(form, `type="search"`)
+			if !found {
+				t.Fatal("search input missing from form")
+			}
+			start := strings.LastIndex(beforeSearch, "<input")
+			if start < 0 {
+				t.Fatal("search field is not an input")
+			}
+			field := extractHTMLChunk(t, form[start:], "<input", ">")
+			for _, want := range []string{
+				`name="q"`, `value="search-term"`, `aria-label="`, `h-8`,
+				`hx-get="` + path + `"`, `hx-include="closest form"`,
+				`hx-target="#` + tc.list + `-list-wrap"`, `hx-select="#` + tc.list + `-list-wrap"`,
+				`hx-trigger="input changed delay:250ms, search"`, `hx-push-url="true"`,
+			} {
+				if !strings.Contains(field, want) {
+					t.Errorf("search input missing %q", want)
+				}
+			}
+			for _, scope := range []string{"repo-b", "all"} {
+				scopedCookies := append([]*http.Cookie{{Name: RepoCookieName, Value: "repo-a"}}, cookies...)
+				status, _, scopedBody := editorialGetHTML(t, ts, path+"?repo="+scope+"&q=search-term", scopedCookies)
+				if status != http.StatusOK {
+					t.Fatalf("scoped GET %s status=%d", path, status)
+				}
+				scopedForm := extractHTMLChunk(t, scopedBody, `role="search"`, "</form>")
+				if !strings.Contains(scopedForm, `name="repo" value="`+scope+`"`) {
+					t.Errorf("search form must preserve explicit repository scope %q", scope)
+				}
+				clearSearch := extractHTMLChunk(t, scopedBody, `id="`+tc.list+`-clear-search"`, "</a>")
+				if !strings.Contains(clearSearch, "repo="+scope) || strings.Contains(clearSearch, "q=search-term") {
+					t.Errorf("reset must remove the query and keep explicit repository scope %q", scope)
+				}
+			}
+		})
+	}
+}
+
 func TestWebDesignVerticalRhythmAndGridCalibration(t *testing.T) {
 	ctx := context.Background()
 	repo := store.NewMemoryStore()
@@ -3453,8 +3559,13 @@ func TestWebDesignVerticalRhythmAndGridCalibration(t *testing.T) {
 				t.Fatalf("GET %s missing %q", tc.path, want)
 			}
 		}
-		if tc.wantDock && !strings.Contains(html, `data-action-dock`) {
-			t.Fatalf("GET %s missing data-action-dock", tc.path)
+		if tc.wantDock {
+			assertVisibleActionDock(t, html)
+		}
+		if tc.path == "/pages/"+page.ID {
+			if !strings.Contains(html, `href="#decision-section" data-dock-jump`) || !strings.Contains(html, `id="decision-section"`) {
+				t.Fatal("action dock must link to the decision section")
+			}
 		}
 	}
 }

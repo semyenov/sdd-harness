@@ -3,13 +3,17 @@ package api
 import (
 	"errors"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 	"github.com/sdd-harness/sdd-harness/internal/api/views"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/store"
+	"github.com/sdd-harness/sdd-harness/internal/web"
+	"gopkg.in/yaml.v3"
 )
 
 func formatADRNumber(n *int) string {
@@ -38,6 +42,45 @@ func adrStatusLabel(status contracts.ADRStatus) string {
 	default:
 		return string(status)
 	}
+}
+
+// adrMarkdownForDisplay omits MADR metadata already shown in the passport.
+func adrMarkdownForDisplay(src string) string {
+	body := strings.TrimPrefix(strings.ReplaceAll(src, "\r\n", "\n"), "\uFEFF")
+	rest, opened := strings.CutPrefix(body, "---\n")
+	if !opened {
+		return body
+	}
+	offset := 0
+	for line := range strings.SplitSeq(rest, "\n") {
+		next := min(offset+len(line)+1, len(rest))
+		if strings.TrimRight(line, " \t") == "---" {
+			var metadata map[string]yaml.Node
+			if err := yaml.Unmarshal([]byte(rest[:offset]), &metadata); err == nil && len(metadata) > 0 {
+				return rest[next:]
+			}
+			break
+		}
+		offset = next
+	}
+	return body
+}
+
+var adrNumberedHeading = regexp.MustCompile(`(?i)^ADR[-_ ]?([0-9]+)(?: *: *| +)(.+)$`)
+
+func matchesADRTitle(heading, title string, number *int) bool {
+	if strings.EqualFold(heading, title) {
+		return true
+	}
+	if number == nil {
+		return false
+	}
+	parts := adrNumberedHeading.FindStringSubmatch(heading)
+	if parts == nil {
+		return false
+	}
+	headingNumber, err := strconv.Atoi(parts[1])
+	return err == nil && headingNumber == *number && strings.EqualFold(parts[2], title)
 }
 
 func registerADRUIRoutes(r chi.Router, deps Dependencies) {
@@ -114,14 +157,26 @@ func registerADRUIRoutes(r chi.Router, deps Dependencies) {
 			renderLoginPage(w, req.Context())
 			return
 		}
-		id := strings.TrimSpace(chi.URLParam(req, "id"))
-		rec, err := deps.Repo.GetADR(req.Context(), id)
+		id, err := uuid.Parse(strings.TrimSpace(chi.URLParam(req, "id")))
+		if err != nil {
+			renderErrorPage(w, req, deps, http.StatusNotFound, "Запись ADR не найдена.")
+			return
+		}
+		rec, err := deps.Repo.GetADR(req.Context(), id.String())
 		if err != nil {
 			if errors.Is(err, store.ErrNotFound) {
-				http.Error(w, "ADR not found", http.StatusNotFound)
+				renderErrorPage(w, req, deps, http.StatusNotFound, "Запись ADR не найдена.")
 				return
 			}
-			http.Error(w, "failed to load ADR", http.StatusInternalServerError)
+			renderErrorPage(w, req, deps, http.StatusInternalServerError, "")
+			return
+		}
+		title := strings.Join(strings.Fields(rec.Title), " ")
+		bodyHTML, toc, err := web.RenderEditorialDocumentMatchingTitle(adrMarkdownForDisplay(rec.BodyMD), make(map[string]bool), func(heading string) bool {
+			return matchesADRTitle(heading, title, rec.ADRNumber)
+		})
+		if err != nil {
+			renderErrorPage(w, req, deps, http.StatusInternalServerError, "")
 			return
 		}
 		ev := make([]views.ADREvidenceView, 0, len(rec.EvidenceRefs))
@@ -140,17 +195,30 @@ func registerADRUIRoutes(r chi.Router, deps Dependencies) {
 		for _, l := range rec.IncomingLinks {
 			inLinks = append(inLinks, views.ADRLinkView{Kind: string(l.Kind), TargetID: l.FromADRID, URLPath: "/adrs/" + l.FromADRID})
 		}
+		shell := buildNavShellForRequest(req.Context(), deps.Repo, res, req)
+		number := formatADRNumber(rec.ADRNumber)
+		shell.BreadcrumbTitle = rec.Title
+		if number != "" {
+			shell.BreadcrumbTitle = "ADR-" + number
+		}
+		shell.BreadcrumbStatus = adrStatusLabel(rec.Status)
+		switch rec.Status {
+		case contracts.ADRStatusAccepted, contracts.ADRStatusAmended:
+			shell.BreadcrumbTone = "ok"
+		case contracts.ADRStatusDraft, contracts.ADRStatusProposed:
+			shell.BreadcrumbTone = "warn"
+		}
 		detail := views.ADRDetailPageData{
-			Shell:         toViewNavShell(buildNavShellForRequest(req.Context(), deps.Repo, res, req)),
+			Shell:         toViewNavShell(shell),
 			ID:            rec.ID,
-			ADRNumber:     formatADRNumber(rec.ADRNumber),
+			ADRNumber:     number,
 			Title:         rec.Title,
 			ProjectID:     rec.ProjectID,
 			Scope:         string(rec.Scope),
 			RepoName:      rec.RepoName,
 			TicketKey:     rec.TicketKey,
 			Status:        string(rec.Status),
-			StatusLabel:   adrStatusLabel(rec.Status),
+			StatusLabel:   shell.BreadcrumbStatus,
 			SourcePath:    rec.SourcePath,
 			Unapproved:    rec.CurrentSHA256 != "" && rec.ApprovedSHA256 != rec.CurrentSHA256,
 			AffectsC4:     rec.AffectsC4,
@@ -159,7 +227,8 @@ func registerADRUIRoutes(r chi.Router, deps Dependencies) {
 			ParseWarnings: warns,
 			OutgoingLinks: outLinks,
 			IncomingLinks: inLinks,
-			BodyRaw:       rec.BodyMD,
+			BodyHTML:      string(bodyHTML),
+			TOC:           toc,
 		}
 		renderTempl(w, req.Context(), http.StatusOK, views.ADRDetailPage(detail, uiAssets.viewPaths()))
 	})

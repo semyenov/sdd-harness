@@ -330,7 +330,7 @@ templ TasksClearSearch(data TasksPageData) {
 			@button.Button(button.Props{
 				Variant: button.VariantOutline,
 				Size:    button.SizeSm,
-				Href:    data.ClearSearchURL,
+				Href:    clearListSearchURL(data.ClearSearchURL, data.Shell),
 				Class:   "h-8 px-2.5 border-border bg-surface text-[12px] text-text hover:border-border-strong no-underline shadow-none",
 				Attributes: templ.Attributes{
 					"hx-boost":  "true",
@@ -488,13 +488,14 @@ templ TasksPage(data TasksPageData, assets AssetPaths) {
 					}
 				</div>
 				if data.View != "waves" {
-					<form class="ctx-search-bar flex items-center gap-2" method="GET" action="/tasks" role="search" hx-get="/tasks" hx-target="#tasks-list-wrap" hx-select="#tasks-list-wrap" hx-select-oob="#tasks-tabs,#tasks-clear-search" hx-swap="outerHTML" hx-push-url="true">
+					<form class="ctx-search-bar flex min-w-0 max-w-full flex-wrap items-center gap-2" method="GET" action="/tasks" role="search" hx-get="/tasks" hx-target="#tasks-list-wrap" hx-select="#tasks-list-wrap" hx-select-oob="#tasks-tabs,#tasks-clear-search" hx-swap="outerHTML" hx-push-url="true">
+						@listSearchRepoFilter(data.Shell)
 						if data.Status != "all" {
 							<input type="hidden" name="status" value={ data.Status }/>
 						}
-						<div class="hidden">
-							<input type="search" name="q" value={ data.Query } aria-label="Поиск по задачам" placeholder="Поиск (/)" hx-get="/tasks" hx-include="closest form" hx-trigger="input changed delay:250ms, search" hx-target="#tasks-list-wrap" hx-select="#tasks-list-wrap" hx-select-oob="#tasks-tabs,#tasks-clear-search" hx-swap="outerHTML" hx-push-url="true"/>
-							<button type="submit">Найти</button>
+						<div class="flex min-w-0 max-w-full items-center gap-2">
+							<input class="h-8 w-48 min-w-0 rounded-md border border-border bg-card px-2.5 text-[13px] text-text-strong placeholder:text-muted focus-visible:outline-2 focus-visible:outline-accent" type="search" name="q" value={ data.Query } aria-label="Поиск по задачам" placeholder="Поиск (/)" hx-get="/tasks" hx-include="closest form" hx-trigger="input changed delay:250ms, search" hx-target="#tasks-list-wrap" hx-select="#tasks-list-wrap" hx-select-oob="#tasks-tabs,#tasks-clear-search" hx-swap="outerHTML" hx-push-url="true"/>
+							<button class="h-8 shrink-0 rounded-md border border-border bg-card px-2.5 text-[13px] font-medium text-text-strong hover:bg-surface" type="submit">Найти</button>
 						</div>
 						@TasksClearSearch(data)
 					</form>

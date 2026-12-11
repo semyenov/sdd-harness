@@ -6,6 +6,7 @@ import (
 	"github.com/sdd-harness/sdd-harness/internal/api/views/ui/badge"
 	"github.com/sdd-harness/sdd-harness/internal/api/views/ui/button"
 	"github.com/sdd-harness/sdd-harness/internal/api/views/ui/card"
+	"github.com/sdd-harness/sdd-harness/internal/web"
 )
 
 // ADRListItem describes a single ADR card on /adrs.
@@ -77,7 +78,7 @@ type ADRDetailPageData struct {
 	OutgoingLinks []ADRLinkView
 	IncomingLinks []ADRLinkView
 	BodyHTML      string
-	BodyRaw       string
+	TOC           []web.TOCHeading
 }
 
 func adrStatusBadgeClass(status string) string {
@@ -186,102 +187,96 @@ templ ADRDetailPage(data ADRDetailPageData, assets AssetPaths) {
 				← Все решения (ADR)
 			}
 		</div>
-		<article>
-			@card.Card(card.Props{Class: "rounded-xl border-border overflow-hidden"}) {
-				@card.Header(card.HeaderProps{Class: "px-5 py-4 pb-4 border-b border-border bg-surface/40 flex-row flex-wrap items-start justify-between gap-3 space-y-0"}) {
-					<div class="min-w-0">
-						<h1 class="text-[20px] font-bold text-text-strong m-0 leading-snug">{ data.Title }</h1>
-						<div class="mt-2 flex flex-wrap items-center gap-2 text-[12px] font-mono text-muted">
-							<span>project: { data.ProjectID }</span>
-							<span>·</span>
-							<span>scope: { data.Scope }</span>
-							if data.RepoName != "" {
-								<span>·</span>
-								<span>repo: { data.RepoName }</span>
-							}
-							if data.TicketKey != "" {
-								<span>·</span>
-								<span>ticket: { data.TicketKey }</span>
-							}
-							if data.SourcePath != "" {
-								<span>·</span>
-								<span>{ data.SourcePath }</span>
-							}
-						</div>
-					</div>
+		<div class="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_280px] items-start gap-6">
+			<article class="min-w-0">
+				<h1 class="text-[22px] sm:text-[24px] font-semibold tracking-tight text-text-strong leading-snug mt-0 mb-4">{ data.Title }</h1>
+				@TOCMobile(data.TOC)
+				<div class="ctx-body rounded-xl border border-border bg-card p-5 sm:p-6 [&_[id]]:scroll-mt-20">
+					@templ.Raw(data.BodyHTML)
+				</div>
+			</article>
+			<aside class="min-w-0 space-y-4 lg:sticky lg:top-[72px] lg:max-h-[calc(100vh-92px)] lg:overflow-y-auto lg:pb-4">
+				@adrPassport(data)
+				@TOCDesktop(data.TOC)
+			</aside>
+		</div>
+	}
+}
+
+templ adrPassport(data ADRDetailPageData) {
+	<section class="rounded-lg border border-border bg-card p-4 text-[12.5px]" aria-label="Паспорт ADR">
+		<h2 class="text-[11px] font-semibold uppercase tracking-[0.07em] text-muted pb-2.5 mb-2.5 border-b border-border m-0">Паспорт ADR</h2>
+		<dl class="m-0 space-y-2">
+			if data.ADRNumber != "" {
+				@adrPassportField("Номер", "ADR-" + data.ADRNumber)
+			}
+			<div class="flex items-center justify-between gap-3">
+				<dt class="text-muted">Статус</dt>
+				<dd class="m-0">
 					@badge.Badge(badge.Props{Class: adrStatusBadgeClass(data.Status)}) {
 						{ data.StatusLabel }
 					}
+				</dd>
+			</div>
+			@adrPassportField("Проект", data.ProjectID)
+			@adrPassportField("Область", data.Scope)
+			@adrPassportField("Репозиторий", data.RepoName)
+			@adrPassportField("Тикет", data.TicketKey)
+			@adrPassportField("Источник", data.SourcePath)
+		</dl>
+		if data.Unapproved {
+			<p class="text-warn-text mt-3 mb-0">Есть неутверждённые изменения</p>
+		}
+		@adrPassportRefs("Влияние на C4", data.AffectsC4)
+		@adrPassportRefs("Диаграммы", data.DiagramRefs)
+		if len(data.EvidenceRefs) > 0 {
+			<h3 class="font-semibold text-text-strong mt-4 mb-1">Доказательства</h3>
+			<ul class="m-0 pl-4 text-muted break-words">
+				for _, e := range data.EvidenceRefs {
+					<li><span class="font-mono text-text-strong">{ e.Kind }</span>: { e.Ref }</li>
 				}
-				if len(data.AffectsC4) > 0 || len(data.DiagramRefs) > 0 || len(data.EvidenceRefs) > 0 || len(data.ParseWarnings) > 0 || len(data.OutgoingLinks) > 0 || len(data.IncomingLinks) > 0 {
-					<div class="px-5 py-3 border-b border-border bg-surface/20 grid grid-cols-1 md:grid-cols-2 gap-3 text-[12.5px]">
-						if len(data.AffectsC4) > 0 {
-							<div>
-								<div class="font-semibold text-text-strong mb-1">Affects C4</div>
-								<div class="flex flex-wrap gap-1.5">
-									for _, ref := range data.AffectsC4 {
-										@badge.Badge(badge.Props{Variant: badge.VariantOutline, Class: "font-mono text-[11px] bg-surface border-border text-text"}) {
-											{ ref }
-										}
-									}
-								</div>
-							</div>
-						}
-						if len(data.DiagramRefs) > 0 {
-							<div>
-								<div class="font-semibold text-text-strong mb-1">Диаграммы</div>
-								<div class="flex flex-wrap gap-1.5">
-									for _, ref := range data.DiagramRefs {
-										@badge.Badge(badge.Props{Variant: badge.VariantOutline, Class: "font-mono text-[11px] bg-surface border-border text-text"}) {
-											{ ref }
-										}
-									}
-								</div>
-							</div>
-						}
-						if len(data.EvidenceRefs) > 0 {
-							<div>
-								<div class="font-semibold text-text-strong mb-1">Доказательства (Evidence)</div>
-								<ul class="m-0 pl-4 text-muted">
-									for _, e := range data.EvidenceRefs {
-										<li><span class="font-mono text-text-strong">{ e.Kind }</span>: { e.Ref }</li>
-									}
-								</ul>
-							</div>
-						}
-						if len(data.OutgoingLinks) > 0 || len(data.IncomingLinks) > 0 {
-							<div>
-								<div class="font-semibold text-text-strong mb-1">Связи ADR</div>
-								<ul class="m-0 pl-4 text-muted">
-									for _, l := range data.OutgoingLinks {
-										<li>{ l.Kind } → <a href={ templ.URL(l.URLPath) } class="text-accent hover:underline font-mono">{ l.TargetID }</a></li>
-									}
-									for _, l := range data.IncomingLinks {
-										<li><a href={ templ.URL(l.URLPath) } class="text-accent hover:underline font-mono">{ l.TargetID }</a> → { l.Kind }</li>
-									}
-								</ul>
-							</div>
-						}
-						if len(data.ParseWarnings) > 0 {
-							<div class="md:col-span-2">
-								<div class="font-semibold text-warn-text mb-1">Предупреждения парсера</div>
-								<ul class="m-0 pl-4 text-warn-text">
-									for _, pw := range data.ParseWarnings {
-										<li><span class="font-mono">{ pw.Code }</span>: { pw.Message }</li>
-									}
-								</ul>
-							</div>
-						}
-					</div>
+			</ul>
+		}
+		if len(data.OutgoingLinks) > 0 || len(data.IncomingLinks) > 0 {
+			<h3 class="font-semibold text-text-strong mt-4 mb-1">Связи ADR</h3>
+			<ul class="m-0 pl-4 text-muted break-words">
+				for _, l := range data.OutgoingLinks {
+					<li>{ l.Kind } → <a href={ templ.URL(l.URLPath) } class="text-accent hover:underline font-mono">{ l.TargetID }</a></li>
 				}
-				@card.Content(card.ContentProps{Class: "px-5 py-4 prose prose-sm max-w-none text-text"}) {
-					if data.BodyHTML != "" {
-						@templ.Raw(data.BodyHTML)
-					} else {
-						<pre class="whitespace-pre-wrap font-mono text-[12.5px] text-text m-0">{ data.BodyRaw }</pre>
-					}
+				for _, l := range data.IncomingLinks {
+					<li><a href={ templ.URL(l.URLPath) } class="text-accent hover:underline font-mono">{ l.TargetID }</a> → { l.Kind }</li>
+				}
+			</ul>
+		}
+		if len(data.ParseWarnings) > 0 {
+			<h3 class="font-semibold text-warn-text mt-4 mb-1">Предупреждения парсера</h3>
+			<ul class="m-0 pl-4 text-warn-text break-words">
+				for _, pw := range data.ParseWarnings {
+					<li><span class="font-mono">{ pw.Code }</span>: { pw.Message }</li>
+				}
+			</ul>
+		}
+	</section>
+}
+
+templ adrPassportField(label, value string) {
+	if value != "" {
+		<div class="flex items-baseline justify-between gap-3">
+			<dt class="text-muted shrink-0">{ label }</dt>
+			<dd class="font-mono m-0 min-w-0 break-words text-right text-text-strong">{ value }</dd>
+		</div>
+	}
+}
+
+templ adrPassportRefs(title string, refs []string) {
+	if len(refs) > 0 {
+		<h3 class="font-semibold text-text-strong mt-4 mb-1">{ title }</h3>
+		<div class="flex flex-wrap gap-1.5">
+			for _, ref := range refs {
+				@badge.Badge(badge.Props{Variant: badge.VariantOutline, Class: "min-w-0 max-w-full whitespace-normal wrap-anywhere font-mono text-[11px] bg-surface border-border text-text"}) {
+					{ ref }
 				}
 			}
-		</article>
+		</div>
 	}
 }

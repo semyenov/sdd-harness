@@ -25,14 +25,15 @@
 
   function focusFirstDecisionControl(targetEl) {
     if (!targetEl) return;
-    const control = targetEl.querySelector(
-      'input[name="option_id"]:not([disabled]), input[name="selected_ids"]:not([disabled]), input[name="confirm_l3"]:not([disabled]), button[type="submit"]:not([disabled]), textarea:not([disabled])'
+    const controls = targetEl.querySelectorAll(
+      'input[name="option_id"]:not([disabled]), input[name="selected_ids"]:not([disabled]), input[name="confirm_l3"]:not([disabled]), button[type="submit"]:not([disabled]), textarea:not([disabled]), #confirm-btn:not([disabled])'
     );
-    if (control && typeof control.focus === "function") {
+    const focusTarget = Array.from(controls).find((control) => control.getClientRects().length > 0) || targetEl;
+    if (typeof focusTarget.focus === "function") {
       try {
-        control.focus({ preventScroll: true });
+        focusTarget.focus({ preventScroll: true });
       } catch (_) {
-        control.focus();
+        focusTarget.focus();
       }
     }
   }

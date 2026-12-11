@@ -540,11 +540,11 @@ The `/team` page MUST remain global across all repositories regardless of the `c
 - **AND** the left sidebar still renders the repository switcher reflecting `service-a`.
 
 ### Requirement: Templ SSR для страниц действия (/pages/{id}) и согласования (/reviews/{id})
-Страницы `/pages/{id}` (включая повторный рендер при ошибке валидации `POST /pages/{id}/respond`) и `/reviews/{id}` MUST рендериться типобезопасными `templ`-компонентами `views.ActionPage` (`internal/api/views/action_page.templ`) и `views.ReviewPage` (`internal/api/views/review_page.templ`), обернутыми в `views.BaseLayout`, с 100% функциональным паритетом относительно удаленных `action_page.html` и `review_page.html`.
+Страницы `/pages/{id}` (включая повторный рендер при ошибке валидации `POST /pages/{id}/respond`) и `/reviews/{id}` MUST рендериться типобезопасными `templ`-компонентами `views.ActionPage` (`internal/api/views/action_page.templ`) и `views.ReviewPage` (`internal/api/views/review_page.templ`), обернутыми в `views.BaseLayout`, с сохранением контрактов документов и форм ответа и подписи.
 
-Страница `/pages/{id}` MUST сохранять двухколоночный макет, `data-annotatable="true"` для открытых комментируемых страниц, баннер устаревшей версии (`data-latest-action-page`), многораздельные вкладки документа (`[data-doc-tabs]`, `#tab-all`) или оглавление (`TOCMobile`/`TOCDesktop`), список источников (`#sources-section`), секцию решения (`#decision-section`) для всех состояний (`open` с CSRF/SHA-256/L3/структурированными замечаниями `x-data="sidebarNav"`, `answered` с `#decision-receipt` без `<form>`, `closed`, read-only), скрытый `[data-action-dock]` и липкий правый `<aside>` с `h-8` действиями и копированием канонической ссылки (`data-copy-url`).
+Страница `/pages/{id}` MUST сохранять двухколоночный макет, `data-annotatable="true"` для открытых комментируемых страниц, баннер устаревшей версии (`data-latest-action-page`), многораздельные вкладки документа (`[data-doc-tabs]`, `#tab-all`) или оглавление (`TOCMobile`/`TOCDesktop`), список источников (`#sources-section`), секцию решения (`#decision-section`) для всех состояний (`open` с CSRF/SHA-256/L3/структурированными замечаниями `x-data="sidebarNav"`, `answered` с `#decision-receipt` без `<form>`, `closed`, read-only), видимый липкий `[data-action-dock]` и липкий правый `<aside>` с `h-8` действиями и копированием канонической ссылки (`data-copy-url`).
 
-Страница `/reviews/{id}` MUST сохранять двухколоночный макет, `article.ctx-main-col`, дифф требований (`#req-{idx}`, `data-ann-req`), открытые вопросы и источники спецификации, блок поручения/сдачи, секцию подписи `#sign-section` (`#key-reg-box`, `#sign-error`, `#sign-receipt`, `#ann-box` с `x-data="sidebarNav"`, `#confirm-btn`), сворачиваемый снимок `RawSnapshotText`, скрытый `[data-action-dock]`, липкий правый `<aside>` (`#browser-key-row`, `#browser-key-copy`) и клиентскую подпись WebCrypto Ed25519 без небезопасной подстановки строк в тело `<script>`.
+Страница `/reviews/{id}` MUST сохранять двухколоночный макет, `article.ctx-main-col`, дифф требований (`#req-{idx}`, `data-ann-req`), открытые вопросы и источники спецификации, блок поручения/сдачи, секцию подписи `#sign-section` (`#key-reg-box`, `#sign-error`, `#sign-receipt`, `#ann-box` с `x-data="sidebarNav"`, `#confirm-btn`), сворачиваемый снимок `RawSnapshotText`, видимый липкий `[data-action-dock]`, липкий правый `<aside>` (`#browser-key-row`, `#browser-key-copy`) и клиентскую подпись WebCrypto Ed25519 без небезопасной подстановки строк в тело `<script>`.
 
 #### Scenario: Открытая страница действия /pages/{id} рендерится через templ с формой ответа и замечаниями
 - **GIVEN** авторизованный пользователь и открытая страница действия уровня `L3` с разрешенными комментариями и несколькими разделами документа
@@ -565,6 +565,12 @@ The `/team` page MUST remain global across all repositories regardless of the `c
 - **GIVEN** авторизованный пользователь и задача с активным workflow
 - **WHEN** пользователь запрашивает `GET /reviews/{id}?snapshot=invalid` или `GET /reviews/{id}?snapshot=<stale_sha256>`
 - **THEN** при невалидном `snapshot` возвращается `400 Bad Request` с `role="alert"`, при устаревшем `snapshot` возвращается `200 OK` с сообщением об изменении версии, и в обоих случаях секция `#sign-section` и кнопка `#confirm-btn` отсутствуют в HTML.
+
+#### Scenario: Dock available while reading
+
+- **GIVEN** an authorized reader opens a long action page or review with a decision or signing section
+- **WHEN** the reader scrolls through the document
+- **THEN** the visible dock stays within reach, its jump link targets the corresponding section, and annotation count and queue navigation are available according to page state and permissions
 
 ### Requirement: Inbox Preview SSR via templ
 
@@ -597,3 +603,35 @@ When an action page (`/pages/{id}`) contains multiple OpenSpec documents (`len(D
 - **GIVEN** the decomposed handlers in `internal/api/ui_search.go`
 - **WHEN** `go test -race ./internal/api -run Search` is executed
 - **THEN** all UI search, ACL, repo-scoping, and semantic search tests pass with zero regressions.
+
+### Requirement: Visible inline search in list toolbars
+
+When an authorized user opens `/inbox`, `/tasks`, `/proposals`, `/specs`, or `/events`, the SSR toolbar MUST show a keyboard-focusable search input named `q` with an accessible name. The GET form and debounced HTMX requests MUST preserve active filters and apply the query to the existing results region.
+
+#### Scenario: Accessible search in all five lists
+
+- **GIVEN** an authorized user opens any of the five lists with an active filter and search query
+- **WHEN** the server renders the list and the user edits the search field
+- **THEN** the field is visible and focusable, displays the current query, and updates the results with the filter still applied
+
+### Requirement: Editorial rendering for ADR detail
+
+When an authenticated reader requests `/adrs/{id}`, the page MUST render the body using Editorial Markdown, with a single page title and a Passport containing the ADR metadata. On desktop the Passport and TOC MUST use a sticky sidebar. TOC links MUST point to rendered section headings and MUST be omitted when there are no headings. A missing ADR or a storage failure MUST return the shared HTML error view with HTTP 404 or 500 respectively and a generic message.
+
+#### Scenario: ADR Markdown, anchors, and Passport
+
+- **GIVEN** an ADR body starts with a heading matching its title and contains section headings, a list, and a fenced code block
+- **WHEN** an authenticated reader requests the detail page
+- **THEN** the title appears once, the body renders the list and code block, and the Passport and TOC render with links to the section anchors
+
+#### Scenario: ADR without headings
+
+- **GIVEN** an ADR body contains paragraphs and no headings
+- **WHEN** an authenticated reader requests the detail page
+- **THEN** the body and Passport render without TOC links
+
+#### Scenario: ADR storage failure and missing record
+
+- **GIVEN** the ADR lookup returns a missing record or an unexpected storage error
+- **WHEN** an authenticated reader requests the detail page
+- **THEN** the response uses the shared error view with status 404 or 500 respectively and omits the underlying storage error

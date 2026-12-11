@@ -291,11 +291,27 @@ func RenderEditorialMarkdownWithSeen(src string, seenIDs map[string]bool) (templ
 
 // RenderEditorialDocument omits a leading H1 already displayed by the page.
 func RenderEditorialDocument(src string, seenIDs map[string]bool, pageTitle string) (template.HTML, []TOCHeading, error) {
+	title := strings.Join(strings.Fields(pageTitle), " ")
+	if title == "" {
+		return RenderEditorialDocumentMatchingTitle(src, seenIDs, nil)
+	}
+	return RenderEditorialDocumentMatchingTitle(src, seenIDs, func(heading string) bool {
+		return heading == title
+	})
+}
+
+// RenderEditorialDocumentMatchingTitle omits the first visible block when it is an H1 matching the predicate.
+func RenderEditorialDocumentMatchingTitle(src string, seenIDs map[string]bool, matchesTitle func(string) bool) (template.HTML, []TOCHeading, error) {
 	srcBytes := []byte(src)
 	doc := editorialMarkdown.Parser().Parse(text.NewReader(srcBytes))
-	if h, ok := doc.FirstChild().(*ast.Heading); ok && h.Level == 1 && pageTitle != "" &&
-		extractMarkdownNodeText(h, srcBytes) == strings.Join(strings.Fields(pageTitle), " ") {
-		doc.RemoveChild(doc, h)
+	if matchesTitle != nil {
+		first := doc.FirstChild()
+		for first != nil && first.Kind() == ast.KindLinkReferenceDefinition {
+			first = first.NextSibling()
+		}
+		if h, ok := first.(*ast.Heading); ok && h.Level == 1 && matchesTitle(extractMarkdownNodeText(h, srcBytes)) {
+			doc.RemoveChild(doc, h)
+		}
 	}
 
 	var toc []TOCHeading

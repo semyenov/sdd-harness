@@ -126,13 +126,15 @@ templ EventsPage(d EventsPageData, assets AssetPaths) {
 					</a>
 				</nav>
 
-				<form class="ctx-search-bar flex items-center gap-2" method="GET" action="/events" role="search" hx-get="/events" hx-target="#events-list-wrap" hx-select="#events-list-wrap" hx-select-oob="#events-tabs,#events-clear-search" hx-swap="outerHTML" hx-push-url="true">
+				<form class="ctx-search-bar flex min-w-0 max-w-full flex-wrap items-center gap-2" method="GET" action="/events" role="search" hx-get="/events" hx-target="#events-list-wrap" hx-select="#events-list-wrap" hx-select-oob="#events-tabs,#events-clear-search" hx-swap="outerHTML" hx-push-url="true">
+					@listSearchRepoFilter(d.Shell)
 					if d.Category != "all" {
 						<input type="hidden" name="category" value={ d.Category }/>
 					}
-					<div class="hidden">
+					<div class="flex min-w-0 max-w-full items-center gap-2">
 						@input.Input(input.Props{
 							ID:          "events-search-input",
+							Class:       "h-8 min-w-0 text-[13px] md:text-[13px]",
 							Type:        input.TypeSearch,
 							Name:        "q",
 							Value:       d.Query,
@@ -149,14 +151,14 @@ templ EventsPage(d EventsPageData, assets AssetPaths) {
 								"hx-push-url":   "true",
 							},
 						})
-						<button type="submit">Найти</button>
+						<button class="h-8 shrink-0 rounded-md border border-border bg-card px-2.5 text-[13px] font-medium text-text-strong hover:bg-surface" type="submit">Найти</button>
 					</div>
 					<span id="events-clear-search">
 						if d.HasQuery {
 							@button.Button(button.Props{
 								Variant: button.VariantOutline,
 								Size:    button.SizeSm,
-								Href:    d.ClearSearchURL,
+								Href:    clearListSearchURL(d.ClearSearchURL, d.Shell),
 								Class:   "h-8 px-2.5 border-border bg-surface text-[12px] text-text hover:border-border-strong no-underline shadow-none",
 								Attributes: templ.Attributes{
 									"hx-boost":  "true",
@@ -198,7 +200,7 @@ templ EventsPage(d EventsPageData, assets AssetPaths) {
 									@button.Button(button.Props{
 										Variant: button.VariantOutline,
 										Size:    button.SizeSm,
-										Href:    d.ClearSearchURL,
+									Href:    clearListSearchURL(d.ClearSearchURL, d.Shell),
 										Class:   "h-8 px-3 border-border bg-surface text-[12.5px] text-text hover:border-border-strong no-underline shadow-none",
 										Attributes: templ.Attributes{
 											"hx-boost":  "true",

@@ -638,8 +638,12 @@ templ InboxPage(data InboxPageData, assets AssetPaths) {
 					<a class={ inboxScopeTabClass(data.Scope == "mine") } href={ templ.URL(data.MineURL) } data-tooltip="Запросы и согласования, требующие вашего ответа">Для меня <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] font-semibold leading-none bg-surface text-muted">{ strconv.Itoa(data.MineCount) }</span></a>
 					<a class={ inboxScopeTabClass(data.Scope == "waiting") } href={ templ.URL(data.WaitingURL) } data-tooltip="Отправленные вами запросы в ожидании ответа">Жду ответа <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1 normal-nums text-center rounded-full text-[11px] font-semibold leading-none bg-surface text-muted">{ strconv.Itoa(data.WaitingCount) }</span></a>
 				</nav>
-				<form class="ctx-search-bar flex items-center gap-2" method="GET" action="/inbox" role="search" hx-get="/inbox" hx-target="#inbox-list-wrap" hx-select="#inbox-list-wrap" hx-select-oob="#inbox-scope-tabs,#inbox-gate-chips,#inbox-clear-search,#inbox-selection-kicker,#inbox-task-filter" hx-swap="outerHTML" hx-push-url="true">
+				<form class="ctx-search-bar flex min-w-0 max-w-full flex-wrap items-center gap-2" method="GET" action="/inbox" role="search" hx-get="/inbox" hx-target="#inbox-list-wrap" hx-select="#inbox-list-wrap" hx-select-oob="#inbox-scope-tabs,#inbox-gate-chips,#inbox-clear-search,#inbox-selection-kicker,#inbox-task-filter" hx-swap="outerHTML" hx-push-url="true">
+					@listSearchRepoFilter(data.Shell)
 					<input type="hidden" name="scope" value={ data.Scope }/>
+					if data.Gate != "" {
+						<input type="hidden" name="gate" value={ data.Gate }/>
+					}
 					if data.FilterTaskID != "" {
 						<input type="hidden" name="task_id" value={ data.FilterTaskID }/>
 					}
@@ -649,16 +653,16 @@ templ InboxPage(data InboxPageData, assets AssetPaths) {
 						<a class={ inboxGateChipClass(data.Gate == "L2") } href={ templ.URL(data.GateL2URL) } data-tooltip="L2 · Чекпоинт">L2+</a>
 						<a class={ inboxGateChipClass(data.Gate == "L3") } href={ templ.URL(data.GateL3URL) } data-tooltip="L3 · Эскалация">L3</a>
 					</nav>
-					<div class="hidden">
-						<input type="search" name="q" value={ data.Query } aria-label="Поиск по почте" placeholder="Поиск (/)" hx-get="/inbox" hx-include="closest form" hx-trigger="input changed delay:250ms, search" hx-target="#inbox-list-wrap" hx-select="#inbox-list-wrap" hx-select-oob="#inbox-scope-tabs,#inbox-gate-chips,#inbox-clear-search,#inbox-selection-kicker,#inbox-task-filter" hx-swap="outerHTML" hx-push-url="true"/>
-						<button type="submit">Найти</button>
+					<div class="flex min-w-0 max-w-full items-center gap-2">
+						<input class="h-8 w-48 min-w-0 rounded-md border border-border bg-card px-2.5 text-[13px] text-text-strong placeholder:text-muted focus-visible:outline-2 focus-visible:outline-accent" type="search" name="q" value={ data.Query } aria-label="Поиск по почте" placeholder="Поиск (/)" hx-get="/inbox" hx-include="closest form" hx-trigger="input changed delay:250ms, search" hx-target="#inbox-list-wrap" hx-select="#inbox-list-wrap" hx-select-oob="#inbox-scope-tabs,#inbox-gate-chips,#inbox-clear-search,#inbox-selection-kicker,#inbox-task-filter" hx-swap="outerHTML" hx-push-url="true"/>
+						<button class="h-8 shrink-0 rounded-md border border-border bg-card px-2.5 text-[13px] font-medium text-text-strong hover:bg-surface" type="submit">Найти</button>
 					</div>
 					<span id="inbox-clear-search">
 						if data.HasQuery {
 							@button.Button(button.Props{
 								Variant: button.VariantOutline,
 								Size:    button.SizeSm,
-								Href:    data.ClearSearchURL,
+								Href:    clearListSearchURL(data.ClearSearchURL, data.Shell),
 								Class:   "h-8 px-2.5 border-border bg-surface text-[12px] font-medium text-text hover:border-border-strong no-underline shadow-none",
 								Attributes: templ.Attributes{
 									"hx-boost":      "true",

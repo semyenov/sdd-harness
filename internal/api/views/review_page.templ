@@ -355,10 +355,16 @@ const reviewSignScriptHTML = `<script>
             dock.removeAttribute("data-dock-live-ann");
             const stLabel = dock.querySelector("[data-dock-status-label]");
             if (stLabel) stLabel.textContent = "Решение записано";
+            const dockDot = dock.querySelector("[data-dock-dot]");
+            if (dockDot) dockDot.classList.replace("bg-warn-dot", "bg-ok-dot");
             const annCnt = dock.querySelector("[data-dock-ann-count]");
             if (annCnt) annCnt.textContent = String(annotations.length);
             const annPill = dock.querySelector("[data-dock-ann-pill]");
             if (annPill) annPill.hidden = annotations.length === 0;
+            const dockActions = dock.querySelector("[data-dock-actions]");
+            if (dockActions) {
+              dockActions.replaceChildren(...Array.from(actionsRow.children, link => link.cloneNode(true)));
+            }
           }
         } catch (e) {
           errBox.textContent = e instanceof Error ? e.message : "Не удалось записать решение.";
@@ -396,6 +402,39 @@ templ ReviewPage(data ReviewPageData, assets AssetPaths) {
 					</div>
 					<h1 class="text-[22px] sm:text-[24px] font-semibold tracking-tight text-text-strong leading-snug m-0">{ data.Title }</h1>
 				</header>
+				<div class="sticky top-16 z-20 mb-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg border border-border bg-card px-3 py-2 text-[12.5px] text-muted shadow-sm" { reviewDockAttrs(data)... }>
+					<div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+						<span class="inline-flex items-center gap-1.5 font-semibold text-text-strong" data-dock-status>
+							<span class={ reviewHeaderStatusDotClass(data) } data-dock-dot aria-hidden="true"></span>
+							<span data-dock-status-label>{ data.StatusBadge }</span>
+						</span>
+						if !data.CanSign && len(data.RecordedAnnotations) == 0 {
+							<span data-dock-ann-pill hidden>Замечаний: <strong data-dock-ann-count>{ strconv.Itoa(len(data.RecordedAnnotations)) }</strong></span>
+						} else {
+							<span data-dock-ann-pill>Замечаний: <strong data-dock-ann-count>{ strconv.Itoa(len(data.RecordedAnnotations)) }</strong></span>
+						}
+					</div>
+					<div class="flex flex-wrap items-center gap-x-2 gap-y-1" data-dock-actions>
+						if data.CanSign {
+							<a class="inline-flex min-h-8 items-center rounded-md bg-accent px-2.5 font-semibold text-accent-text no-underline hover:bg-accent-hover" href="#sign-section" data-dock-jump>К подписи</a>
+							if data.NextQueueRemaining > 0 {
+								<a class="inline-flex min-h-8 items-center rounded-md border border-border px-2.5 font-medium text-text-strong no-underline hover:bg-surface" href={ templ.URL(data.NextQueueURL) } title={ data.NextQueueTitle }>@templ.Raw("Пропустить &rarr;")</a>
+							}
+						} else {
+							if data.NextQueueRemaining > 0 {
+								<a class="inline-flex min-h-8 items-center rounded-md border border-border px-2.5 font-medium text-text-strong no-underline hover:bg-surface" href={ templ.URL(data.NextQueueURL) } title={ data.NextQueueTitle }>Следующий запрос ({ strconv.Itoa(data.NextQueueRemaining) }) →</a>
+							} else {
+								<a class="inline-flex min-h-8 items-center rounded-md border border-border px-2.5 font-medium text-text-strong no-underline hover:bg-surface" href={ templ.URL(data.InboxPath) }>
+									if data.ReturnTo != "" {
+										К выборке
+									} else {
+										Во входящие
+									}
+								</a>
+							}
+						}
+					</div>
+				</div>
 				if data.Description != "" {
 					<p class="text-[14px] text-muted mt-0 mb-4 leading-relaxed">{ data.Description }</p>
 				}
@@ -554,7 +593,7 @@ templ ReviewPage(data ReviewPageData, assets AssetPaths) {
 					</section>
 				}
 				if data.CanSign {
-					<section class="mt-6" id="sign-section" data-sign-task-id={ data.TaskID } data-sign-snapshot={ data.Snapshot } data-sign-actor-id={ data.ReviewerID } data-sign-expected-pub={ data.ReviewerPublicKey } data-sign-csrf={ data.CSRFToken }>
+					<section class="mt-6 scroll-mt-40" id="sign-section" tabindex="-1" data-sign-task-id={ data.TaskID } data-sign-snapshot={ data.Snapshot } data-sign-actor-id={ data.ReviewerID } data-sign-expected-pub={ data.ReviewerPublicKey } data-sign-csrf={ data.CSRFToken }>
 						<div class="rounded-xl border border-border bg-card p-5 space-y-4">
 							<div id="key-reg-box" class="rounded-lg border border-warn-border bg-warn-bg text-warn-text px-4 py-3 text-[13.5px] leading-relaxed ctx-is-hidden"></div>
 							<div id="sign-error" class="rounded-lg border border-danger-border bg-danger-bg text-danger px-4 py-3 text-[13.5px] leading-relaxed ctx-is-hidden" role="alert"></div>
@@ -616,39 +655,6 @@ templ ReviewPage(data ReviewPageData, assets AssetPaths) {
 						}
 					</footer>
 				}
-				<div class="hidden" { reviewDockAttrs(data)... }>
-					<div>
-						<span data-dock-status>
-							<span data-dock-dot aria-hidden="true"></span>
-							<span data-dock-status-label>{ data.StatusBadge }</span>
-						</span>
-						if !data.CanSign && len(data.RecordedAnnotations) == 0 {
-							<span data-dock-ann-pill hidden>Замечаний: <strong data-dock-ann-count>{ strconv.Itoa(len(data.RecordedAnnotations)) }</strong></span>
-						} else {
-							<span data-dock-ann-pill>Замечаний: <strong data-dock-ann-count>{ strconv.Itoa(len(data.RecordedAnnotations)) }</strong></span>
-						}
-					</div>
-					<div data-dock-actions>
-						if data.CanSign {
-							<a href="#sign-section" data-dock-jump>К подписи</a>
-							if data.NextQueueRemaining > 0 {
-								<a href={ templ.URL(data.NextQueueURL) } title={ data.NextQueueTitle }>@templ.Raw("Пропустить &rarr;")</a>
-							}
-						} else {
-							if data.NextQueueRemaining > 0 {
-								<a href={ templ.URL(data.NextQueueURL) } title={ data.NextQueueTitle }>Следующий запрос ({ strconv.Itoa(data.NextQueueRemaining) }) →</a>
-							} else {
-								<a href={ templ.URL(data.InboxPath) }>
-									if data.ReturnTo != "" {
-										К выборке
-									} else {
-										Во входящие
-									}
-								</a>
-							}
-						}
-					</div>
-				</div>
 			</article>
 			<aside class="min-w-0 space-y-4 lg:sticky lg:top-[72px] lg:max-h-[calc(100vh-92px)] lg:overflow-y-auto lg:pb-4" aria-label="Сведения о согласовании">
 				<section class="rounded-lg border border-border bg-card p-4">
