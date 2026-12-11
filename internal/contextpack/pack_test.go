@@ -96,13 +96,13 @@ func TestAssembleMergesPinnedTeamFTSAndSemanticWithBudget(t *testing.T) {
 			Reason: material.Reason,
 		})
 	}
-	// U-shaped ordering places top-1 (pinned) at start, top-2 (fts) at end,
+	// U-shaped ordering places top-1 (pinned) at start, top-2 (hybrid) at end,
 	// and lower-priority items (semantic) in the middle; unrelated team_decision
 	// is excluded when a non-empty query is provided.
 	want := []materialSummary{
 		{Title: "Pinned Architecture Guide", URI: "viking://resources/git/docs/pinned.md", Reason: "pinned"},
 		{Title: "Credit Bureau Retry Policy", URI: "viking://resources/git/ri/semantic.md", Reason: "semantic"},
-		{Title: "RISKINT-168 BKI Contract", URI: "viking://resources/git/analytics/RISKINT-168.md", Reason: "fts"},
+		{Title: "RISKINT-168 BKI Contract", URI: "viking://resources/git/analytics/RISKINT-168.md", Reason: "hybrid"},
 	}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("assembled materials (-want +got):\n%s", diff)

@@ -9,10 +9,11 @@ import (
 )
 
 const (
-	Layer0MaxRatio = 0.15
-	Layer1MaxRatio = 0.20
-	Layer2MaxRatio = 0.45
-	Layer3MaxRatio = 0.20
+	Layer0MaxRatio          = 0.15
+	Layer1MaxRatio          = 0.20
+	Layer2MaxRatio          = 0.45
+	Layer3MaxRatio          = 0.20
+	minLayeredTruncateBytes = 128
 )
 
 // LayerBudgets holds hard upper bounds (in bytes/tokens) for the 4-layer ContextPack.
@@ -68,20 +69,47 @@ func ExpandL1Neighbors(projectID, startID string, adjacency map[string][]GraphNo
 	return out
 }
 
-// ProjectScopedTargetURIs ensures every TargetURI is strictly scoped under
-// viking://resources/projects/<project_id>/.
+func hasASCIIControl(s string) bool {
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f {
+			return true
+		}
+	}
+	return false
+}
+
+// ProjectScopedTargetURIs validates every TargetURI via openviking.ValidateResourceURI
+// and ensures it is strictly scoped under viking://resources/projects/<project_id>/.
 func ProjectScopedTargetURIs(projectID string, requested []string) []string {
+	trimmedProj := strings.Trim(strings.TrimSpace(projectID), "/")
 	prefix := openviking.ProjectPrefixURI(projectID)
+	if strings.Contains(trimmedProj, "/") || hasASCIIControl(trimmedProj) {
+		prefix = openviking.ProjectPrefixURI("default")
+	} else if _, err := openviking.ValidateResourceURI(prefix); err != nil {
+		prefix = openviking.ProjectPrefixURI("default")
+	}
+	prefixTrimmed := strings.TrimRight(prefix, "/")
 	var out []string
 	seen := make(map[string]bool)
 	for _, raw := range requested {
-		u := strings.TrimSpace(raw)
-		if u == "" || !strings.HasPrefix(u, prefix) {
+		u := strings.Trim(raw, " ")
+		if u == "" || hasASCIIControl(u) || strings.HasSuffix(u, "//") {
 			continue
 		}
-		if !seen[u] {
-			seen[u] = true
-			out = append(out, u)
+		clean, err := openviking.ValidateResourceURI(u)
+		if err != nil {
+			continue
+		}
+		if clean != prefixTrimmed && !strings.HasPrefix(clean, prefix) {
+			continue
+		}
+		normalized := clean
+		if strings.HasSuffix(u, "/") {
+			normalized += "/"
+		}
+		if !seen[normalized] {
+			seen[normalized] = true
+			out = append(out, normalized)
 		}
 	}
 	if len(out) == 0 {
@@ -146,19 +174,55 @@ func fillLayer(items []MaterialItem, remaining, alreadyUsed int) ([]MaterialItem
 	var out []MaterialItem
 	used := alreadyUsed
 	for _, it := range ranked {
-		sz := len(it.BodyText)
-		if sz == 0 {
-			sz = len(it.Overview)
-		}
-		if sz == 0 {
-			sz = len(it.Abstract)
-		}
-		if sz > remaining {
+		fitted, sz, ok := fitMaterialToLayer(it, remaining)
+		if !ok {
 			continue
 		}
-		out = append(out, it)
+		out = append(out, fitted)
 		remaining -= sz
 		used += sz
 	}
 	return out, used
+}
+
+func fitMaterialToLayer(it MaterialItem, remaining int) (MaterialItem, int, bool) {
+	if remaining <= 0 {
+		return MaterialItem{}, 0, false
+	}
+	if it.BodyText != "" && len(it.BodyText) <= remaining {
+		return it, len(it.BodyText), true
+	}
+	isL0 := strings.EqualFold(strings.TrimSpace(it.Tier), "l0")
+	if !isL0 && it.Overview != "" && len(it.Overview) <= remaining {
+		it.BodyText = it.Overview
+		it.Tier = "l1"
+		it.Truncated = false
+		return it, len(it.BodyText), true
+	}
+	if it.Abstract != "" && len(it.Abstract) <= remaining {
+		it.BodyText = it.Abstract
+		it.Tier = "l0"
+		it.Truncated = false
+		return it, len(it.BodyText), true
+	}
+	if remaining < minLayeredTruncateBytes {
+		return MaterialItem{}, 0, false
+	}
+	switch {
+	case it.Abstract != "":
+		it.BodyText = truncateUTF8(it.Abstract, remaining)
+		it.Tier = "l0"
+	case !isL0 && it.Overview != "":
+		it.BodyText = truncateUTF8(it.Overview, remaining)
+		it.Tier = "l1"
+	case it.BodyText != "":
+		it.BodyText = truncateUTF8(it.BodyText, remaining)
+		if it.Tier == "" {
+			it.Tier = "l2"
+		}
+	default:
+		return MaterialItem{}, 0, false
+	}
+	it.Truncated = true
+	return it, len(it.BodyText), true
 }

@@ -57,19 +57,13 @@ type archComponentL1DTO struct {
 	StdlibOnly     bool     `json:"stdlib_only"`
 }
 
-// materialRepoName возвращает имя репозитория, которому принадлежит материал,
-// или "" для общих/нескоупированных материалов.
-
-func repoMatchesProject(rec store.RepositoryRecord, projectID, scopedRepo string) bool {
+func repoMatchesProject(rec store.RepositoryRecord, projectID string) bool {
 	want := strings.TrimSpace(projectID)
 	if want == "" {
 		return true
 	}
 	if rp := strings.TrimSpace(rec.ProjectID); rp != "" {
 		return strings.EqualFold(rp, want)
-	}
-	if scopedRepo != "" && strings.EqualFold(strings.TrimSpace(rec.RepoID), scopedRepo) {
-		return true
 	}
 	if ns, _, ok := strings.Cut(strings.TrimSpace(rec.RepoID), "/"); ok && ns != "" {
 		return strings.EqualFold(ns, want)
@@ -87,50 +81,11 @@ func buildC4L1ArchitectureOverview(ctx context.Context, repo store.Repository, p
 	}
 	scopedProject := strings.TrimSpace(projectID)
 	scopedRepo := strings.TrimSpace(repoName)
-	sortedRepos := make([]store.RepositoryRecord, 0, len(repos))
-	for _, rec := range repos {
-		if !repoMatchesProject(rec, scopedProject, scopedRepo) {
-			continue
-		}
-		sortedRepos = append(sortedRepos, rec)
-	}
+	sortedRepos := filterAndSortProjectRepos(repos, scopedProject)
 	if len(sortedRepos) == 0 {
 		return ""
 	}
-	sort.Slice(sortedRepos, func(i, j int) bool {
-		return strings.ToLower(strings.TrimSpace(sortedRepos[i].RepoID)) < strings.ToLower(strings.TrimSpace(sortedRepos[j].RepoID))
-	})
-
-	allowedRepos := make(map[string]bool, len(sortedRepos))
-	for _, rec := range sortedRepos {
-		if rid := strings.ToLower(strings.TrimSpace(rec.RepoID)); rid != "" {
-			allowedRepos[rid] = true
-		}
-	}
-	neighborRepos := make(map[string]bool)
-	if scopedRepo != "" {
-		for _, rec := range sortedRepos {
-			rid := strings.TrimSpace(rec.RepoID)
-			if rid == "" {
-				continue
-			}
-			deps, _ := repo.ListRepoDependencies(ctx, rid)
-			if strings.EqualFold(rid, scopedRepo) {
-				for _, d := range deps {
-					if p := strings.ToLower(strings.TrimSpace(d.ProviderRepoID)); p != "" && allowedRepos[p] {
-						neighborRepos[p] = true
-					}
-				}
-			} else {
-				for _, d := range deps {
-					if strings.EqualFold(strings.TrimSpace(d.ProviderRepoID), scopedRepo) {
-						neighborRepos[strings.ToLower(rid)] = true
-						break
-					}
-				}
-			}
-		}
-	}
+	neighborRepos := collectNeighborRepos(ctx, repo, sortedRepos, scopedRepo)
 
 	var b strings.Builder
 	b.WriteString("C4 L1 Architecture:")
@@ -146,104 +101,165 @@ func buildC4L1ArchitectureOverview(ctx context.Context, repo store.Repository, p
 			continue
 		}
 		wroteAny = true
-		meta := formatArchKindStack(rec.Kind, rec.Stack)
-		if meta != "" {
-			fmt.Fprintf(&b, "\nRepo: %s (%s)", repoID, meta)
-		} else {
-			fmt.Fprintf(&b, "\nRepo: %s", repoID)
-		}
-		if isNeighbor {
-			continue
-		}
-
-		var manifest archManifestL1DTO
-		hasManifest := len(rec.ArchitectureJSON) > 0 && json.Unmarshal(rec.ArchitectureJSON, &manifest) == nil
-
-		storeDeps, _ := repo.ListRepoDependencies(ctx, repoID)
-		driftMap := make(map[string]bool, len(storeDeps))
-		for _, d := range storeDeps {
-			key := strings.ToLower(strings.TrimSpace(d.ProviderRepoID)) + "\x00" + strings.TrimSpace(d.ContractSlug)
-			if d.Drifted {
-				driftMap[key] = true
-			}
-		}
-
-		if hasManifest {
-			if c1Line := formatArchC1Context(manifest.C1); c1Line != "" {
-				fmt.Fprintf(&b, "\n%s", c1Line)
-			}
-			if repoExposes := formatArchExposes(manifest.Exposes); len(repoExposes) > 0 {
-				fmt.Fprintf(&b, "\nExposes: [%s]", strings.Join(repoExposes, ", "))
-			}
-			if len(manifest.Containers) > 0 {
-				containers := append([]archContainerL1DTO(nil), manifest.Containers...)
-				sort.Slice(containers, func(i, j int) bool {
-					return strings.TrimSpace(containers[i].ID) < strings.TrimSpace(containers[j].ID)
-				})
-				b.WriteString("\nC2 Containers:")
-				for _, c2 := range containers {
-					id := strings.TrimSpace(c2.ID)
-					if id == "" {
-						continue
-					}
-					cMeta := formatArchKindStack(c2.Kind, c2.Stack)
-					if cMeta != "" {
-						fmt.Fprintf(&b, "\n- %s (%s)", id, cMeta)
-					} else {
-						fmt.Fprintf(&b, "\n- %s", id)
-					}
-					if exposes := formatArchExposes(c2.Exposes); len(exposes) > 0 {
-						fmt.Fprintf(&b, " exposes=[%s]", strings.Join(exposes, ", "))
-					}
-					if pins := formatArchPins(c2.DependsOn, driftMap); len(pins) > 0 {
-						fmt.Fprintf(&b, " depends_on=[%s]", strings.Join(pins, ", "))
-					}
-					if desc := strings.TrimSpace(c2.Description); desc != "" {
-						fmt.Fprintf(&b, " -- %s", desc)
-					}
-				}
-			}
-		}
-
-		if depLabels := formatStoreRepoDeps(storeDeps, manifest.DependsOn, driftMap); len(depLabels) > 0 {
-			fmt.Fprintf(&b, "\nDependsOn: [%s]", strings.Join(depLabels, ", "))
-		}
-
-		if hasManifest && len(manifest.Components) > 0 {
-			components := append([]archComponentL1DTO(nil), manifest.Components...)
-			sort.Slice(components, func(i, j int) bool {
-				return strings.TrimSpace(components[i].ID) < strings.TrimSpace(components[j].ID)
-			})
-			b.WriteString("\nC3 Components:")
-			for _, c3 := range components {
-				id := strings.TrimSpace(c3.ID)
-				if id == "" {
-					continue
-				}
-				pkgs := sortedUniqueArchStrings(c3.Packages)
-				allowed := sortedUniqueArchStrings(c3.AllowedImports)
-				specs := sortedUniqueArchStrings(c3.Specs)
-				fmt.Fprintf(&b, "\n- %s:", id)
-				if cid := strings.TrimSpace(c3.ContainerID); cid != "" {
-					fmt.Fprintf(&b, " container=%s", cid)
-				}
-				fmt.Fprintf(&b, " pkgs=[%s] allowed=[%s]", strings.Join(pkgs, ", "), strings.Join(allowed, ", "))
-				if len(specs) > 0 {
-					fmt.Fprintf(&b, " specs=[%s]", strings.Join(specs, ", "))
-				}
-				if c3.StdlibOnly {
-					b.WriteString(" stdlib_only")
-				}
-				if desc := strings.TrimSpace(c3.Description); desc != "" {
-					fmt.Fprintf(&b, " -- %s", desc)
-				}
-			}
-		}
+		appendArchRepoSection(ctx, repo, &b, rec, repoID, isNeighbor)
 	}
 	if !wroteAny {
 		return ""
 	}
 	return b.String()
+}
+
+func filterAndSortProjectRepos(repos []store.RepositoryRecord, scopedProject string) []store.RepositoryRecord {
+	sortedRepos := make([]store.RepositoryRecord, 0, len(repos))
+	for _, rec := range repos {
+		if !repoMatchesProject(rec, scopedProject) {
+			continue
+		}
+		sortedRepos = append(sortedRepos, rec)
+	}
+	sort.Slice(sortedRepos, func(i, j int) bool {
+		return strings.ToLower(strings.TrimSpace(sortedRepos[i].RepoID)) < strings.ToLower(strings.TrimSpace(sortedRepos[j].RepoID))
+	})
+	return sortedRepos
+}
+
+func collectNeighborRepos(ctx context.Context, repo store.Repository, sortedRepos []store.RepositoryRecord, scopedRepo string) map[string]bool {
+	neighborRepos := make(map[string]bool)
+	if scopedRepo == "" {
+		return neighborRepos
+	}
+	allowedRepos := make(map[string]bool, len(sortedRepos))
+	for _, rec := range sortedRepos {
+		if rid := strings.ToLower(strings.TrimSpace(rec.RepoID)); rid != "" {
+			allowedRepos[rid] = true
+		}
+	}
+	for _, rec := range sortedRepos {
+		rid := strings.TrimSpace(rec.RepoID)
+		if rid == "" {
+			continue
+		}
+		deps, _ := repo.ListRepoDependencies(ctx, rid)
+		if strings.EqualFold(rid, scopedRepo) {
+			for _, d := range deps {
+				if p := strings.ToLower(strings.TrimSpace(d.ProviderRepoID)); p != "" && allowedRepos[p] {
+					neighborRepos[p] = true
+				}
+			}
+			continue
+		}
+		for _, d := range deps {
+			if strings.EqualFold(strings.TrimSpace(d.ProviderRepoID), scopedRepo) {
+				neighborRepos[strings.ToLower(rid)] = true
+				break
+			}
+		}
+	}
+	return neighborRepos
+}
+
+func appendArchRepoSection(ctx context.Context, repo store.Repository, b *strings.Builder, rec store.RepositoryRecord, repoID string, isNeighbor bool) {
+	if meta := formatArchKindStack(rec.Kind, rec.Stack); meta != "" {
+		fmt.Fprintf(b, "\nRepo: %s (%s)", repoID, meta)
+	} else {
+		fmt.Fprintf(b, "\nRepo: %s", repoID)
+	}
+	if isNeighbor {
+		return
+	}
+
+	var manifest archManifestL1DTO
+	hasManifest := len(rec.ArchitectureJSON) > 0 && json.Unmarshal(rec.ArchitectureJSON, &manifest) == nil
+
+	storeDeps, _ := repo.ListRepoDependencies(ctx, repoID)
+	driftMap := make(map[string]bool, len(storeDeps))
+	for _, d := range storeDeps {
+		key := strings.ToLower(strings.TrimSpace(d.ProviderRepoID)) + "\x00" + strings.TrimSpace(d.ContractSlug)
+		if d.Drifted {
+			driftMap[key] = true
+		}
+	}
+
+	if hasManifest {
+		if c1Line := formatArchC1Context(manifest.C1); c1Line != "" {
+			fmt.Fprintf(b, "\n%s", c1Line)
+		}
+		if repoExposes := formatArchExposes(manifest.Exposes); len(repoExposes) > 0 {
+			fmt.Fprintf(b, "\nExposes: [%s]", strings.Join(repoExposes, ", "))
+		}
+		appendArchContainers(b, manifest.Containers, driftMap)
+	}
+	if depLabels := formatStoreRepoDeps(storeDeps, manifest.DependsOn, driftMap); len(depLabels) > 0 {
+		fmt.Fprintf(b, "\nDependsOn: [%s]", strings.Join(depLabels, ", "))
+	}
+	if hasManifest {
+		appendArchComponents(b, manifest.Components)
+	}
+}
+
+func appendArchContainers(b *strings.Builder, raw []archContainerL1DTO, driftMap map[string]bool) {
+	if len(raw) == 0 {
+		return
+	}
+	containers := append([]archContainerL1DTO(nil), raw...)
+	sort.Slice(containers, func(i, j int) bool {
+		return strings.TrimSpace(containers[i].ID) < strings.TrimSpace(containers[j].ID)
+	})
+	b.WriteString("\nC2 Containers:")
+	for _, c2 := range containers {
+		id := strings.TrimSpace(c2.ID)
+		if id == "" {
+			continue
+		}
+		if cMeta := formatArchKindStack(c2.Kind, c2.Stack); cMeta != "" {
+			fmt.Fprintf(b, "\n- %s (%s)", id, cMeta)
+		} else {
+			fmt.Fprintf(b, "\n- %s", id)
+		}
+		if exposes := formatArchExposes(c2.Exposes); len(exposes) > 0 {
+			fmt.Fprintf(b, " exposes=[%s]", strings.Join(exposes, ", "))
+		}
+		if pins := formatArchPins(c2.DependsOn, driftMap); len(pins) > 0 {
+			fmt.Fprintf(b, " depends_on=[%s]", strings.Join(pins, ", "))
+		}
+		if desc := strings.TrimSpace(c2.Description); desc != "" {
+			fmt.Fprintf(b, " -- %s", desc)
+		}
+	}
+}
+
+func appendArchComponents(b *strings.Builder, raw []archComponentL1DTO) {
+	if len(raw) == 0 {
+		return
+	}
+	components := append([]archComponentL1DTO(nil), raw...)
+	sort.Slice(components, func(i, j int) bool {
+		return strings.TrimSpace(components[i].ID) < strings.TrimSpace(components[j].ID)
+	})
+	b.WriteString("\nC3 Components:")
+	for _, c3 := range components {
+		id := strings.TrimSpace(c3.ID)
+		if id == "" {
+			continue
+		}
+		pkgs := sortedUniqueArchStrings(c3.Packages)
+		allowed := sortedUniqueArchStrings(c3.AllowedImports)
+		specs := sortedUniqueArchStrings(c3.Specs)
+		fmt.Fprintf(b, "\n- %s:", id)
+		if cid := strings.TrimSpace(c3.ContainerID); cid != "" {
+			fmt.Fprintf(b, " container=%s", cid)
+		}
+		fmt.Fprintf(b, " pkgs=[%s] allowed=[%s]", strings.Join(pkgs, ", "), strings.Join(allowed, ", "))
+		if len(specs) > 0 {
+			fmt.Fprintf(b, " specs=[%s]", strings.Join(specs, ", "))
+		}
+		if c3.StdlibOnly {
+			b.WriteString(" stdlib_only")
+		}
+		if desc := strings.TrimSpace(c3.Description); desc != "" {
+			fmt.Fprintf(b, " -- %s", desc)
+		}
+	}
 }
 
 func formatArchC1Context(c1 archC1L1DTO) string {
