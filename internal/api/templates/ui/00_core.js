@@ -400,7 +400,7 @@
     if (codeBtn) {
       const block = codeBtn.closest(".ctx-codeblock");
       const code = block ? block.querySelector("pre code") : null;
-      if (code) copyText(code.textContent || "", codeBtn);
+      if (code) copyText((code.textContent || "").replace(/\r?\n$/, ""), codeBtn);
       return;
     }
     const urlBtn = ev.target.closest("[data-copy-url]");

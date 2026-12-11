@@ -439,10 +439,16 @@
     window.addEventListener("scroll", hide, true);
   }
 
+  const INLINE_CMD_RE = /^(?:ctx|make|git|sh|bash|go|rsync|docker)\s+\S/;
+
   function initCodeCopyButtons() {
-    document.querySelectorAll(".ctx-body pre").forEach((pre) => {
+    document.querySelectorAll(".ctx-body pre, main pre").forEach((pre) => {
       if (pre.dataset.copyBound === "1") return;
       pre.dataset.copyBound = "1";
+      const codeblock = pre.closest(".ctx-codeblock");
+      if (codeblock && codeblock.querySelector("[data-copy-code]")) {
+        return;
+      }
       pre.style.position = "relative";
       const btn = document.createElement("button");
       btn.type = "button";
@@ -451,20 +457,29 @@
       btn.setAttribute("data-tooltip", "Скопировать блок кода");
       btn.addEventListener("click", () => {
         const code = pre.querySelector("code");
-        const text = (code ? code.innerText : pre.innerText || "").trim();
-        if (!text) return;
-        const done = () => {
-          btn.textContent = "Скопировано";
-          if (typeof window.ctxToast === "function") {
-            window.ctxToast("Код скопирован", "success");
-          }
-          window.setTimeout(() => { btn.textContent = "Копировать"; }, 1600);
-        };
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-          navigator.clipboard.writeText(text).then(done).catch(() => {});
-        }
+        const text = (code ? code.textContent : pre.textContent || "").replace(/\r?\n$/, "");
+        if (!text.trim()) return;
+        copyText(text, btn);
       });
       pre.appendChild(btn);
+    });
+
+    document.querySelectorAll("main code").forEach((code) => {
+      if (code.dataset.inlineCopyBound === "1") return;
+      if (code.closest("pre, button, a, h1, h2, h3, h4, summary, .ctx-codehead, .ctx-codeblock")) return;
+      const text = (code.textContent || "").trim();
+      if (!text || text.length > 240 || text.includes("\n") || !INLINE_CMD_RE.test(text)) {
+        return;
+      }
+      code.dataset.inlineCopyBound = "1";
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "ctx-inline-copy-btn ml-1 inline-flex items-center px-1.5 py-0.5 rounded border border-border bg-card/90 hover:bg-surface text-muted hover:text-text-strong text-[10px] font-sans font-medium align-middle cursor-pointer transition-colors";
+      btn.setAttribute("data-copy-text", text);
+      btn.setAttribute("data-tooltip", "Скопировать команду");
+      btn.setAttribute("aria-label", "Скопировать команду");
+      btn.textContent = "Копировать";
+      code.insertAdjacentElement("afterend", btn);
     });
   }
 

@@ -589,3 +589,22 @@ When `opts.Merge == false`, `FinishChange` MUST NOT run `preflightFinishMergeCon
 - **GIVEN** репозиторий с `openspec/config.yaml`, содержащим `language: ru`
 - **WHEN** вызывается `openspec.GenerateDiscoverDrafts`
 - **THEN** созданный `AGENTS.md` содержит русскоязычные заголовки и инструкции верификации
+
+### Requirement: Короткая операторская команда `ctx apply --bundle` для переноса комплектов в защищенные пути
+Операторская команда `ctx apply` SHALL поддерживать флаг `--bundle` (и опциональный `--change <slug>`), позволяющий человеку одной короткой строкой (`ctx apply --bundle`) безопасно перенести подготовленный агентом комплект из `<wt>/openspec/changes/<slug>/bundle/` в целевые файлы соответствующего worktree без длинных многострочных команд `rsync`/`rm`:
+- поиск ожидающих каталогов `openspec/changes/*/bundle/` выполняется в текущем каталоге и во всех связанных git worktree (`git worktree list --porcelain`);
+- при наличии более одного комплекта без `--change` команда завершается fail-closed ошибкой со списком найденных `<slug>`;
+- команда отклоняет symlinks и любые пути, выходящие за пределы границ целевого worktree (`..` или абсолютные пути);
+- при `--dry-run` (и/или `--json`) выводится точный план копирования без изменения файлов;
+- после успешного переноса каталог `bundle/` и сопутствующий `apply.sh` (при наличии) автоматически удаляются, а стандартный режим `ctx apply` без `--bundle` не изменяется.
+
+#### Scenario: Оператор применяет комплект из корня репозитория одной короткой командой
+- **GIVEN** связанный worktree содержит `openspec/changes/demo-skill/proposal.md` (`owned_paths: [.agents/skills/ctx]`), `bundle/SKILL.md` и вспомогательный `apply.sh`
+- **WHEN** оператор запускает `ctx apply --bundle` из корня основного репозитория
+- **THEN** файл `SKILL.md` копируется в `<wt>/.agents/skills/ctx/SKILL.md`
+- **AND** каталоги/файлы `bundle/` и `apply.sh` удаляются, а в stdout выводится краткий итог переноса
+
+#### Scenario: Fail-closed защита при нескольких комплектах, symlinks или path traversal
+- **GIVEN** каталог `bundle/` содержит символическую ссылку или найдено два разных активных комплекта `bundle/` без флага `--change`
+- **WHEN** оператор запускает `ctx apply --bundle`
+- **THEN** команда завершается ненулевым кодом с понятной диагностикой и не изменяет ни один целевой файл
