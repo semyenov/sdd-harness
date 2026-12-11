@@ -496,8 +496,15 @@ func TestSDD101Wave2_SpecRevisionInvalidAndRevoked404(t *testing.T) {
 	for _, p := range []string{
 		"/payments/ledger/specs/checkout-api/revisions/0",
 		"/payments/ledger/specs/checkout-api/revisions/-1",
-		"/payments/ledger/specs/checkout-api/revisions/99",
 		"/payments/ledger/specs/checkout-api/revisions/abc",
+	} {
+		r, _ := doReq(t, client, http.MethodGet, ts.URL+p, "tok-dev")
+		if r.StatusCode != http.StatusBadRequest {
+			t.Fatalf("GET %s status=%d, want 400", p, r.StatusCode)
+		}
+	}
+	for _, p := range []string{
+		"/payments/ledger/specs/checkout-api/revisions/99",
 		"/payments/ledger/specs/revoked-spec/revisions/1",
 		"/payments/ledger/specs/revoked-spec",
 	} {

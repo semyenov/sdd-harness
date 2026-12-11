@@ -174,6 +174,7 @@ func handleGetSpecsHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 		maintRows = append(maintRows, row)
 		maintByCap[rec.Capability] = row
 	}
+	allRepos, _ := deps.Repo.ListRepositories(req.Context())
 	activeMats, _ := deps.Repo.ListActiveMaterials(req.Context(), []contracts.ContextZone{contracts.ZoneConfirmed, contracts.ZoneTeam})
 	activeMatByID := make(map[string]store.MaterialRecord, len(activeMats))
 	for _, am := range activeMats {
@@ -231,11 +232,9 @@ func handleGetSpecsHTML(w http.ResponseWriter, req *http.Request, deps Dependenc
 			continue
 		}
 		maint := maintByCap[s.Slug]
-		itemURL := buildSpecDetailURL(s.Slug, s.RepoName)
-		if rs, ok := resolvedRouteScopeFromCtx(req.Context()); ok && rs.Mode == routeScopeExplicit {
-			if canon, cErr := resolveSpecCanonicalURL(req.Context(), deps.Repo, &s); cErr == nil && canon != "" {
-				itemURL = canon
-			}
+		itemURL := CanonicalSpecURLForRepo(s.RepoName, s.Slug, allRepos)
+		if canon, cErr := resolveSpecCanonicalURL(req.Context(), deps.Repo, &s); cErr == nil && canon != "" {
+			itemURL = canon
 		}
 		items = append(items, views.SpecOverviewItem{
 			Slug:              s.Slug,
@@ -464,31 +463,6 @@ func parseSpecRevisionParam(req *http.Request) (int64, bool) {
 	return rev, true
 }
 
-func loadAccessibleSpecContent(ctx context.Context, repo store.Repository, spec *store.SpecRecord) (bodyText, abstractL0, overviewL1 string, ok bool, serverErr error) {
-	if spec == nil {
-		return "", "", "", false, nil
-	}
-	bodyText = spec.BodyText
-	if strings.TrimSpace(spec.SourceMaterialID) != "" {
-		mat, mErr := repo.GetMaterial(ctx, spec.SourceMaterialID)
-		if mErr != nil {
-			if errors.Is(mErr, store.ErrNotFound) {
-				return "", "", "", false, nil
-			}
-			return "", "", "", false, mErr
-		}
-		if mat == nil || mat.Exposure != contracts.ExposureActive || (mat.Zone != contracts.ZoneConfirmed && mat.Zone != contracts.ZoneTeam) {
-			return "", "", "", false, nil
-		}
-		if strings.TrimSpace(bodyText) == "" {
-			bodyText = mat.BodyText
-		}
-		abstractL0 = strings.TrimSpace(mat.AbstractL0)
-		overviewL1 = strings.TrimSpace(mat.OverviewL1)
-	}
-	return bodyText, abstractL0, overviewL1, true, nil
-}
-
 func buildSpecArchLinks(spec *store.SpecRecord, registeredRepos []store.RepositoryRecord) ([]views.SpecArchLink, []views.SpecArchComponentLink) {
 	if spec == nil || strings.TrimSpace(spec.RepoName) == "" {
 		return nil, nil
@@ -595,49 +569,6 @@ func loadSpecConsumerRepos(ctx context.Context, repo store.Repository, spec *sto
 		return out[i].ConsumerRepoID < out[j].ConsumerRepoID
 	})
 	return out
-}
-
-func handleGetCanonicalSpecHTML(w http.ResponseWriter, req *http.Request, deps Dependencies, res *authResult, project, repoSlug, repoID, slug string, requestedRev int64) {
-	ctx := req.Context()
-	spec, err := deps.Repo.GetSpecByRepoSlug(ctx, repoID, slug)
-	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			renderErrorPage(w, req, deps, http.StatusNotFound, "Спецификация не найдена или недоступна.")
-			return
-		}
-		renderErrorPage(w, req, deps, http.StatusInternalServerError, "")
-		return
-	}
-	_, accessible, aErr := isSpecAccessible(ctx, deps.Repo, spec)
-	if aErr != nil {
-		renderErrorPage(w, req, deps, http.StatusInternalServerError, "")
-		return
-	}
-	if !accessible {
-		renderErrorPage(w, req, deps, http.StatusNotFound, "Спецификация не найдена или недоступна.")
-		return
-	}
-	var revRec *store.SpecRevisionRecord
-	if requestedRev > 0 {
-		rr, rErr := deps.Repo.GetSpecRevision(ctx, spec.ID, requestedRev)
-		if rErr != nil {
-			if errors.Is(rErr, store.ErrNotFound) {
-				renderErrorPage(w, req, deps, http.StatusNotFound, "Ревизия спецификации не найдена или недоступна.")
-				return
-			}
-			renderErrorPage(w, req, deps, http.StatusInternalServerError, "")
-			return
-		}
-		revRec = rr
-	}
-	scopedReq := req.WithContext(withResolvedRouteScope(ctx, resolvedRouteScope{
-		Mode:      routeScopeExplicit,
-		ProjectID: project,
-		RepoSlug:  repoSlug,
-		RepoID:    repoID,
-		ActiveVal: repoID,
-	}))
-	renderSpecDetailHTML(w, scopedReq, deps, res, spec, revRec, project, repoSlug)
 }
 
 func handleGetSpecHTML(w http.ResponseWriter, req *http.Request, deps Dependencies) {
@@ -767,7 +698,7 @@ func handleGetSpecHTML(w http.ResponseWriter, req *http.Request, deps Dependenci
 			m := slugMatches[i]
 			canon, cErr := resolveSpecCanonicalURL(ctx, deps.Repo, &m)
 			if cErr != nil || canon == "" {
-				canon = buildSpecDetailURL(m.Slug, m.RepoName)
+				canon = CanonicalSpecURLForRepo(m.RepoName, m.Slug, nil)
 			}
 			proj := ""
 			repoLabel := "Глобальная спецификация"
@@ -810,7 +741,7 @@ func handleGetGlobalSpecRevisionHTML(w http.ResponseWriter, req *http.Request, d
 	}
 	revNum, ok := parseSpecRevisionParam(req)
 	if !ok {
-		renderErrorPage(w, req, deps, http.StatusNotFound, "Ревизия спецификации не найдена или недоступна.")
+		renderErrorPage(w, req, deps, http.StatusBadRequest, "Некорректный номер ревизии спецификации.")
 		return
 	}
 
@@ -1007,7 +938,7 @@ func renderSpecDetailHTML(
 		project, repoSlug = resolveRepoProjectAndSlugForRecord(ctx, deps.Repo, repoRef, spec.ProjectID)
 	}
 
-	latestSpecURL := buildSpecDetailURL(spec.Slug, spec.RepoName)
+	latestSpecURL := CanonicalSpecURLForRepo(spec.RepoName, spec.Slug, nil)
 	if u, uErr := contracts.URLSpec(project, repoSlug, spec.Slug); uErr == nil {
 		latestSpecURL = u
 	}

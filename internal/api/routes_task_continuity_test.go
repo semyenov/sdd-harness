@@ -403,11 +403,21 @@ func TestWave4SSR_ADRTraceabilityContinuityAndCompletionFacts(t *testing.T) {
 	memberCookie := createTestWebSessionCookie(t, repo, "dev-1")
 	viewerCookie := createTestWebSessionCookie(t, repo, "viewer-1")
 
-	// 1. /adrs/{id} renders clickable ticket_key and 4 resolved affects_c4 links, leaving unknown-ref unlinked.
+	// 1. /adrs/{id} redirects to canonical hierarchical ADR URL which renders clickable ticket_key and 4 resolved affects_c4 links, leaving unknown-ref unlinked.
 	reqADR := httptest.NewRequest(http.MethodGet, "/adrs/"+adr.ID, nil)
 	reqADR.AddCookie(memberCookie)
 	recADR := httptest.NewRecorder()
 	router.ServeHTTP(recADR, reqADR)
+	if recADR.Code == http.StatusFound {
+		loc := recADR.Header().Get("Location")
+		if loc == "" {
+			t.Fatalf("GET /adrs/%s returned 302 with empty Location", adr.ID)
+		}
+		reqCanonADR := httptest.NewRequest(http.MethodGet, loc, nil)
+		reqCanonADR.AddCookie(memberCookie)
+		recADR = httptest.NewRecorder()
+		router.ServeHTTP(recADR, reqCanonADR)
+	}
 	if recADR.Code != http.StatusOK {
 		t.Fatalf("GET /adrs/%s status=%d", adr.ID, recADR.Code)
 	}

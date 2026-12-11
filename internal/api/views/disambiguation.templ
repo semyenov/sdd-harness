@@ -16,6 +16,7 @@ type DisambiguationCandidate struct {
 // DisambiguationPageData holds typed view data for ambiguous legacy routes (/specs/{slug}, /tasks/{ticket}).
 type DisambiguationPageData struct {
 	Shell       NavShell
+	EntityKind  string
 	Heading     string
 	Description string
 	LookupKey   string
@@ -28,7 +29,19 @@ templ DisambiguationPage(data DisambiguationPageData, assets AssetPaths) {
 		Shell:  &data.Shell,
 		Assets: assets,
 	}) {
-		<section class="max-w-3xl mx-auto space-y-4" data-disambiguation="true">
+		if data.EntityKind == "spec" {
+			<section class="max-w-3xl mx-auto space-y-4" data-disambiguation="true" data-spec-disambiguation="true">
+				@disambiguationContent(data)
+			</section>
+		} else {
+			<section class="max-w-3xl mx-auto space-y-4" data-disambiguation="true">
+				@disambiguationContent(data)
+			</section>
+		}
+	}
+}
+
+templ disambiguationContent(data DisambiguationPageData) {
 			<header class="space-y-1.5">
 				<h1 class="text-[22px] font-semibold tracking-tight text-text-strong m-0">{ data.Heading }</h1>
 				if data.Description != "" {
@@ -72,6 +85,4 @@ templ DisambiguationPage(data DisambiguationPageData, assets AssetPaths) {
 					</article>
 				}
 			</div>
-		</section>
-	}
 }

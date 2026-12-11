@@ -5,16 +5,16 @@
 ## Вертикальные срезы
 
 ### Срез 1: Синхронизация с `main` и разрешение конфликтов в 5 файлах
-- [ ] Выполнить `ctx agent merge-sync --dir .` для вливания актуального `main` в ветку worktree.
-- [ ] Разрешить конфликт в `internal/api/architecture_page.go`, сохранив C1-C4 навигацию из `main` и `handleGetArchitectureHTML` с `resolvedRouteScope` для `/<project>/architecture` и `/<project>/<repo>/architecture`.
-- [ ] Разрешить конфликт в `internal/api/specs_page.go`, объединив загрузку C2/C3/consumers/ADR/`task_spec_links` из `main` с неизменяемым просмотром ревизий, `302 Found`, ACL-фильтрованной дизамбигуацией и изоляцией от `ctx_repo` из Волны 2 (без дублирования маршрутов в роутере).
-- [ ] Разрешить конфликт в `internal/api/views/spec_detail.templ`, объединив поля и блоки C2/C3/consumers/ADR из `main` с `data-spec-repo-badge`, `data-spec-revision-badge`, `data-spec-revision-banner`, `data-spec-latest-link` и списком ревизий из Волны 2; перегенерировать `internal/api/views/spec_detail_templ.go` через `templ generate -path internal/api/views`.
-- [ ] Разрешить конфликт в `internal/api/canonical_urls_test.go`, сохранив все тесты из `main` и совместимость с `TestSDD101Wave2_*`.
+- [x] Выполнить `ctx agent merge-sync --dir .` для вливания актуального `main` в ветку worktree.
+- [x] Разрешить конфликт в `internal/api/architecture_page.go`, сохранив C1-C4 навигацию из `main` и `handleGetArchitectureHTML` с `resolvedRouteScope` для `/<project>/architecture` и `/<project>/<repo>/architecture`.
+- [x] Разрешить конфликт в `internal/api/specs_page.go`, объединив загрузку C2/C3/consumers/ADR/`task_spec_links` из `main` с неизменяемым просмотром ревизий, `302 Found`, ACL-фильтрованной дизамбигуацией и изоляцией от `ctx_repo` из Волны 2 (без дублирования маршрутов в роутере).
+- [x] Разрешить конфликт в `internal/api/views/spec_detail.templ`, объединив поля и блоки C2/C3/consumers/ADR из `main` с `data-spec-repo-badge`, `data-spec-revision-badge`, `data-spec-revision-banner`, `data-spec-latest-link` и списком ревизий из Волны 2; перегенерировать `internal/api/views/spec_detail_templ.go` через `templ generate -path internal/api/views`.
+- [x] Разрешить конфликт в `internal/api/canonical_urls_test.go`, сохранив все тесты из `main` и совместимость с `TestSDD101Wave2_*`.
 
 ### Срез 2: Полная верификация после согласования
-- [ ] Прогнать `go test -race ./internal/api/... ./internal/service/... ./internal/contracts/...` и убедиться в прохождении всех тестов (`TestSDD101Wave2_*`, `TestCanonical*`, `TestSpecDetailShowsOwnerC2C3AndConsumers`, `TestLegacyShortRoutesReturn404`, `TestUIErrorPages_*`).
-- [ ] Прогнать `go vet ./internal/api/... ./internal/service/... ./internal/contracts/...` и `golangci-lint run ./internal/api/... ./internal/service/... ./internal/contracts/...`.
-- [ ] Прогнать `ctx agent arch check --dir .` (0 нарушений C3, без изменений `openspec/architecture.yaml`) и `ctx agent spec validate --dir . --change sdd-101-wave2-merge-reconcile`.
+- [x] Прогнать `go test -race ./internal/api/... ./internal/service/... ./internal/contracts/...` и убедиться в прохождении всех тестов (`TestSDD101Wave2_*`, `TestCanonical*`, `TestSpecDetailShowsOwnerC2C3AndConsumers`, `TestLegacyShortRoutesReturn404`, `TestUIErrorPages_*`).
+- [x] Прогнать `go vet ./internal/api/... ./internal/service/... ./internal/contracts/...` и `golangci-lint run ./internal/api/... ./internal/service/... ./internal/contracts/...`.
+- [x] Прогнать `ctx agent arch check --dir .` (0 нарушений C3, без изменений `openspec/architecture.yaml`) и `ctx agent spec validate --dir . --change sdd-101-wave2-merge-reconcile`.
 
 ## Scenario -> Test Mapping
 

@@ -317,25 +317,40 @@ func TestCanonicalSpecRevisionRoute(t *testing.T) {
 		}
 	}
 
-	// 2. Unavailable revision (99 or historical 1) -> fail-closed 404 without leaking body.
-	for _, badRev := range []string{"1", "99"} {
-		reqMiss, _ := http.NewRequest(http.MethodGet, ts.URL+"/alpha/service-a/specs/worktree-hygiene/revisions/"+badRev, nil)
-		reqMiss.AddCookie(cookie)
-		respMiss, err := http.DefaultClient.Do(reqMiss)
-		if err != nil {
-			t.Fatal(err)
-		}
-		missRaw, _ := io.ReadAll(respMiss.Body)
-		respMiss.Body.Close()
-		if respMiss.StatusCode != http.StatusNotFound {
-			t.Fatalf("GET /revisions/%s status=%d, want 404", badRev, respMiss.StatusCode)
-		}
-		if strings.Contains(string(missRaw), "Rev 2 body.") {
-			t.Fatalf("GET /revisions/%s must not substitute newer revision content", badRev)
-		}
+	// 2. Historical stored revision (1) renders immutable Rev 1 snapshot without substituting Rev 2.
+	reqHist, _ := http.NewRequest(http.MethodGet, ts.URL+"/alpha/service-a/specs/worktree-hygiene/revisions/1", nil)
+	reqHist.AddCookie(cookie)
+	respHist, err := http.DefaultClient.Do(reqHist)
+	if err != nil {
+		t.Fatal(err)
+	}
+	histRaw, _ := io.ReadAll(respHist.Body)
+	respHist.Body.Close()
+	histBody := string(histRaw)
+	if respHist.StatusCode != http.StatusOK {
+		t.Fatalf("GET /revisions/1 status=%d, want 200", respHist.StatusCode)
+	}
+	if !strings.Contains(histBody, "Rev 1.") || strings.Contains(histBody, "Rev 2 body.") {
+		t.Fatalf("GET /revisions/1 must render immutable Rev 1 snapshot without Rev 2 body")
 	}
 
-	// 3. Invalid revision syntax -> 400 Bad Request.
+	// 3. Unavailable revision (99) -> fail-closed 404 without leaking body.
+	reqMiss, _ := http.NewRequest(http.MethodGet, ts.URL+"/alpha/service-a/specs/worktree-hygiene/revisions/99", nil)
+	reqMiss.AddCookie(cookie)
+	respMiss, err := http.DefaultClient.Do(reqMiss)
+	if err != nil {
+		t.Fatal(err)
+	}
+	missRaw, _ := io.ReadAll(respMiss.Body)
+	respMiss.Body.Close()
+	if respMiss.StatusCode != http.StatusNotFound {
+		t.Fatalf("GET /revisions/99 status=%d, want 404", respMiss.StatusCode)
+	}
+	if strings.Contains(string(missRaw), "Rev 2 body.") {
+		t.Fatalf("GET /revisions/99 must not substitute newer revision content")
+	}
+
+	// 4. Invalid revision syntax -> 400 Bad Request.
 	for _, invalidRev := range []string{"abc", "0", "-1"} {
 		reqBad, _ := http.NewRequest(http.MethodGet, ts.URL+"/alpha/service-a/specs/worktree-hygiene/revisions/"+invalidRev, nil)
 		reqBad.AddCookie(cookie)

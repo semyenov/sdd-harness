@@ -326,8 +326,13 @@ func renderDisambiguation(
 	directReq := req.WithContext(withResolvedRouteScope(req.Context(), resolvedRouteScope{Mode: routeScopeDirectEntity}))
 	shell := buildNavShellForRequest(directReq.Context(), deps.Repo, res, directReq)
 	shell.BreadcrumbTitle = heading
+	entityKind := ""
+	if len(candidates) > 0 && candidates[0].EntityLabel == "Спецификация" {
+		entityKind = "spec"
+	}
 	renderTempl(w, directReq.Context(), http.StatusOK, views.DisambiguationPage(views.DisambiguationPageData{
 		Shell:       toViewNavShell(shell),
+		EntityKind:  entityKind,
 		Heading:     heading,
 		Description: description,
 		LookupKey:   lookupKey,

@@ -705,7 +705,7 @@ func handleGetRepoSpecRevisionHTML(w http.ResponseWriter, req *http.Request, dep
 	}
 	revNum, ok := parseSpecRevisionParam(req)
 	if !ok {
-		renderErrorPage(w, req, deps, http.StatusNotFound, "Ревизия спецификации не найдена или недоступна.")
+		renderErrorPage(w, req, deps, http.StatusBadRequest, "Некорректный номер ревизии спецификации.")
 		return
 	}
 	repoRec, rErr := resolveProjectRepo(req.Context(), deps.Repo, project, repoSlug)
