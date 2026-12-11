@@ -309,6 +309,8 @@ func TestParseDSNAndSafeEnvTLSParameters(t *testing.T) {
 
 	baseEnv := []string{
 		"PATH=/usr/bin",
+		"MYPG=y",
+		"PG=1",
 		"PGPASSWORD=old",
 		"PGHOST=wrong",
 		"PGSSLROOTCERT=/wrong/ca.crt",
@@ -316,8 +318,8 @@ func TestParseDSNAndSafeEnvTLSParameters(t *testing.T) {
 		"PGSERVICE=legacy",
 	}
 	stripped := StripPGEnv(baseEnv)
-	if len(stripped) != 1 || stripped[0] != "PATH=/usr/bin" {
-		t.Fatalf("StripPGEnv did not strip all PG* vars: %v", stripped)
+	if len(stripped) != 2 || stripped[0] != "PATH=/usr/bin" || stripped[1] != "MYPG=y" {
+		t.Fatalf("StripPGEnv unexpected output: %v", stripped)
 	}
 
 	env := params.SafeEnv(baseEnv)
@@ -351,6 +353,16 @@ func TestParseDSNAndSafeEnvTLSParameters(t *testing.T) {
 	}
 	if _, leaked := envMap["PGSERVICE"]; leaked {
 		t.Fatalf("ambient PGSERVICE leaked into SafeEnv")
+	}
+
+	// Percent-encoded password redaction covers both encoded and decoded forms.
+	encParams, err := ParseDSN("postgres://sdd:p%40ss%2Fword@db.internal:5432/context_hub")
+	if err != nil {
+		t.Fatalf("ParseDSN encoded password failed: %v", err)
+	}
+	redacted := encParams.RedactSecret("failed dsn postgres://sdd:p%40ss%2Fword@db.internal and raw p@ss/word")
+	if strings.Contains(redacted, "p%40ss%2Fword") || strings.Contains(redacted, "p@ss/word") {
+		t.Fatalf("percent-encoded or decoded password leaked in RedactSecret: %q", redacted)
 	}
 }
 
@@ -506,8 +518,8 @@ func TestCreateSchemaVersionErrorFailsClosed(t *testing.T) {
 		t.Fatalf("expected no files in backup dir on schema version error, got %d", len(entries))
 	}
 
-	// Also verify querySchemaVersionFromDSN path (SchemaVersion==0, SchemaVersionFn==nil) fails closed without leaking password.
-	unreachableDSN := "postgres://sdd:db_secret_pass_99@127.0.0.1:1/context_hub?sslmode=disable"
+	// Also verify querySchemaVersionFromDSN path (SchemaVersion==0, SchemaVersionFn==nil) fails closed without leaking percent-encoded password.
+	unreachableDSN := "postgres://sdd:p%40ss%2Fword@127.0.0.1:1/context_hub?sslmode=disable"
 	_, _, err = Create(context.Background(), CreateOptions{
 		DSN:            unreachableDSN,
 		Dir:            dir,
@@ -517,11 +529,27 @@ func TestCreateSchemaVersionErrorFailsClosed(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected Create to fail when querySchemaVersionFromDSN cannot reach DB")
 	}
-	if strings.Contains(err.Error(), "db_secret_pass_99") {
+	if strings.Contains(err.Error(), "p%40ss%2Fword") || strings.Contains(err.Error(), "p@ss/word") {
 		t.Fatalf("password leaked in DSN schema version error: %v", err)
 	}
 	if len(runner.calls) != 0 {
 		t.Fatalf("pg_dump must not run when querySchemaVersionFromDSN fails, got %d calls", len(runner.calls))
+	}
+
+	// Verify percent-encoded password in SchemaVersionFn error is also redacted.
+	_, _, err = Create(context.Background(), CreateOptions{
+		DSN: unreachableDSN,
+		Dir: dir,
+		SchemaVersionFn: func(context.Context) (int64, error) {
+			return 0, errors.New("connect failed for postgres://sdd:p%40ss%2Fword@127.0.0.1:1/context_hub")
+		},
+		Runner: runner,
+	})
+	if err == nil {
+		t.Fatalf("expected Create to fail on encoded-password SchemaVersionFn error")
+	}
+	if strings.Contains(err.Error(), "p%40ss%2Fword") || strings.Contains(err.Error(), "p@ss/word") {
+		t.Fatalf("percent-encoded password leaked in Create error: %v", err)
 	}
 }
 
@@ -551,6 +579,7 @@ func TestReadManifestStrictValidation(t *testing.T) {
 		" a.dump ",
 		"a\x00b.dump",
 		"./a.dump",
+		"-fout.sql",
 	}
 	for i, df := range invalidDumpFiles {
 		p := writeManifest("bad-df-"+string(rune('a'+i))+ManifestSuffix, Manifest{
@@ -590,6 +619,16 @@ func TestReadManifestStrictValidation(t *testing.T) {
 	})
 	if _, err := ReadManifest(validPath); err != nil {
 		t.Fatalf("expected valid manifest to pass, got: %v", err)
+	}
+
+	upperSHAPath := writeManifest("good-upper"+ManifestSuffix, Manifest{
+		FormatVersion: ManifestFormatVersion,
+		BackupID:      "id-upper",
+		DumpFile:      "ok.dump",
+		SHA256:        strings.ToUpper(validSHA),
+	})
+	if _, err := ReadManifest(upperSHAPath); err != nil {
+		t.Fatalf("expected uppercase 64-char hex sha256 to pass, got: %v", err)
 	}
 
 	symManifest := filepath.Join(dir, "sym"+ManifestSuffix)
@@ -643,16 +682,36 @@ func TestListAndVerifyRejectSymlinks(t *testing.T) {
 		t.Fatalf("symlink manifest: %v", err)
 	}
 
+	// Case 3: regular manifest pointing to a directory as dump_file
+	dirDumpName := "ctx-pg-dirdump.dump"
+	if err := os.Mkdir(filepath.Join(dir, dirDumpName), 0o700); err != nil {
+		t.Fatalf("mkdir dump dir: %v", err)
+	}
+	manifestWithDirDump := filepath.Join(dir, "ctx-pg-dirdump"+ManifestSuffix)
+	rawDirDump, _ := json.Marshal(Manifest{
+		FormatVersion: ManifestFormatVersion,
+		BackupID:      "ctx-pg-dirdump",
+		CreatedAt:     time.Now().UTC(),
+		Database:      "context_hub",
+		SchemaVersion: 1,
+		DumpFile:      dirDumpName,
+		SizeBytes:     0,
+		SHA256:        sumHex,
+	})
+	if err := os.WriteFile(manifestWithDirDump, rawDirDump, 0o600); err != nil {
+		t.Fatalf("write dir-dump manifest: %v", err)
+	}
+
 	entries, err := List(dir)
 	if err != nil {
 		t.Fatalf("List failed: %v", err)
 	}
-	if len(entries) != 2 {
-		t.Fatalf("expected 2 entries, got %d", len(entries))
+	if len(entries) != 3 {
+		t.Fatalf("expected 3 entries, got %d", len(entries))
 	}
 	for _, e := range entries {
 		if e.Valid {
-			t.Fatalf("expected symlink entry %s to be invalid, got valid", e.ManifestPath)
+			t.Fatalf("expected non-regular entry %s to be invalid, got valid", e.ManifestPath)
 		}
 	}
 
@@ -663,8 +722,11 @@ func TestListAndVerifyRejectSymlinks(t *testing.T) {
 	if _, err := Verify(context.Background(), symManifest, VerifyOptions{Runner: runner}); err == nil {
 		t.Fatalf("expected Verify to reject symlinked manifest")
 	}
+	if _, err := Verify(context.Background(), manifestWithDirDump, VerifyOptions{Runner: runner}); err == nil {
+		t.Fatalf("expected Verify to reject directory as dump_file")
+	}
 	if len(runner.calls) != 0 {
-		t.Fatalf("pg_restore must not run on symlink rejection, got %d calls", len(runner.calls))
+		t.Fatalf("pg_restore must not run on containment rejection, got %d calls", len(runner.calls))
 	}
 }
 
@@ -672,6 +734,8 @@ func TestVerifyStripsAmbientPGEnv(t *testing.T) {
 	dir := t.TempDir()
 	dsn := "postgres://sdd:pw@127.0.0.1:5432/context_hub?sslmode=disable"
 
+	t.Setenv("MYPG", "y")
+	t.Setenv("PG", "empty-prefix")
 	t.Setenv("PGPASSWORD", "ambient-secret")
 	t.Setenv("PGHOST", "ambient-host")
 	t.Setenv("PGSSLROOTCERT", "/ambient/ca.crt")
@@ -716,11 +780,22 @@ func TestVerifyStripsAmbientPGEnv(t *testing.T) {
 	if len(capturedEnv) == 0 {
 		t.Fatalf("expected non-empty env passed to pg_restore --list")
 	}
+	hasPATH := false
+	hasMYPG := false
 	for _, kv := range capturedEnv {
-		k, _, _ := strings.Cut(kv, "=")
+		k, v, _ := strings.Cut(kv, "=")
 		if strings.HasPrefix(k, "PG") {
 			t.Fatalf("ambient PG* variable %q leaked into Verify pg_restore env", k)
 		}
+		if k == "PATH" {
+			hasPATH = true
+		}
+		if k == "MYPG" && v == "y" {
+			hasMYPG = true
+		}
+	}
+	if !hasPATH || !hasMYPG {
+		t.Fatalf("expected PATH and MYPG=y preserved in Verify env (hasPATH=%v hasMYPG=%v)", hasPATH, hasMYPG)
 	}
 }
 
@@ -748,6 +823,77 @@ func TestPruneRejectsSymlinksAndPropagatesRemoveErrors(t *testing.T) {
 	}
 	if raw, err := os.ReadFile(sentinel); err != nil || string(raw) != "KEEP" {
 		t.Fatalf("outside target modified or removed: %q err=%v", string(raw), err)
+	}
+
+	// Part 1b: if dump removal fails, removeBackupPair aborts before deleting manifest (no orphan .dump)
+	dirAbort := t.TempDir()
+	regDump := filepath.Join(dirAbort, "pair.dump")
+	pairManifest := filepath.Join(dirAbort, "pair"+ManifestSuffix)
+	if err := os.WriteFile(regDump, []byte("payload"), 0o600); err != nil {
+		t.Fatalf("write pair dump: %v", err)
+	}
+	if err := os.WriteFile(pairManifest, []byte("{}"), 0o600); err != nil {
+		t.Fatalf("write pair manifest: %v", err)
+	}
+	origRemove := removeFileFn
+	removeFileFn = func(path string) error {
+		if path == regDump {
+			return os.ErrPermission
+		}
+		return origRemove(path)
+	}
+	t.Cleanup(func() { removeFileFn = origRemove })
+	if err := removeBackupPair(dirAbort, regDump, pairManifest); !errors.Is(err, os.ErrPermission) {
+		t.Fatalf("expected permission error from removeBackupPair, got %v", err)
+	}
+	removeFileFn = origRemove
+	if _, err := os.Lstat(pairManifest); err != nil {
+		t.Fatalf("manifest must remain intact when dump removal fails: %v", err)
+	}
+	if _, err := os.Lstat(regDump); err != nil {
+		t.Fatalf("dump should still exist after failed removal: %v", err)
+	}
+
+	// Part 1c: Prune trims leading/trailing whitespace in dir cleanly
+	dirTrim := t.TempDir()
+	dsnTrim := "postgres://sdd:pw@127.0.0.1:5432/context_hub"
+	runnerTrim := &fakeRunner{
+		fn: func(name string, args []string, env []string) (string, string, error) {
+			if len(args) == 1 && args[0] == "--version" {
+				return "pg_dump 17", "", nil
+			}
+			for i := 0; i < len(args)-1; i++ {
+				if args[i] == "--file" {
+					_ = os.WriteFile(args[i+1], []byte("dump"), 0o600)
+				}
+			}
+			return "", "", nil
+		},
+	}
+	baseTrim := time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)
+	for i := range 2 {
+		ts := baseTrim.Add(time.Duration(i) * 24 * time.Hour)
+		if _, _, err := Create(context.Background(), CreateOptions{
+			DSN:           dsnTrim,
+			Dir:           dirTrim,
+			SchemaVersion: 10,
+			Runner:        runnerTrim,
+			Now:           func() time.Time { return ts },
+		}); err != nil {
+			t.Fatalf("Create trim %d failed: %v", i, err)
+		}
+	}
+	trimRes, err := Prune("  "+dirTrim+"  ", PrunePolicy{
+		KeepLast:      1,
+		RetentionDays: 1,
+		DryRun:        false,
+		Now:           func() time.Time { return baseTrim.Add(60 * 24 * time.Hour) },
+	})
+	if err != nil {
+		t.Fatalf("Prune with whitespace-padded dir failed: %v", err)
+	}
+	if len(trimRes.Kept) != 1 || len(trimRes.Deleted) != 1 {
+		t.Fatalf("unexpected whitespace-padded Prune result: %+v", trimRes)
 	}
 
 	// Part 2: Prune propagates os.Remove errors and never reports failed backups in Deleted
@@ -862,6 +1008,9 @@ func TestCommandTimeoutsAndManagerOpMuRecovery(t *testing.T) {
 	if st := mgr.Status(); st.Status != "error" {
 		t.Fatalf("expected status error after timeout, got %+v", st)
 	}
+	if leftover, err := os.ReadDir(dir); err != nil || len(leftover) != 0 {
+		t.Fatalf("expected empty backup dir after Create timeout, got %d files (err=%v)", len(leftover), err)
+	}
 
 	// opMu must be released so PruneNow does not deadlock
 	pruneDone := make(chan error, 1)
@@ -889,6 +1038,34 @@ func TestCommandTimeoutsAndManagerOpMuRecovery(t *testing.T) {
 	}
 	if st := mgr.Status(); st.Status != "ok" {
 		t.Fatalf("expected status ok after recovery, got %+v", st)
+	}
+
+	// Already-cancelled caller must not overwrite healthy Status()
+	canceledCtx, cancelNow := context.WithCancel(context.Background())
+	cancelNow()
+	if _, _, err := mgr.CreateNow(canceledCtx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled for already-cancelled caller, got: %v", err)
+	}
+	if st := mgr.Status(); st.Status != "ok" || st.LastError != "" {
+		t.Fatalf("cancelled caller must not overwrite healthy status, got %+v", st)
+	}
+
+	// CommandTimeout <= 0 defaults to DefaultCommandTimeout (10m)
+	defaultMgr := NewManager(ManagerConfig{Dir: t.TempDir()})
+	if defaultMgr.cfg.CommandTimeout != DefaultCommandTimeout {
+		t.Fatalf("default Manager CommandTimeout = %v, want %v", defaultMgr.cfg.CommandTimeout, DefaultCommandTimeout)
+	}
+	defCtx, defCancel := withCommandTimeout(context.Background(), 0)
+	defer defCancel()
+	if dl, ok := defCtx.Deadline(); !ok || time.Until(dl) < DefaultCommandTimeout-5*time.Second {
+		t.Fatalf("withCommandTimeout(0) did not apply DefaultCommandTimeout: ok=%v remaining=%v", ok, time.Until(dl))
+	}
+
+	// OSRunner.Run real timeout wraps context.DeadlineExceeded
+	realCtx, realCancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer realCancel()
+	if _, _, err := (OSRunner{}).Run(realCtx, "sleep", []string{"5"}, os.Environ()); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("expected OSRunner.Run timeout to wrap context.DeadlineExceeded, got: %v", err)
 	}
 
 	// 2. Verify and Restore time out when pg_restore hangs

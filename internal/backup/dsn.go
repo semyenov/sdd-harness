@@ -21,6 +21,28 @@ type ConnParams struct {
 	SSLCert        string
 	SSLKey         string
 	ChannelBinding string
+
+	rawPassword string
+}
+
+func extractRawDSNPassword(trimmed string) string {
+	_, afterScheme, ok := strings.Cut(trimmed, "://")
+	if !ok {
+		return ""
+	}
+	authority, _, _ := strings.Cut(afterScheme, "/")
+	authority, _, _ = strings.Cut(authority, "?")
+	authority, _, _ = strings.Cut(authority, "#")
+	at := strings.LastIndex(authority, "@")
+	if at <= 0 {
+		return ""
+	}
+	userinfo := authority[:at]
+	_, rawPass, hasPass := strings.Cut(userinfo, ":")
+	if !hasPass {
+		return ""
+	}
+	return rawPass
 }
 
 // ParseDSN разбирает postgres:// или postgresql:// DSN в ConnParams.
@@ -67,6 +89,7 @@ func ParseDSN(rawDSN string) (ConnParams, error) {
 		SSLCert:        strings.TrimSpace(q.Get("sslcert")),
 		SSLKey:         strings.TrimSpace(q.Get("sslkey")),
 		ChannelBinding: strings.TrimSpace(q.Get("channel_binding")),
+		rawPassword:    extractRawDSNPassword(trimmed),
 	}, nil
 }
 
@@ -110,10 +133,40 @@ func (p ConnParams) SafeEnv(baseEnv []string) []string {
 	return out
 }
 
-// RedactSecret удаляет пароль из текста ошибок/вывода, если он вдруг туда попал.
+// RedactSecret удаляет пароль (включая percent-encoded формы) из текста ошибок/вывода.
 func (p ConnParams) RedactSecret(text string) string {
-	if p.Password == "" || text == "" {
+	if (p.Password == "" && p.rawPassword == "") || text == "" {
 		return text
 	}
-	return strings.ReplaceAll(text, p.Password, "[REDACTED]")
+	candidates := make([]string, 0, 4)
+	addCandidate := func(s string) {
+		if s == "" {
+			return
+		}
+		for _, existing := range candidates {
+			if existing == s {
+				return
+			}
+		}
+		candidates = append(candidates, s)
+	}
+	addCandidate(p.rawPassword)
+	if p.Password != "" {
+		addCandidate(url.QueryEscape(p.Password))
+		addCandidate(url.PathEscape(p.Password))
+		addCandidate(p.Password)
+	}
+	// Заменяем от самой длинной формы к более короткой, чтобы не оставлять частичные фрагменты.
+	for i := 0; i < len(candidates); i++ {
+		for j := i + 1; j < len(candidates); j++ {
+			if len(candidates[j]) > len(candidates[i]) {
+				candidates[i], candidates[j] = candidates[j], candidates[i]
+			}
+		}
+	}
+	out := text
+	for _, secret := range candidates {
+		out = strings.ReplaceAll(out, secret, "[REDACTED]")
+	}
+	return out
 }

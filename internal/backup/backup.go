@@ -103,11 +103,15 @@ type OSRunner struct{}
 
 func (OSRunner) Run(ctx context.Context, name string, args []string, env []string) (string, string, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.WaitDelay = 5 * time.Second
 	cmd.Env = env
 	var stdoutBuf, stderrBuf bytes.Buffer
 	cmd.Stdout = &stdoutBuf
 	cmd.Stderr = &stderrBuf
 	err := cmd.Run()
+	if err != nil && ctx != nil && ctx.Err() != nil {
+		err = fmt.Errorf("%w: %w", ctx.Err(), err)
+	}
 	return stdoutBuf.String(), stderrBuf.String(), err
 }
 
@@ -171,8 +175,9 @@ func formatRedactedError(params ConnParams, prefix string, err error) error {
 	if err == nil {
 		return nil
 	}
-	if params.Password != "" && strings.Contains(err.Error(), params.Password) {
-		return fmt.Errorf("%s: %s", prefix, params.RedactSecret(err.Error()))
+	redacted := params.RedactSecret(err.Error())
+	if redacted != err.Error() {
+		return fmt.Errorf("%s: %s", prefix, redacted)
 	}
 	return fmt.Errorf("%s: %w", prefix, err)
 }
@@ -455,7 +460,7 @@ func validateContainedRegularFile(baseDir, targetPath string) (os.FileInfo, erro
 }
 
 func validateDumpFilename(name string) error {
-	if name == "" || strings.TrimSpace(name) != name || name == "." || name == ".." {
+	if name == "" || strings.TrimSpace(name) != name || name == "." || name == ".." || strings.HasPrefix(name, "-") {
 		return errors.New("invalid dump_file in manifest")
 	}
 	if strings.ContainsAny(name, "/\\\x00") {
@@ -630,29 +635,43 @@ func Restore(ctx context.Context, manifestPath string, opts RestoreOptions) (*Re
 	return plan, nil
 }
 
+var removeFileFn = os.Remove
+
 func removeBackupPair(dir, dumpPath, manifestPath string) error {
-	paths := []string{dumpPath, manifestPath}
-	existing := make([]string, 0, 2)
-	for _, p := range paths {
-		if _, err := validateContainedRegularFile(dir, p); err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				continue
-			}
+	dumpExists := false
+	if _, err := validateContainedRegularFile(dir, dumpPath); err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
-		existing = append(existing, p)
+	} else {
+		dumpExists = true
 	}
-	var errs []error
-	for _, p := range existing {
-		if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
-			errs = append(errs, err)
+
+	manifestExists := false
+	if _, err := validateContainedRegularFile(dir, manifestPath); err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	} else {
+		manifestExists = true
+	}
+
+	if dumpExists {
+		if err := removeFileFn(dumpPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
 		}
 	}
-	return errors.Join(errs...)
+	if manifestExists {
+		if err := removeFileFn(manifestPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
 }
 
 // Prune удаляет устаревшие пары .dump и .manifest.json согласно политике хранения.
 func Prune(dir string, policy PrunePolicy) (*PruneResult, error) {
+	dir = strings.TrimSpace(dir)
 	entries, err := List(dir)
 	if err != nil {
 		return nil, err

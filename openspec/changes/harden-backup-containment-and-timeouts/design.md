@@ -94,6 +94,8 @@ This change hardens the `internal/backup` package strictly within its existing C
 
 <!-- Append-only: record per-pass triage counts (intent_gap, bad_spec, patch, defer, reject) and addressed findings. -->
 
+- 2026-12-11. Adversarial review pass 1 (Blind Hunter + Edge Case Hunter): `intent_gap=0, bad_spec=0, patch=7 (4 high, 2 medium, 1 low), defer=1 (os.OpenRoot full POSIX open-fd hardening), reject=0`. Addressed findings: (1) aborted `removeBackupPair` before deleting manifest when dump removal fails to prevent orphaned `.dump` files, (2) trimmed whitespace on `dir` at the start of `Prune` to match `List`/`Create`, (3) captured and redacted percent-encoded password forms in `ParseDSN`/`RedactSecret`/`formatRedactedError`, (4) set `cmd.WaitDelay = 5s` and wrapped `ctx.Err()` on killed commands in `OSRunner.Run`, (5) rejected leading-dash `dump_file` values in `validateDumpFilename` against option injection, (6) checked `ctx.Err()` after `m.opMu.Lock()` in `Manager.CreateNow` so cancelled callers do not clobber healthy status, and (7) expanded `internal/backup/backup_test.go` covering all 7 fixes plus timeout defaults, env boundary preservation (`PATH`/`MYPG=y`/`PG=`), empty temp dir after timeout, uppercase hex SHA-256, and directory-as-dump rejection.
+
 ## Verification Strategy
 
 ### Scenario -> Test Mapping

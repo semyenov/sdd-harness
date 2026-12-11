@@ -86,6 +86,12 @@ func (m *Manager) CreateNow(ctx context.Context) (*Manifest, string, error) {
 	m.opMu.Lock()
 	defer m.opMu.Unlock()
 
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return nil, "", err
+		}
+	}
+
 	manifest, manifestPath, err := Create(ctx, CreateOptions{
 		DSN:             m.cfg.DSN,
 		Dir:             m.cfg.Dir,
