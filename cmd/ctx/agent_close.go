@@ -20,11 +20,11 @@ import (
 
 // AgentCloseCmd closes a CTX Hub task with a mechanical execution report derived from git.
 type AgentCloseCmd struct {
-	Task    string `required:"" help:"Идентификатор задачи (UUID, ключ тикета SDD-XX или change_slug)"`
+	Task    string `name:"task" aliases:"task-id" required:"" help:"Идентификатор задачи (UUID, ключ тикета SDD-XX или change_slug)"`
 	Commit  string `default:"HEAD" help:"Git-коммит или ref для извлечения списка измененных файлов (по умолчанию HEAD)"`
 	Summary string `required:"" help:"Краткое описание выполненной работы"`
 	Checks  string `help:"Список пройденных проверок через запятую (например, 'go test -race,arch check')"`
-	Repo    string `default:"." help:"Путь к git-репозиторию"`
+	Repo    string `name:"repo" aliases:"dir" default:"." help:"Путь к git-репозиторию"`
 	Change  string `help:"Slug OpenSpec-изменения для автоматического promote в openspec/specs/ и архивации"`
 	Force   bool   `help:"Принудительно перевести задачу в done без утверждённого CHECKPOINT 2 (только для admin)"`
 	JSON    bool   `help:"Вывести ответ задачи в формате JSON"`

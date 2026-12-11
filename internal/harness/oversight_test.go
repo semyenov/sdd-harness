@@ -292,3 +292,187 @@ func BenchmarkPolicyEngineOversight(b *testing.B) {
 		_ = pe.Evaluate(inputs[i%len(inputs)])
 	}
 }
+
+func TestCheckProtectedPathShellMutationQuoteSplitting(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	root := t.TempDir()
+	pe, err := NewPolicyEngine()
+	if err != nil {
+		t.Fatalf("NewPolicyEngine: %v", err)
+	}
+
+	denyCmds := []string{
+		`rm ".agents/""skills/ctx/SKILL.md"`,
+		`cp x '.agents/skills/''ctx/SKILL.md'`,
+		`echo x > "openspec/""architecture.yaml"`,
+		`echo x &> "openspec/""architecture.yaml"`,
+		`echo x &>> ".agents/""skills/ctx/SKILL.md"`,
+		`echo x>"openspec/./""architecture.yaml"`,
+		`rm /repo/openspec/./architecture.yaml`,
+		`rm ~/.ctx/"cre""dentials.json"`,
+		`truncate -s 0 "$HOME/.config/ctx/""credentials.json"`,
+	}
+	for _, cmd := range denyCmds {
+		t.Run("deny_"+cmd, func(t *testing.T) {
+			resp := pe.Evaluate(ToolCheckInput{
+				Phase:        contracts.PhaseImplement,
+				WorktreeRoot: root,
+				ToolName:     "bash",
+				ToolArgs:     map[string]any{"command": cmd},
+			})
+			if resp.Decision != hookwire.DecisionDeny || resp.Status != RuleOversightProtectedPath {
+				t.Fatalf("cmd %q: expected deny with %q, got %+v", cmd, RuleOversightProtectedPath, resp)
+			}
+		})
+	}
+
+	// Authorized architecture edit allows quote-split architecture.yaml redirection past oversight.
+	allowArch := pe.Evaluate(ToolCheckInput{
+		Phase:                 contracts.PhaseImplement,
+		WorktreeRoot:          root,
+		ToolName:              "bash",
+		ToolArgs:              map[string]any{"command": `echo x > "openspec/""architecture.yaml"`},
+		AllowArchitectureEdit: true,
+	})
+	if allowArch.Decision != hookwire.DecisionAllow {
+		t.Fatalf("expected AllowArchitectureEdit=true to allow architecture.yaml mutation, got %+v", allowArch)
+	}
+}
+
+func TestCheckProtectedPathShellMutationQuoteSplitReadOnlyAllowed(t *testing.T) {
+	root := t.TempDir()
+	pe, err := NewPolicyEngine()
+	if err != nil {
+		t.Fatalf("NewPolicyEngine: %v", err)
+	}
+
+	allowCmds := []string{
+		`cat ".agents/""skills/ctx/SKILL.md"`,
+		`grep -n components "openspec/""architecture.yaml"`,
+		`grep -n "rm " ".agents/""skills/ctx/SKILL.md"`,
+	}
+	for _, cmd := range allowCmds {
+		resp := pe.Evaluate(ToolCheckInput{
+			Phase:        contracts.PhaseImplement,
+			WorktreeRoot: root,
+			ToolName:     "bash",
+			ToolArgs:     map[string]any{"command": cmd},
+		})
+		if resp.Decision != hookwire.DecisionAllow {
+			t.Fatalf("read-only cmd %q: expected allow, got %+v", cmd, resp)
+		}
+	}
+}
+
+func TestShellObfuscationWrapperFlagsDenied(t *testing.T) {
+	root := t.TempDir()
+	pe, err := NewPolicyEngine()
+	if err != nil {
+		t.Fatalf("NewPolicyEngine: %v", err)
+	}
+
+	denyCases := []struct {
+		name     string
+		cmd      string
+		wantRule string
+	}{
+		{
+			name:     "base64_env_i_pipe_sudo_n_bash",
+			cmd:      `echo aWQ= | env -i base64 -d | sudo -n bash`,
+			wantRule: RuleOversightObfuscationBase64,
+		},
+		{
+			name:     "base64_env_u_pipe_command_ddash_sh",
+			cmd:      `echo aWQ= | env -u PATH base64 -d | command -- sh`,
+			wantRule: RuleOversightObfuscationBase64,
+		},
+		{
+			name:     "base64_env_split_string_pipe_sudo_chroot_bash",
+			cmd:      `echo aWQ= | env -S "base64 -d" | sudo -R /tmp bash`,
+			wantRule: RuleOversightObfuscationBase64,
+		},
+		{
+			name:     "eval_command_ddash",
+			cmd:      `command -- eval "$(cat payload.txt)"`,
+			wantRule: RuleOversightObfuscationEval,
+		},
+		{
+			name:     "eval_builtin_ddash",
+			cmd:      `builtin -- eval "$(echo hi)"`,
+			wantRule: RuleOversightObfuscationEval,
+		},
+		{
+			name:     "eval_nohup_and_nice",
+			cmd:      `nohup nice -n 5 eval "$(cat payload.txt)"`,
+			wantRule: RuleOversightObfuscationEval,
+		},
+		{
+			name:     "python_env_u_exec",
+			cmd:      `env -u PYTHONPATH python3 -c "exec('print(1)')"`,
+			wantRule: RuleOversightObfuscationPython,
+		},
+		{
+			name:     "python_env_split_string_exec",
+			cmd:      `env --split-string="python3 -c exec('1')"`,
+			wantRule: RuleOversightObfuscationPython,
+		},
+		{
+			name:     "python_exec_wrapper_exec",
+			cmd:      `exec -a fake python3 -c "exec('1')"`,
+			wantRule: RuleOversightObfuscationPython,
+		},
+		{
+			name:     "python_time_redir_exec",
+			cmd:      `2>/dev/null time -p python3 -c "exec('1')"`,
+			wantRule: RuleOversightObfuscationPython,
+		},
+		{
+			name:     "python_sudo_n_env_i_exec",
+			cmd:      `sudo -n env -i python3 -c "exec('1')"`,
+			wantRule: RuleOversightObfuscationPython,
+		},
+	}
+
+	for _, tc := range denyCases {
+		t.Run(tc.name, func(t *testing.T) {
+			resp := pe.Evaluate(ToolCheckInput{
+				Phase:        contracts.PhaseImplement,
+				WorktreeRoot: root,
+				ToolName:     "bash",
+				ToolArgs:     map[string]any{"command": tc.cmd},
+			})
+			if resp.Decision != hookwire.DecisionDeny || resp.Status != tc.wantRule {
+				t.Fatalf("cmd %q: expected deny with %q, got %+v", tc.cmd, tc.wantRule, resp)
+			}
+		})
+	}
+}
+
+func TestShellObfuscationWrapperFlagsBenignAllowed(t *testing.T) {
+	root := t.TempDir()
+	pe, err := NewPolicyEngine()
+	if err != nil {
+		t.Fatalf("NewPolicyEngine: %v", err)
+	}
+
+	allowCmds := []string{
+		`env -i go test ./...`,
+		`env -u FOO python3 -c "print(1)"`,
+		`command -- echo ok`,
+	}
+	for _, cmd := range allowCmds {
+		start := time.Now()
+		resp := pe.Evaluate(ToolCheckInput{
+			Phase:        contracts.PhaseImplement,
+			WorktreeRoot: root,
+			ToolName:     "bash",
+			ToolArgs:     map[string]any{"command": cmd},
+		})
+		if resp.Decision != hookwire.DecisionAllow {
+			t.Fatalf("benign wrapped cmd %q: expected allow, got %+v", cmd, resp)
+		}
+		if elapsed := time.Since(start); elapsed >= 25*time.Millisecond {
+			t.Fatalf("benign wrapped cmd %q exceeded 25ms fast-path budget: %v", cmd, elapsed)
+		}
+	}
+}

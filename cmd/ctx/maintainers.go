@@ -27,13 +27,29 @@ type MaintainersListCmd struct {
 	JSON bool `name:"json" help:"Вывести результат в формате JSON"`
 }
 
+func stripJSONSchema(raw []byte) []byte {
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &obj); err != nil {
+		return raw
+	}
+	if _, ok := obj["$schema"]; !ok {
+		return raw
+	}
+	delete(obj, "$schema")
+	cleaned, err := json.Marshal(obj)
+	if err != nil {
+		return raw
+	}
+	return cleaned
+}
+
 func (c *MaintainersListCmd) Run(cli *CLI) error {
 	raw, err := cli.client().DoJSON(context.Background(), "GET", "/api/v1/maintainers", nil)
 	if err != nil {
 		return err
 	}
-	if c.JSON || cli.executorKind == "agent" {
-		_, err = fmt.Fprintln(cli.stdout(), string(raw))
+	if c.JSON {
+		_, err = fmt.Fprintln(cli.stdout(), string(stripJSONSchema(raw)))
 		return err
 	}
 	var resp struct {
@@ -135,7 +151,7 @@ func (c *MaintainersResolveCmd) Run(cli *CLI) error {
 		return err
 	}
 	if c.JSON || cli.executorKind == "agent" {
-		_, err = fmt.Fprintln(cli.stdout(), string(raw))
+		_, err = fmt.Fprintln(cli.stdout(), string(stripJSONSchema(raw)))
 		return err
 	}
 	var resp struct {

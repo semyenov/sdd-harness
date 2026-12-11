@@ -539,6 +539,7 @@ type Admission struct {
 	SessionId    string         `json:"session_id"`
 	SpecId       string         `json:"spec_id"`
 	SpecSha256   string         `json:"spec_sha256"`
+	TaskId       *string        `json:"task_id,omitempty"`
 }
 
 // AgentLease defines model for AgentLease.
@@ -1055,12 +1056,19 @@ type CreateTaskRequestInputBody struct {
 	AssigneeActorId *string   `json:"assignee_actor_id,omitempty"`
 	ChangeSlug      *string   `json:"change_slug,omitempty"`
 	Description     *string   `json:"description,omitempty"`
+	ExpectedOutcome *string   `json:"expected_outcome,omitempty"`
+	Goal            *string   `json:"goal,omitempty"`
+	IdempotencyKey  *string   `json:"idempotency_key,omitempty"`
+	LinkRole        *string   `json:"link_role,omitempty"`
 	Phase           *string   `json:"phase,omitempty"`
 	PinnedUris      *[]string `json:"pinned_uris"`
 	ProjectKey      *string   `json:"project_key,omitempty"`
 	RepoId          *string   `json:"repo_id,omitempty"`
 	RepoIds         *[]string `json:"repo_ids"`
+	RequirementRefs *[]string `json:"requirement_refs"`
+	ScenarioIds     *[]string `json:"scenario_ids"`
 	SpecId          *string   `json:"spec_id,omitempty"`
+	SpecSlug        *string   `json:"spec_slug,omitempty"`
 	Status          *string   `json:"status,omitempty"`
 	TicketKey       *string   `json:"ticket_key,omitempty"`
 	Title           string    `json:"title"`
@@ -1125,6 +1133,15 @@ type DeleteMaintainerOutputBody struct {
 	Schema     *string `json:"$schema,omitempty"`
 	Capability string  `json:"capability"`
 	Deleted    bool    `json:"deleted"`
+}
+
+// DeleteTaskSpecLinkOutputBody defines model for DeleteTaskSpecLinkOutputBody.
+type DeleteTaskSpecLinkOutputBody struct {
+	// Schema A URL to the JSON Schema for this object.
+	//
+	// Example: https://example.com/schemas/DeleteTaskSpecLinkOutputBody.json
+	Schema  *string `json:"$schema,omitempty"`
+	Deleted bool    `json:"deleted"`
 }
 
 // DeleteWebSessionOutputBody defines model for DeleteWebSessionOutputBody.
@@ -1923,6 +1940,24 @@ type PublicationIntent struct {
 	VikingUri         string    `json:"viking_uri"`
 }
 
+// RecordScenarioEvidenceRequestInputBody defines model for RecordScenarioEvidenceRequestInputBody.
+type RecordScenarioEvidenceRequestInputBody struct {
+	// Schema A URL to the JSON Schema for this object.
+	//
+	// Example: https://example.com/schemas/RecordScenarioEvidenceRequestInputBody.json
+	Schema         *string `json:"$schema,omitempty"`
+	AdmissionId    *string `json:"admission_id,omitempty"`
+	CommitSha      *string `json:"commit_sha,omitempty"`
+	EvidenceHash   string  `json:"evidence_hash"`
+	Note           *string `json:"note,omitempty"`
+	RequirementRef *string `json:"requirement_ref,omitempty"`
+	ScenarioId     string  `json:"scenario_id"`
+	SpecId         *string `json:"spec_id,omitempty"`
+	SpecRevision   *int64  `json:"spec_revision,omitempty"`
+	SpecSha256     *string `json:"spec_sha256,omitempty"`
+	Status         string  `json:"status"`
+}
+
 // RegisterRepoInputBody defines model for RegisterRepoInputBody.
 type RegisterRepoInputBody struct {
 	// Schema A URL to the JSON Schema for this object.
@@ -2048,6 +2083,13 @@ type Request struct {
 	Tier                 *string   `json:"tier,omitempty"`
 }
 
+// RequirementTraceItem defines model for RequirementTraceItem.
+type RequirementTraceItem struct {
+	RequirementRef string    `json:"requirement_ref"`
+	ScenarioIds    *[]string `json:"scenario_ids"`
+	TaskIds        *[]string `json:"task_ids"`
+}
+
 // ResolveMaintainerOutputBody defines model for ResolveMaintainerOutputBody.
 type ResolveMaintainerOutputBody struct {
 	// Schema A URL to the JSON Schema for this object.
@@ -2104,6 +2146,47 @@ type RotateActorTokenOutputBody struct {
 	SessionsRevoked int64       `json:"sessions_revoked"`
 	SseDisconnected int64       `json:"sse_disconnected"`
 	Token           string      `json:"token"`
+}
+
+// ScenarioEvidenceEntry defines model for ScenarioEvidenceEntry.
+type ScenarioEvidenceEntry struct {
+	ActorId        *string   `json:"actor_id,omitempty"`
+	AdmissionId    *string   `json:"admission_id,omitempty"`
+	CommitSha      *string   `json:"commit_sha,omitempty"`
+	EvidenceHash   string    `json:"evidence_hash"`
+	Note           *string   `json:"note,omitempty"`
+	RequirementRef *string   `json:"requirement_ref,omitempty"`
+	ScenarioId     string    `json:"scenario_id"`
+	SpecId         string    `json:"spec_id"`
+	SpecRevision   int64     `json:"spec_revision"`
+	SpecSha256     string    `json:"spec_sha256"`
+	Status         string    `json:"status"`
+	VerifiedAt     time.Time `json:"verified_at"`
+}
+
+// ScenarioEvidenceRecord defines model for ScenarioEvidenceRecord.
+type ScenarioEvidenceRecord struct {
+	// Schema A URL to the JSON Schema for this object.
+	//
+	// Example: https://example.com/schemas/ScenarioEvidenceRecord.json
+	Schema         *string                  `json:"$schema,omitempty"`
+	History        *[]ScenarioEvidenceEntry `json:"history"`
+	LatestStatus   string                   `json:"latest_status"`
+	RequirementRef *string                  `json:"requirement_ref,omitempty"`
+	ScenarioId     string                   `json:"scenario_id"`
+	SpecId         string                   `json:"spec_id"`
+	TaskId         string                   `json:"task_id"`
+	UpdatedAt      time.Time                `json:"updated_at"`
+}
+
+// ScenarioTraceStatus defines model for ScenarioTraceStatus.
+type ScenarioTraceStatus struct {
+	CurrentEvidence           *ScenarioEvidenceEntry   `json:"current_evidence,omitempty"`
+	CurrentStatus             string                   `json:"current_status"`
+	HistoricalEvidence        *[]ScenarioEvidenceEntry `json:"historical_evidence"`
+	RequirementRef            *string                  `json:"requirement_ref,omitempty"`
+	ScenarioId                string                   `json:"scenario_id"`
+	VerifiedOnCurrentRevision bool                     `json:"verified_on_current_revision"`
 }
 
 // SearchHit defines model for SearchHit.
@@ -2172,6 +2255,16 @@ type SourceReference struct {
 	Version    string `json:"version"`
 }
 
+// SpecLinkSuggestion defines model for SpecLinkSuggestion.
+type SpecLinkSuggestion struct {
+	MatchReason string  `json:"match_reason"`
+	RepoName    *string `json:"repo_name,omitempty"`
+	Score       int64   `json:"score"`
+	Slug        string  `json:"slug"`
+	SpecId      string  `json:"spec_id"`
+	Title       string  `json:"title"`
+}
+
 // SpecRecord defines model for SpecRecord.
 type SpecRecord struct {
 	// Schema A URL to the JSON Schema for this object.
@@ -2196,6 +2289,40 @@ type SpecRecord struct {
 	Status           string     `json:"status"`
 	Title            string     `json:"title"`
 	UpdatedAt        time.Time  `json:"updated_at"`
+}
+
+// SpecScenarioTraceItem defines model for SpecScenarioTraceItem.
+type SpecScenarioTraceItem struct {
+	Commits                   *[]string                `json:"commits"`
+	CurrentEvidence           *ScenarioEvidenceEntry   `json:"current_evidence,omitempty"`
+	CurrentStatus             string                   `json:"current_status"`
+	HistoricalEvidence        *[]ScenarioEvidenceEntry `json:"historical_evidence"`
+	LinkedTaskIds             *[]string                `json:"linked_task_ids"`
+	RequirementRef            *string                  `json:"requirement_ref,omitempty"`
+	ScenarioId                string                   `json:"scenario_id"`
+	VerifiedOnCurrentRevision bool                     `json:"verified_on_current_revision"`
+}
+
+// SpecTaskTraceItem defines model for SpecTaskTraceItem.
+type SpecTaskTraceItem struct {
+	Admissions      *[]Admission            `json:"admissions"`
+	Link            TaskSpecLink            `json:"link"`
+	RevisionDrifted bool                    `json:"revision_drifted"`
+	Task            TraceabilityTaskSummary `json:"task"`
+}
+
+// SpecTraceability defines model for SpecTraceability.
+type SpecTraceability struct {
+	// Schema A URL to the JSON Schema for this object.
+	//
+	// Example: https://example.com/schemas/SpecTraceability.json
+	Schema              *string                  `json:"$schema,omitempty"`
+	Admissions          *[]Admission             `json:"admissions"`
+	Requirements        *[]RequirementTraceItem  `json:"requirements"`
+	Scenarios           *[]SpecScenarioTraceItem `json:"scenarios"`
+	Spec                TraceabilitySpecSummary  `json:"spec"`
+	Tasks               *[]SpecTaskTraceItem     `json:"tasks"`
+	UnverifiedScenarios *[]string                `json:"unverified_scenarios"`
 }
 
 // StatusSnapshot defines model for StatusSnapshot.
@@ -2411,6 +2538,45 @@ type TaskPinDetail struct {
 	Zone          string  `json:"zone"`
 }
 
+// TaskSpecLink defines model for TaskSpecLink.
+type TaskSpecLink struct {
+	// Schema A URL to the JSON Schema for this object.
+	//
+	// Example: https://example.com/schemas/TaskSpecLink.json
+	Schema          *string   `json:"$schema,omitempty"`
+	CreatedAt       time.Time `json:"created_at"`
+	Id              string    `json:"id"`
+	LinkRole        string    `json:"link_role"`
+	RequirementRefs *[]string `json:"requirement_refs"`
+	ScenarioIds     *[]string `json:"scenario_ids"`
+	SpecId          string    `json:"spec_id"`
+	SpecRevision    int64     `json:"spec_revision"`
+	SpecSha256      string    `json:"spec_sha256"`
+	TaskId          string    `json:"task_id"`
+	UpdatedAt       time.Time `json:"updated_at"`
+}
+
+// TaskSpecLinkProjection defines model for TaskSpecLinkProjection.
+type TaskSpecLinkProjection struct {
+	LegacySpecId    *bool                   `json:"legacy_spec_id,omitempty"`
+	Link            TaskSpecLink            `json:"link"`
+	RevisionDrifted bool                    `json:"revision_drifted"`
+	Scenarios       *[]ScenarioTraceStatus  `json:"scenarios"`
+	Spec            TraceabilitySpecSummary `json:"spec"`
+}
+
+// TaskSpecLinksView defines model for TaskSpecLinksView.
+type TaskSpecLinksView struct {
+	// Schema A URL to the JSON Schema for this object.
+	//
+	// Example: https://example.com/schemas/TaskSpecLinksView.json
+	Schema          *string               `json:"$schema,omitempty"`
+	Links           *[]TaskSpecLink       `json:"links"`
+	MissingSpecLink bool                  `json:"missing_spec_link"`
+	Suggestions     *[]SpecLinkSuggestion `json:"suggestions"`
+	TaskId          string                `json:"task_id"`
+}
+
 // TaskSubscription defines model for TaskSubscription.
 type TaskSubscription struct {
 	ActorId           string    `json:"actor_id"`
@@ -2446,6 +2612,19 @@ type TaskSyncIndexBody struct {
 	SourceName     *string               `json:"source_name,omitempty"`
 }
 
+// TaskTraceability defines model for TaskTraceability.
+type TaskTraceability struct {
+	// Schema A URL to the JSON Schema for this object.
+	//
+	// Example: https://example.com/schemas/TaskTraceability.json
+	Schema          *string                   `json:"$schema,omitempty"`
+	Admissions      *[]TraceabilityAdmission  `json:"admissions"`
+	MissingSpecLink bool                      `json:"missing_spec_link"`
+	SpecLinks       *[]TaskSpecLinkProjection `json:"spec_links"`
+	Suggestions     *[]SpecLinkSuggestion     `json:"suggestions"`
+	Task            TraceabilityTaskSummary   `json:"task"`
+}
+
 // TraceDiagnostic defines model for TraceDiagnostic.
 type TraceDiagnostic struct {
 	Code     string  `json:"code"`
@@ -2453,6 +2632,35 @@ type TraceDiagnostic struct {
 	Message  string  `json:"message"`
 	Severity string  `json:"severity"`
 	Target   *string `json:"target,omitempty"`
+}
+
+// TraceabilityAdmission defines model for TraceabilityAdmission.
+type TraceabilityAdmission struct {
+	Admission      Admission `json:"admission"`
+	DirectTaskLink bool      `json:"direct_task_link"`
+}
+
+// TraceabilitySpecSummary defines model for TraceabilitySpecSummary.
+type TraceabilitySpecSummary struct {
+	ApprovedSha256  *string `json:"approved_sha256,omitempty"`
+	CurrentRevision int64   `json:"current_revision"`
+	CurrentSha256   string  `json:"current_sha256"`
+	Id              string  `json:"id"`
+	RepoName        *string `json:"repo_name,omitempty"`
+	Slug            string  `json:"slug"`
+	Status          string  `json:"status"`
+	Title           string  `json:"title"`
+}
+
+// TraceabilityTaskSummary defines model for TraceabilityTaskSummary.
+type TraceabilityTaskSummary struct {
+	Id               string  `json:"id"`
+	Phase            string  `json:"phase"`
+	SourceProposalId *string `json:"source_proposal_id,omitempty"`
+	SpecId           *string `json:"spec_id,omitempty"`
+	Status           string  `json:"status"`
+	TicketKey        *string `json:"ticket_key,omitempty"`
+	Title            string  `json:"title"`
 }
 
 // TriggerConnectorIngestInputBody defines model for TriggerConnectorIngestInputBody.
@@ -2618,6 +2826,22 @@ type UpsertSourceInputBody struct {
 
 // UpsertSourceInputBodyKind defines model for UpsertSourceInputBody.Kind.
 type UpsertSourceInputBodyKind string
+
+// UpsertTaskSpecLinkRequestInputBody defines model for UpsertTaskSpecLinkRequestInputBody.
+type UpsertTaskSpecLinkRequestInputBody struct {
+	// Schema A URL to the JSON Schema for this object.
+	//
+	// Example: https://example.com/schemas/UpsertTaskSpecLinkRequestInputBody.json
+	Schema          *string   `json:"$schema,omitempty"`
+	LinkRole        *string   `json:"link_role,omitempty"`
+	RepoName        *string   `json:"repo_name,omitempty"`
+	RequirementRefs *[]string `json:"requirement_refs"`
+	ScenarioIds     *[]string `json:"scenario_ids"`
+	SpecId          *string   `json:"spec_id,omitempty"`
+	SpecRevision    *int64    `json:"spec_revision,omitempty"`
+	SpecSha256      *string   `json:"spec_sha256,omitempty"`
+	SpecSlug        *string   `json:"spec_slug,omitempty"`
+}
 
 // WatchdogStatus defines model for WatchdogStatus.
 type WatchdogStatus struct {
@@ -2961,6 +3185,11 @@ type SearchContextParams struct {
 	Limit          *int64   `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
+// GetSpecTraceabilityParams defines parameters for GetSpecTraceability.
+type GetSpecTraceabilityParams struct {
+	Repo *string `form:"repo,omitempty" json:"repo,omitempty"`
+}
+
 // ListTasksParams defines parameters for ListTasks.
 type ListTasksParams struct {
 	Status     *string `form:"status,omitempty" json:"status,omitempty"`
@@ -3117,6 +3346,12 @@ type PatchTaskJSONRequestBody = PatchTaskInputBody
 
 // PostTaskMessageJSONRequestBody defines body for PostTaskMessage for application/json ContentType.
 type PostTaskMessageJSONRequestBody = PostTaskMessageInputBody
+
+// RecordTaskScenarioEvidenceJSONRequestBody defines body for RecordTaskScenarioEvidence for application/json ContentType.
+type RecordTaskScenarioEvidenceJSONRequestBody = RecordScenarioEvidenceRequestInputBody
+
+// UpsertTaskSpecLinkJSONRequestBody defines body for UpsertTaskSpecLink for application/json ContentType.
+type UpsertTaskSpecLinkJSONRequestBody = UpsertTaskSpecLinkRequestInputBody
 
 // UpdateTaskWorkflowJSONRequestBody defines body for UpdateTaskWorkflow for application/json ContentType.
 type UpdateTaskWorkflowJSONRequestBody = WorkflowCommand
@@ -3912,6 +4147,11 @@ type ClientInterface interface {
 	// Corresponds with POST /api/v1/specs/{slug}/decision-page (the `OpenSpecDecisionPage` operationId).
 	OpenSpecDecisionPage(ctx context.Context, slug string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetSpecTraceability Get reverse specification traceability graph (linked tasks, current-revision scenario status, historical checks, and commits)
+	//
+	// Corresponds with GET /api/v1/specs/{slug}/traceability (the `GetSpecTraceability` operationId).
+	GetSpecTraceability(ctx context.Context, slug string, params *GetSpecTraceabilityParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListTasks List team tasks with optional status, phase, assignee, spec, and search filters
 	//
 	// Corresponds with GET /api/v1/tasks (the `ListTasks` operationId).
@@ -3974,10 +4214,53 @@ type ClientInterface interface {
 	// Corresponds with POST /api/v1/tasks/{id}/messages (the `PostTaskMessage` operationId).
 	PostTaskMessage(ctx context.Context, id openapi_types.UUID, body PostTaskMessageJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// RecordTaskScenarioEvidenceWithBody Record revision-pinned verification evidence for an OpenSpec scenario
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /api/v1/tasks/{id}/scenario-evidence (the `RecordTaskScenarioEvidence` operationId).
+	RecordTaskScenarioEvidenceWithBody(ctx context.Context, id openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RecordTaskScenarioEvidence Record revision-pinned verification evidence for an OpenSpec scenario
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /api/v1/tasks/{id}/scenario-evidence (the `RecordTaskScenarioEvidence` operationId).
+	RecordTaskScenarioEvidence(ctx context.Context, id openapi_types.UUID, body RecordTaskScenarioEvidenceJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListTaskSpecLinks List verified specification revision links for a task (or legacy gap with title suggestions)
+	//
+	// Corresponds with GET /api/v1/tasks/{id}/spec-links (the `ListTaskSpecLinks` operationId).
+	ListTaskSpecLinks(ctx context.Context, id openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UpsertTaskSpecLinkWithBody Bind or update a task-to-specification revision link (including manual linking of legacy tasks)
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /api/v1/tasks/{id}/spec-links (the `UpsertTaskSpecLink` operationId).
+	UpsertTaskSpecLinkWithBody(ctx context.Context, id openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UpsertTaskSpecLink Bind or update a task-to-specification revision link (including manual linking of legacy tasks)
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /api/v1/tasks/{id}/spec-links (the `UpsertTaskSpecLink` operationId).
+	UpsertTaskSpecLink(ctx context.Context, id openapi_types.UUID, body UpsertTaskSpecLinkJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteTaskSpecLink Remove a task-to-specification link
+	//
+	// Corresponds with DELETE /api/v1/tasks/{id}/spec-links/{spec_id} (the `DeleteTaskSpecLink` operationId).
+	DeleteTaskSpecLink(ctx context.Context, id openapi_types.UUID, specId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// SyncTaskIndex Idempotently retry source synchronization or search indexing for a task's bound spec
 	//
 	// Corresponds with POST /api/v1/tasks/{id}/sync-index (the `SyncTaskIndex` operationId).
 	SyncTaskIndex(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetTaskTraceability Get forward task traceability graph (linked spec revisions, scenarios, historical checks, commits, and legacy gaps)
+	//
+	// Corresponds with GET /api/v1/tasks/{id}/traceability (the `GetTaskTraceability` operationId).
+	GetTaskTraceability(ctx context.Context, id openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ReadTaskWorkflow performs a GET /api/v1/tasks/{id}/workflow (the `ReadTaskWorkflow` operationId) request.
 	ReadTaskWorkflow(ctx context.Context, id openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -5946,6 +6229,21 @@ func (c *Client) OpenSpecDecisionPage(ctx context.Context, slug string, reqEdito
 	return c.Client.Do(req)
 }
 
+// GetSpecTraceability Get reverse specification traceability graph (linked tasks, current-revision scenario status, historical checks, and commits)
+//
+// Corresponds with GET /api/v1/specs/{slug}/traceability (the `GetSpecTraceability` operationId).
+func (c *Client) GetSpecTraceability(ctx context.Context, slug string, params *GetSpecTraceabilityParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetSpecTraceabilityRequest(c.Server, slug, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // ListTasks List team tasks with optional status, phase, assignee, spec, and search filters
 //
 // Corresponds with GET /api/v1/tasks (the `ListTasks` operationId).
@@ -6108,11 +6406,124 @@ func (c *Client) PostTaskMessage(ctx context.Context, id openapi_types.UUID, bod
 	return c.Client.Do(req)
 }
 
+// RecordTaskScenarioEvidenceWithBody Record revision-pinned verification evidence for an OpenSpec scenario
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /api/v1/tasks/{id}/scenario-evidence (the `RecordTaskScenarioEvidence` operationId).
+func (c *Client) RecordTaskScenarioEvidenceWithBody(ctx context.Context, id openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRecordTaskScenarioEvidenceRequestWithBody(c.Server, id, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RecordTaskScenarioEvidence Record revision-pinned verification evidence for an OpenSpec scenario
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /api/v1/tasks/{id}/scenario-evidence (the `RecordTaskScenarioEvidence` operationId).
+func (c *Client) RecordTaskScenarioEvidence(ctx context.Context, id openapi_types.UUID, body RecordTaskScenarioEvidenceJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRecordTaskScenarioEvidenceRequest(c.Server, id, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListTaskSpecLinks List verified specification revision links for a task (or legacy gap with title suggestions)
+//
+// Corresponds with GET /api/v1/tasks/{id}/spec-links (the `ListTaskSpecLinks` operationId).
+func (c *Client) ListTaskSpecLinks(ctx context.Context, id openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListTaskSpecLinksRequest(c.Server, id)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// UpsertTaskSpecLinkWithBody Bind or update a task-to-specification revision link (including manual linking of legacy tasks)
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /api/v1/tasks/{id}/spec-links (the `UpsertTaskSpecLink` operationId).
+func (c *Client) UpsertTaskSpecLinkWithBody(ctx context.Context, id openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpsertTaskSpecLinkRequestWithBody(c.Server, id, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// UpsertTaskSpecLink Bind or update a task-to-specification revision link (including manual linking of legacy tasks)
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /api/v1/tasks/{id}/spec-links (the `UpsertTaskSpecLink` operationId).
+func (c *Client) UpsertTaskSpecLink(ctx context.Context, id openapi_types.UUID, body UpsertTaskSpecLinkJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpsertTaskSpecLinkRequest(c.Server, id, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// DeleteTaskSpecLink Remove a task-to-specification link
+//
+// Corresponds with DELETE /api/v1/tasks/{id}/spec-links/{spec_id} (the `DeleteTaskSpecLink` operationId).
+func (c *Client) DeleteTaskSpecLink(ctx context.Context, id openapi_types.UUID, specId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteTaskSpecLinkRequest(c.Server, id, specId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // SyncTaskIndex Idempotently retry source synchronization or search indexing for a task's bound spec
 //
 // Corresponds with POST /api/v1/tasks/{id}/sync-index (the `SyncTaskIndex` operationId).
 func (c *Client) SyncTaskIndex(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewSyncTaskIndexRequest(c.Server, id)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetTaskTraceability Get forward task traceability graph (linked spec revisions, scenarios, historical checks, commits, and legacy gaps)
+//
+// Corresponds with GET /api/v1/tasks/{id}/traceability (the `GetTaskTraceability` operationId).
+func (c *Client) GetTaskTraceability(ctx context.Context, id openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetTaskTraceabilityRequest(c.Server, id)
 	if err != nil {
 		return nil, err
 	}
@@ -10600,6 +11011,67 @@ func NewOpenSpecDecisionPageRequest(server string, slug string) (*http.Request, 
 	return req, nil
 }
 
+// NewGetSpecTraceabilityRequest constructs an http.Request for the GetSpecTraceability method
+func NewGetSpecTraceabilityRequest(server string, slug string, params *GetSpecTraceabilityParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "slug", slug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/specs/" + pathParam0 + "/traceability"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Repo != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", false, "repo", *params.Repo, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewListTasksRequest constructs an http.Request for the ListTasks method
 func NewListTasksRequest(server string, params *ListTasksParams) (*http.Request, error) {
 	var err error
@@ -11001,6 +11473,175 @@ func NewPostTaskMessageRequestWithBody(server string, id openapi_types.UUID, con
 	return req, nil
 }
 
+// NewRecordTaskScenarioEvidenceRequest calls the generic RecordTaskScenarioEvidence builder with application/json body
+func NewRecordTaskScenarioEvidenceRequest(server string, id openapi_types.UUID, body RecordTaskScenarioEvidenceJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewRecordTaskScenarioEvidenceRequestWithBody(server, id, "application/json", bodyReader)
+}
+
+// NewRecordTaskScenarioEvidenceRequestWithBody constructs an http.Request for the RecordTaskScenarioEvidence method, with any body, and a specified content type
+func NewRecordTaskScenarioEvidenceRequestWithBody(server string, id openapi_types.UUID, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/tasks/" + pathParam0 + "/scenario-evidence"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewListTaskSpecLinksRequest constructs an http.Request for the ListTaskSpecLinks method
+func NewListTaskSpecLinksRequest(server string, id openapi_types.UUID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/tasks/" + pathParam0 + "/spec-links"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewUpsertTaskSpecLinkRequest calls the generic UpsertTaskSpecLink builder with application/json body
+func NewUpsertTaskSpecLinkRequest(server string, id openapi_types.UUID, body UpsertTaskSpecLinkJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewUpsertTaskSpecLinkRequestWithBody(server, id, "application/json", bodyReader)
+}
+
+// NewUpsertTaskSpecLinkRequestWithBody constructs an http.Request for the UpsertTaskSpecLink method, with any body, and a specified content type
+func NewUpsertTaskSpecLinkRequestWithBody(server string, id openapi_types.UUID, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/tasks/" + pathParam0 + "/spec-links"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewDeleteTaskSpecLinkRequest constructs an http.Request for the DeleteTaskSpecLink method
+func NewDeleteTaskSpecLinkRequest(server string, id openapi_types.UUID, specId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "spec_id", specId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/tasks/" + pathParam0 + "/spec-links/" + pathParam1
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewSyncTaskIndexRequest constructs an http.Request for the SyncTaskIndex method
 func NewSyncTaskIndexRequest(server string, id string) (*http.Request, error) {
 	var err error
@@ -11028,6 +11669,40 @@ func NewSyncTaskIndexRequest(server string, id string) (*http.Request, error) {
 	}
 
 	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetTaskTraceabilityRequest constructs an http.Request for the GetTaskTraceability method
+func NewGetTaskTraceabilityRequest(server string, id openapi_types.UUID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/tasks/" + pathParam0 + "/traceability"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -12625,6 +13300,13 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with POST /api/v1/specs/{slug}/decision-page (the `OpenSpecDecisionPage` operationId).
 	OpenSpecDecisionPageWithResponse(ctx context.Context, slug string, reqEditors ...RequestEditorFn) (*OpenSpecDecisionPageResponse, error)
 
+	// GetSpecTraceabilityWithResponse Get reverse specification traceability graph (linked tasks, current-revision scenario status, historical checks, and commits)
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/v1/specs/{slug}/traceability (the `GetSpecTraceability` operationId).
+	GetSpecTraceabilityWithResponse(ctx context.Context, slug string, params *GetSpecTraceabilityParams, reqEditors ...RequestEditorFn) (*GetSpecTraceabilityResponse, error)
+
 	// ListTasksWithResponse List team tasks with optional status, phase, assignee, spec, and search filters
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -12695,12 +13377,61 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with POST /api/v1/tasks/{id}/messages (the `PostTaskMessage` operationId).
 	PostTaskMessageWithResponse(ctx context.Context, id openapi_types.UUID, body PostTaskMessageJSONRequestBody, reqEditors ...RequestEditorFn) (*PostTaskMessageResponse, error)
 
+	// RecordTaskScenarioEvidenceWithBodyWithResponse Record revision-pinned verification evidence for an OpenSpec scenario
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/tasks/{id}/scenario-evidence (the `RecordTaskScenarioEvidence` operationId).
+	RecordTaskScenarioEvidenceWithBodyWithResponse(ctx context.Context, id openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RecordTaskScenarioEvidenceResponse, error)
+
+	// RecordTaskScenarioEvidenceWithResponse Record revision-pinned verification evidence for an OpenSpec scenario
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/tasks/{id}/scenario-evidence (the `RecordTaskScenarioEvidence` operationId).
+	RecordTaskScenarioEvidenceWithResponse(ctx context.Context, id openapi_types.UUID, body RecordTaskScenarioEvidenceJSONRequestBody, reqEditors ...RequestEditorFn) (*RecordTaskScenarioEvidenceResponse, error)
+
+	// ListTaskSpecLinksWithResponse List verified specification revision links for a task (or legacy gap with title suggestions)
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/v1/tasks/{id}/spec-links (the `ListTaskSpecLinks` operationId).
+	ListTaskSpecLinksWithResponse(ctx context.Context, id openapi_types.UUID, reqEditors ...RequestEditorFn) (*ListTaskSpecLinksResponse, error)
+
+	// UpsertTaskSpecLinkWithBodyWithResponse Bind or update a task-to-specification revision link (including manual linking of legacy tasks)
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/tasks/{id}/spec-links (the `UpsertTaskSpecLink` operationId).
+	UpsertTaskSpecLinkWithBodyWithResponse(ctx context.Context, id openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpsertTaskSpecLinkResponse, error)
+
+	// UpsertTaskSpecLinkWithResponse Bind or update a task-to-specification revision link (including manual linking of legacy tasks)
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/tasks/{id}/spec-links (the `UpsertTaskSpecLink` operationId).
+	UpsertTaskSpecLinkWithResponse(ctx context.Context, id openapi_types.UUID, body UpsertTaskSpecLinkJSONRequestBody, reqEditors ...RequestEditorFn) (*UpsertTaskSpecLinkResponse, error)
+
+	// DeleteTaskSpecLinkWithResponse Remove a task-to-specification link
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with DELETE /api/v1/tasks/{id}/spec-links/{spec_id} (the `DeleteTaskSpecLink` operationId).
+	DeleteTaskSpecLinkWithResponse(ctx context.Context, id openapi_types.UUID, specId string, reqEditors ...RequestEditorFn) (*DeleteTaskSpecLinkResponse, error)
+
 	// SyncTaskIndexWithResponse Idempotently retry source synchronization or search indexing for a task's bound spec
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with POST /api/v1/tasks/{id}/sync-index (the `SyncTaskIndex` operationId).
 	SyncTaskIndexWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*SyncTaskIndexResponse, error)
+
+	// GetTaskTraceabilityWithResponse Get forward task traceability graph (linked spec revisions, scenarios, historical checks, commits, and legacy gaps)
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/v1/tasks/{id}/traceability (the `GetTaskTraceability` operationId).
+	GetTaskTraceabilityWithResponse(ctx context.Context, id openapi_types.UUID, reqEditors ...RequestEditorFn) (*GetTaskTraceabilityResponse, error)
 
 	// ReadTaskWorkflowWithResponse performs a GET /api/v1/tasks/{id}/workflow (the `ReadTaskWorkflow` operationId) request.
 	//
@@ -16861,6 +17592,54 @@ func (r OpenSpecDecisionPageResponse) ContentType() string {
 	return ""
 }
 
+type GetSpecTraceabilityResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *SpecTraceability
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *ErrorModel
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetSpecTraceabilityResponse) GetJSON200() *SpecTraceability {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r GetSpecTraceabilityResponse) GetApplicationproblemJSONDefault() *ErrorModel {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r GetSpecTraceabilityResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetSpecTraceabilityResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetSpecTraceabilityResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetSpecTraceabilityResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type ListTasksResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -17204,6 +17983,198 @@ func (r PostTaskMessageResponse) ContentType() string {
 	return ""
 }
 
+type RecordTaskScenarioEvidenceResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *ScenarioEvidenceRecord
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *ErrorModel
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r RecordTaskScenarioEvidenceResponse) GetJSON200() *ScenarioEvidenceRecord {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r RecordTaskScenarioEvidenceResponse) GetApplicationproblemJSONDefault() *ErrorModel {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r RecordTaskScenarioEvidenceResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r RecordTaskScenarioEvidenceResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RecordTaskScenarioEvidenceResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r RecordTaskScenarioEvidenceResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ListTaskSpecLinksResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *TaskSpecLinksView
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *ErrorModel
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListTaskSpecLinksResponse) GetJSON200() *TaskSpecLinksView {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r ListTaskSpecLinksResponse) GetApplicationproblemJSONDefault() *ErrorModel {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ListTaskSpecLinksResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListTaskSpecLinksResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListTaskSpecLinksResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListTaskSpecLinksResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type UpsertTaskSpecLinkResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *TaskSpecLink
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *ErrorModel
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r UpsertTaskSpecLinkResponse) GetJSON200() *TaskSpecLink {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r UpsertTaskSpecLinkResponse) GetApplicationproblemJSONDefault() *ErrorModel {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r UpsertTaskSpecLinkResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r UpsertTaskSpecLinkResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UpsertTaskSpecLinkResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r UpsertTaskSpecLinkResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type DeleteTaskSpecLinkResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *DeleteTaskSpecLinkOutputBody
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *ErrorModel
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r DeleteTaskSpecLinkResponse) GetJSON200() *DeleteTaskSpecLinkOutputBody {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r DeleteTaskSpecLinkResponse) GetApplicationproblemJSONDefault() *ErrorModel {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r DeleteTaskSpecLinkResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteTaskSpecLinkResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteTaskSpecLinkResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r DeleteTaskSpecLinkResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 // SyncTaskIndexResponse200Headers the declared response headers of an HTTP 200 response for SyncTaskIndex
 type SyncTaskIndexResponse200Headers struct {
 	CacheControl *string
@@ -17253,6 +18224,54 @@ func (r SyncTaskIndexResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r SyncTaskIndexResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetTaskTraceabilityResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *TaskTraceability
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *ErrorModel
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetTaskTraceabilityResponse) GetJSON200() *TaskTraceability {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r GetTaskTraceabilityResponse) GetApplicationproblemJSONDefault() *ErrorModel {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r GetTaskTraceabilityResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetTaskTraceabilityResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetTaskTraceabilityResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetTaskTraceabilityResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -19548,6 +20567,19 @@ func (c *ClientWithResponses) OpenSpecDecisionPageWithResponse(ctx context.Conte
 	return ParseOpenSpecDecisionPageResponse(rsp)
 }
 
+// GetSpecTraceabilityWithResponse Get reverse specification traceability graph (linked tasks, current-revision scenario status, historical checks, and commits)
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/v1/specs/{slug}/traceability (the `GetSpecTraceability` operationId).
+func (c *ClientWithResponses) GetSpecTraceabilityWithResponse(ctx context.Context, slug string, params *GetSpecTraceabilityParams, reqEditors ...RequestEditorFn) (*GetSpecTraceabilityResponse, error) {
+	rsp, err := c.GetSpecTraceability(ctx, slug, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetSpecTraceabilityResponse(rsp)
+}
+
 // ListTasksWithResponse List team tasks with optional status, phase, assignee, spec, and search filters
 //
 // Returns a wrapper object for the known response body format(s).
@@ -19678,6 +20710,84 @@ func (c *ClientWithResponses) PostTaskMessageWithResponse(ctx context.Context, i
 	return ParsePostTaskMessageResponse(rsp)
 }
 
+// RecordTaskScenarioEvidenceWithBodyWithResponse Record revision-pinned verification evidence for an OpenSpec scenario
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/tasks/{id}/scenario-evidence (the `RecordTaskScenarioEvidence` operationId).
+func (c *ClientWithResponses) RecordTaskScenarioEvidenceWithBodyWithResponse(ctx context.Context, id openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RecordTaskScenarioEvidenceResponse, error) {
+	rsp, err := c.RecordTaskScenarioEvidenceWithBody(ctx, id, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRecordTaskScenarioEvidenceResponse(rsp)
+}
+
+// RecordTaskScenarioEvidenceWithResponse Record revision-pinned verification evidence for an OpenSpec scenario
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/tasks/{id}/scenario-evidence (the `RecordTaskScenarioEvidence` operationId).
+func (c *ClientWithResponses) RecordTaskScenarioEvidenceWithResponse(ctx context.Context, id openapi_types.UUID, body RecordTaskScenarioEvidenceJSONRequestBody, reqEditors ...RequestEditorFn) (*RecordTaskScenarioEvidenceResponse, error) {
+	rsp, err := c.RecordTaskScenarioEvidence(ctx, id, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRecordTaskScenarioEvidenceResponse(rsp)
+}
+
+// ListTaskSpecLinksWithResponse List verified specification revision links for a task (or legacy gap with title suggestions)
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/v1/tasks/{id}/spec-links (the `ListTaskSpecLinks` operationId).
+func (c *ClientWithResponses) ListTaskSpecLinksWithResponse(ctx context.Context, id openapi_types.UUID, reqEditors ...RequestEditorFn) (*ListTaskSpecLinksResponse, error) {
+	rsp, err := c.ListTaskSpecLinks(ctx, id, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListTaskSpecLinksResponse(rsp)
+}
+
+// UpsertTaskSpecLinkWithBodyWithResponse Bind or update a task-to-specification revision link (including manual linking of legacy tasks)
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/tasks/{id}/spec-links (the `UpsertTaskSpecLink` operationId).
+func (c *ClientWithResponses) UpsertTaskSpecLinkWithBodyWithResponse(ctx context.Context, id openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpsertTaskSpecLinkResponse, error) {
+	rsp, err := c.UpsertTaskSpecLinkWithBody(ctx, id, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpsertTaskSpecLinkResponse(rsp)
+}
+
+// UpsertTaskSpecLinkWithResponse Bind or update a task-to-specification revision link (including manual linking of legacy tasks)
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/tasks/{id}/spec-links (the `UpsertTaskSpecLink` operationId).
+func (c *ClientWithResponses) UpsertTaskSpecLinkWithResponse(ctx context.Context, id openapi_types.UUID, body UpsertTaskSpecLinkJSONRequestBody, reqEditors ...RequestEditorFn) (*UpsertTaskSpecLinkResponse, error) {
+	rsp, err := c.UpsertTaskSpecLink(ctx, id, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpsertTaskSpecLinkResponse(rsp)
+}
+
+// DeleteTaskSpecLinkWithResponse Remove a task-to-specification link
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with DELETE /api/v1/tasks/{id}/spec-links/{spec_id} (the `DeleteTaskSpecLink` operationId).
+func (c *ClientWithResponses) DeleteTaskSpecLinkWithResponse(ctx context.Context, id openapi_types.UUID, specId string, reqEditors ...RequestEditorFn) (*DeleteTaskSpecLinkResponse, error) {
+	rsp, err := c.DeleteTaskSpecLink(ctx, id, specId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteTaskSpecLinkResponse(rsp)
+}
+
 // SyncTaskIndexWithResponse Idempotently retry source synchronization or search indexing for a task's bound spec
 //
 // Returns a wrapper object for the known response body format(s).
@@ -19689,6 +20799,19 @@ func (c *ClientWithResponses) SyncTaskIndexWithResponse(ctx context.Context, id 
 		return nil, err
 	}
 	return ParseSyncTaskIndexResponse(rsp)
+}
+
+// GetTaskTraceabilityWithResponse Get forward task traceability graph (linked spec revisions, scenarios, historical checks, commits, and legacy gaps)
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/v1/tasks/{id}/traceability (the `GetTaskTraceability` operationId).
+func (c *ClientWithResponses) GetTaskTraceabilityWithResponse(ctx context.Context, id openapi_types.UUID, reqEditors ...RequestEditorFn) (*GetTaskTraceabilityResponse, error) {
+	rsp, err := c.GetTaskTraceability(ctx, id, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetTaskTraceabilityResponse(rsp)
 }
 
 // ReadTaskWorkflowWithResponse performs a GET /api/v1/tasks/{id}/workflow (the `ReadTaskWorkflow` operationId) request.
@@ -22790,6 +23913,39 @@ func ParseOpenSpecDecisionPageResponse(rsp *http.Response) (*OpenSpecDecisionPag
 	return response, nil
 }
 
+// ParseGetSpecTraceabilityResponse parses an HTTP response from a GetSpecTraceabilityWithResponse call
+func ParseGetSpecTraceabilityResponse(rsp *http.Response) (*GetSpecTraceabilityResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetSpecTraceabilityResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest SpecTraceability
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest ErrorModel
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseListTasksResponse parses an HTTP response from a ListTasksWithResponse call
 func ParseListTasksResponse(rsp *http.Response) (*ListTasksResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -23034,6 +24190,138 @@ func ParsePostTaskMessageResponse(rsp *http.Response) (*PostTaskMessageResponse,
 	return response, nil
 }
 
+// ParseRecordTaskScenarioEvidenceResponse parses an HTTP response from a RecordTaskScenarioEvidenceWithResponse call
+func ParseRecordTaskScenarioEvidenceResponse(rsp *http.Response) (*RecordTaskScenarioEvidenceResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RecordTaskScenarioEvidenceResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ScenarioEvidenceRecord
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest ErrorModel
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListTaskSpecLinksResponse parses an HTTP response from a ListTaskSpecLinksWithResponse call
+func ParseListTaskSpecLinksResponse(rsp *http.Response) (*ListTaskSpecLinksResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListTaskSpecLinksResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest TaskSpecLinksView
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest ErrorModel
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseUpsertTaskSpecLinkResponse parses an HTTP response from a UpsertTaskSpecLinkWithResponse call
+func ParseUpsertTaskSpecLinkResponse(rsp *http.Response) (*UpsertTaskSpecLinkResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UpsertTaskSpecLinkResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest TaskSpecLink
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest ErrorModel
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDeleteTaskSpecLinkResponse parses an HTTP response from a DeleteTaskSpecLinkWithResponse call
+func ParseDeleteTaskSpecLinkResponse(rsp *http.Response) (*DeleteTaskSpecLinkResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteTaskSpecLinkResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest DeleteTaskSpecLinkOutputBody
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest ErrorModel
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseSyncTaskIndexResponse parses an HTTP response from a SyncTaskIndexWithResponse call
 func ParseSyncTaskIndexResponse(rsp *http.Response) (*SyncTaskIndexResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -23075,6 +24363,39 @@ func ParseSyncTaskIndexResponse(rsp *http.Response) (*SyncTaskIndexResponse, err
 			headers.CacheControl = &value
 		}
 		response.Headers200 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseGetTaskTraceabilityResponse parses an HTTP response from a GetTaskTraceabilityWithResponse call
+func ParseGetTaskTraceabilityResponse(rsp *http.Response) (*GetTaskTraceabilityResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetTaskTraceabilityResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest TaskTraceability
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest ErrorModel
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
 	}
 
 	return response, nil

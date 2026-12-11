@@ -9,8 +9,10 @@ import (
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/google/uuid"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/openviking"
+	"github.com/sdd-harness/sdd-harness/internal/service"
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
 
@@ -38,10 +40,17 @@ type CreateTaskRequestInput struct {
 		ChangeSlug      string               `json:"change_slug,omitempty"`
 		Title           string               `json:"title" minLength:"1"`
 		Description     string               `json:"description,omitempty"`
+		Goal            string               `json:"goal,omitempty"`
+		ExpectedOutcome string               `json:"expected_outcome,omitempty"`
 		Status          contracts.TaskStatus `json:"status,omitempty"`
 		Phase           contracts.SDDPhase   `json:"phase,omitempty"`
 		AssigneeActorID string               `json:"assignee_actor_id,omitempty"`
 		SpecID          string               `json:"spec_id,omitempty"`
+		SpecSlug        string               `json:"spec_slug,omitempty"`
+		RequirementRefs []string             `json:"requirement_refs,omitempty"`
+		ScenarioIDs     []string             `json:"scenario_ids,omitempty"`
+		LinkRole        string               `json:"link_role,omitempty"`
+		IdempotencyKey  string               `json:"idempotency_key,omitempty"`
 		RepoID          string               `json:"repo_id,omitempty"`
 		RepoIDs         []string             `json:"repo_ids,omitempty"`
 		PinnedURIs      []string             `json:"pinned_uris,omitempty"`
@@ -175,9 +184,40 @@ func registerTaskRoutes(api huma.API, deps Dependencies) {
 		if err != nil {
 			return nil, huma.Error422UnprocessableEntity(err.Error())
 		}
+		var taskID string
+		if idemKey := strings.TrimSpace(in.Body.IdempotencyKey); idemKey != "" {
+			detID := uuid.NewSHA1(uuid.NameSpaceOID, []byte("ctx:task:idem:"+actor.ID+":"+idemKey)).String()
+			if existing, gErr := deps.Repo.GetTask(ctx, detID); gErr == nil && existing != nil {
+				return &TaskOutput{Body: *existing}, nil
+			}
+			taskID = detID
+		}
+
 		repoLinks, err := resolveTaskRepositoriesOnCreate(ctx, deps.Repo, in.Body.RepoID, in.Body.RepoIDs, in.Body.SpecID)
 		if err != nil {
 			return nil, err
+		}
+		primaryRepo := strings.TrimSpace(in.Body.RepoID)
+		if primaryRepo == "" && len(repoLinks) > 0 {
+			primaryRepo = repoLinks[0].RepoID
+		}
+
+		traceSvc := newTaskTraceabilityService(deps)
+		resolvedSpec, err := traceSvc.EnsureSpecForNewTask(ctx, service.EnsureTaskSpecInput{
+			ActorID:         actor.ID,
+			RepoName:        primaryRepo,
+			SpecID:          strings.TrimSpace(in.Body.SpecID),
+			SpecSlug:        strings.TrimSpace(in.Body.SpecSlug),
+			IdempotencyKey:  strings.TrimSpace(in.Body.IdempotencyKey),
+			ChangeSlug:      strings.TrimSpace(in.Body.ChangeSlug),
+			TicketKey:       strings.TrimSpace(in.Body.TicketKey),
+			Title:           title,
+			Description:     in.Body.Description,
+			Goal:            in.Body.Goal,
+			ExpectedOutcome: in.Body.ExpectedOutcome,
+		})
+		if err != nil {
+			return nil, mapTraceabilityError(err)
 		}
 
 		primaryRepoID := ""
@@ -189,6 +229,7 @@ func registerTaskRoutes(api huma.API, deps Dependencies) {
 		}
 
 		created, err := deps.Repo.CreateTask(ctx, store.CreateTaskInput{
+			ID:              taskID,
 			ProjectKey:      strings.TrimSpace(in.Body.ProjectKey),
 			PrimaryRepoID:   primaryRepoID,
 			TicketKey:       strings.TrimSpace(in.Body.TicketKey),
@@ -199,7 +240,7 @@ func registerTaskRoutes(api huma.API, deps Dependencies) {
 			Phase:           phase,
 			AssigneeActorID: strings.TrimSpace(in.Body.AssigneeActorID),
 			CreatedBy:       actor.ID,
-			SpecID:          strings.TrimSpace(in.Body.SpecID),
+			SpecID:          resolvedSpec.ID,
 			PinnedURIs:      pinnedURIs,
 		})
 		if errors.Is(err, contracts.ErrInvalidURLSegment) {
@@ -209,10 +250,19 @@ func registerTaskRoutes(api huma.API, deps Dependencies) {
 			return nil, huma.Error404NotFound(err.Error())
 		}
 		if errors.Is(err, store.ErrConflict) {
+			if taskID != "" {
+				if existing, gErr := deps.Repo.GetTask(ctx, taskID); gErr == nil && existing != nil {
+					return &TaskOutput{Body: *existing}, nil
+				}
+			}
 			return nil, huma.Error409Conflict("task already exists")
 		}
 		if err != nil {
 			return nil, huma.Error500InternalServerError("create task failed", err)
+		}
+
+		if _, linkErr := traceSvc.BindTaskToSpecInternal(ctx, created.ID, resolvedSpec, in.Body.RequirementRefs, in.Body.ScenarioIDs, in.Body.LinkRole); linkErr != nil {
+			return nil, mapTraceabilityError(linkErr)
 		}
 
 		if len(repoLinks) > 0 {
@@ -289,9 +339,25 @@ func registerTaskRoutes(api huma.API, deps Dependencies) {
 		}
 
 		admissions := make([]contracts.Admission, 0)
+		seenAdm := make(map[string]struct{})
+		if directAdms, err := deps.Repo.ListTaskAdmissions(ctx, task.ID, 20); err == nil {
+			for _, adm := range directAdms {
+				seenAdm[adm.ID] = struct{}{}
+				admissions = append(admissions, adm)
+			}
+		}
 		if task.SpecID != "" {
 			if adms, err := deps.Repo.ListAdmissions(ctx, task.SpecID, 20); err == nil {
-				admissions = adms
+				for _, adm := range adms {
+					if _, dup := seenAdm[adm.ID]; dup {
+						continue
+					}
+					if adm.TaskID != "" && adm.TaskID != task.ID {
+						continue
+					}
+					seenAdm[adm.ID] = struct{}{}
+					admissions = append(admissions, adm)
+				}
 			}
 		}
 
@@ -398,6 +464,8 @@ func registerTaskRoutes(api huma.API, deps Dependencies) {
 		}
 		return &TaskOutput{Body: *updated}, nil
 	})
+
+	registerTaskTraceabilityRoutes(api, deps)
 }
 
 func publishTaskExecutionReport(ctx context.Context, deps Dependencies, actor *store.Actor, task *contracts.Task, report contracts.ExecutionReport) {

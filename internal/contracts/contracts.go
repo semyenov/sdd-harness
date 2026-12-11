@@ -321,6 +321,7 @@ type CheckResult struct {
 // Admission связывает результаты детерминированной верификации с конкретной спецификацией и SHA коммита.
 type Admission struct {
 	ID           string        `json:"id"`
+	TaskID       string        `json:"task_id,omitempty"`
 	SessionID    string        `json:"session_id"`
 	ActorID      string        `json:"actor_id"`
 	RepoName     string        `json:"repo_name"`

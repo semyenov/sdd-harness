@@ -12,6 +12,7 @@ import (
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/openviking"
 	"github.com/sdd-harness/sdd-harness/internal/security"
+	"github.com/sdd-harness/sdd-harness/internal/service"
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
 
@@ -241,19 +242,39 @@ func approveProposalCore(ctx context.Context, deps Dependencies, actor *store.Ac
 	var subscriberAddresses []string
 	if approved.Kind == contracts.ProposalSpecDelta || approved.Kind == contracts.ProposalDecision {
 		taskID := strings.TrimSpace(approved.TaskUUID)
+		traceSvc := newTaskTraceabilityService(deps)
+		creatorID := strings.TrimSpace(approved.AuthorActorID)
+		if creatorID == "" {
+			creatorID = actor.ID
+		}
+		desc := sanitizedBody
+		if runes := []rune(desc); len(runes) > 8000 {
+			desc = string(runes[:8000]) + "\n..."
+		}
+		var resolvedSpec *store.SpecRecord
+		if sp, spErr := traceSvc.EnsureSpecForNewTask(ctx, service.EnsureTaskSpecInput{
+			ActorID:          creatorID,
+			RepoName:         repoName,
+			SpecID:           approved.SpecID,
+			SourceProposalID: approved.ID,
+			SourceMaterialID: mat.ID,
+			Title:            sanitizedTitle,
+			Description:      desc,
+		}); spErr == nil && sp != nil {
+			resolvedSpec = sp
+		} else if spErr != nil {
+			slog.WarnContext(ctx, "approve proposal: ensure draft spec failed", "proposal_id", approved.ID, "err", spErr)
+		}
+
 		if taskID == "" {
-			creatorID := strings.TrimSpace(approved.AuthorActorID)
-			if creatorID == "" {
-				creatorID = actor.ID
-			}
-			desc := sanitizedBody
-			if runes := []rune(desc); len(runes) > 8000 {
-				desc = string(runes[:8000]) + "\n..."
+			specID := strings.TrimSpace(approved.SpecID)
+			if resolvedSpec != nil {
+				specID = resolvedSpec.ID
 			}
 			createdTask, tErr := deps.Repo.CreateTask(ctx, store.CreateTaskInput{
 				Title:            sanitizedTitle,
 				Description:      desc,
-				SpecID:           approved.SpecID,
+				SpecID:           specID,
 				Status:           contracts.TaskStatusTodo,
 				Phase:            contracts.PhaseSpec,
 				CreatedBy:        creatorID,
@@ -262,6 +283,11 @@ func approveProposalCore(ctx context.Context, deps Dependencies, actor *store.Ac
 			if tErr == nil && createdTask != nil {
 				taskID = createdTask.ID
 				linkedTicketKey = createdTask.TicketKey
+				if resolvedSpec != nil {
+					if _, lErr := traceSvc.BindTaskToSpecInternal(ctx, createdTask.ID, resolvedSpec, nil, nil, store.TaskSpecLinkRoleImplements); lErr != nil {
+						slog.WarnContext(ctx, "approve proposal: bind task spec link failed", "proposal_id", approved.ID, "task_id", createdTask.ID, "err", lErr)
+					}
+				}
 				if repoName != "" {
 					if _, gErr := deps.Repo.GetRepository(ctx, repoName); errors.Is(gErr, store.ErrNotFound) {
 						_, _ = deps.Repo.UpsertRepository(ctx, store.RepositoryRecord{
@@ -285,6 +311,11 @@ func approveProposalCore(ctx context.Context, deps Dependencies, actor *store.Ac
 			}
 		} else if existingTask, gErr := deps.Repo.GetTask(ctx, taskID); gErr == nil && existingTask != nil {
 			linkedTicketKey = existingTask.TicketKey
+			if resolvedSpec != nil {
+				if existingLinks, lErr := deps.Repo.ListTaskSpecLinks(ctx, existingTask.ID); lErr == nil && len(existingLinks) == 0 {
+					_, _ = traceSvc.BindTaskToSpecInternal(ctx, existingTask.ID, resolvedSpec, nil, nil, store.TaskSpecLinkRoleImplements)
+				}
+			}
 		}
 
 		if taskID != "" {

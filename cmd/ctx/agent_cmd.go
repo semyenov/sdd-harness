@@ -74,6 +74,7 @@ func (c *AgentAuditExplainCmd) Run(cli *CLI) error {
 type AgentStartCmd struct {
 	Slug       string   `arg:"" help:"Название или slug фичи (например, team-web-ui)"`
 	Why        string   `required:"" help:"Краткое описание проблемы или задачи"`
+	Capability string   `name:"capability" aliases:"cap" help:"Каноническая capability OpenSpec для каркаса specs/<cap>/spec.md"`
 	Ticket     string   `help:"Необязательный ключ тикета (например SDD-9) для привязки задачи проекта"`
 	Project    string   `help:"Необязательный ключ проекта (по умолчанию имя каталога репозитория)"`
 	Wave       int      `help:"Необязательный номер волны в YAML frontmatter proposal.md"`
@@ -96,6 +97,7 @@ func (c *AgentStartCmd) Run(cli *CLI) error {
 		Repo:       c.Repo,
 		Name:       c.Slug,
 		Why:        why,
+		Capability: c.Capability,
 		Ticket:     c.Ticket,
 		Project:    c.Project,
 		Wave:       c.Wave,

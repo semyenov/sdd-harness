@@ -433,6 +433,7 @@ type Repository interface {
 	EventStreamStore
 	RepositoryRegistryStore
 	ADRStore
+	TaskSpecLinkStore
 	URLAuditStore
 }
 
@@ -449,6 +450,7 @@ var (
 	_ EventStreamStore        = (*PGStore)(nil)
 	_ RepositoryRegistryStore = (*PGStore)(nil)
 	_ ADRStore                = (*PGStore)(nil)
+	_ TaskSpecLinkStore       = (*PGStore)(nil)
 	_ URLAuditStore           = (*PGStore)(nil)
 	_ Repository              = (*PGStore)(nil)
 
@@ -463,6 +465,7 @@ var (
 	_ EventStreamStore        = (*MemoryStore)(nil)
 	_ RepositoryRegistryStore = (*MemoryStore)(nil)
 	_ ADRStore                = (*MemoryStore)(nil)
+	_ TaskSpecLinkStore       = (*MemoryStore)(nil)
 	_ URLAuditStore           = (*MemoryStore)(nil)
 	_ Repository              = (*MemoryStore)(nil)
 )
