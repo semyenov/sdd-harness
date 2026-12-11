@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"path"
@@ -177,9 +178,9 @@ func Sync(
 		toc := security.ExtractMarkdownTOC(sanitized)
 		specSlug := detectActiveSpecSlug(rel, baselineSlugs)
 
-		vikingURI := fmt.Sprintf("viking://resources/git/%s/%s", cfg.RepoName, rel)
+		vikingURI := fmt.Sprintf("viking://resources/git/%s/%s", cfg.RepoName, escapeVikingRelPath(rel))
 		if specSlug != "" {
-			vikingURI = fmt.Sprintf("viking://resources/specs/%s/%s", specSlug, path.Base(rel))
+			vikingURI = fmt.Sprintf("viking://resources/specs/%s/%s", specSlug, escapeVikingRelPath(path.Base(rel)))
 		}
 		prov := map[string]any{
 			"kind":       "git",
@@ -580,4 +581,16 @@ func resolveGitSourceLocalPath(localPath string) string {
 		return candidate
 	}
 	return trimmed
+}
+
+func escapeVikingRelPath(rel string) string {
+	cleaned := strings.TrimPrefix(path.Clean(strings.ReplaceAll(rel, "\\", "/")), "/")
+	if cleaned == "" || cleaned == "." {
+		return ""
+	}
+	parts := strings.Split(cleaned, "/")
+	for i, seg := range parts {
+		parts[i] = url.PathEscape(seg)
+	}
+	return strings.Join(parts, "/")
 }

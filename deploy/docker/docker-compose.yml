@@ -11,7 +11,11 @@ services:
       - postgres_data:/var/lib/postgresql/data
       - ./init-db.sql:/docker-entrypoint-initdb.d/01-init-db.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-sdd} -d ${POSTGRES_DB:-context_hub}"]
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U ${POSTGRES_USER:-sdd} -d ${POSTGRES_DB:-context_hub}",
+        ]
       interval: 5s
       timeout: 5s
       retries: 15
@@ -128,8 +132,7 @@ services:
       - "127.0.0.1:${CONTROL_PLANE_PORT:-8080}:8080"
     volumes:
       - ${WORK_REPOS_DIR:-../../..}:/var/lib/sdd/repos:ro
-      - ../..:/var/lib/sdd/repos/sdd-harness:ro
-      - git_mirrors:/var/lib/sdd/repos/extra:ro
+      - git_mirrors:/var/lib/sdd/extra-repos:ro
       - ${CORPORATE_CA_DIR:-./certs}:/etc/sdd/certs:ro
       - ../../dist/latest:/var/lib/ctx-downloads:ro
       - postgres_backups:/var/lib/sdd/backups

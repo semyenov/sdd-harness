@@ -52,6 +52,9 @@ func TestDryRun_IndexesCyrillicPaths(t *testing.T) {
 	for _, f := range res.Included {
 		if f.Path == relPath {
 			found = true
+			if f.VikingURI == "" || f.VikingURI == "viking://resources/git/architecture/"+relPath {
+				t.Fatalf("expected escaped VikingURI without raw spaces, got %q", f.VikingURI)
+			}
 			break
 		}
 	}

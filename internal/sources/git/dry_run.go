@@ -151,9 +151,9 @@ func DryRun(ctx context.Context, scanner *security.Scanner, cfg Config) (*DryRun
 
 		sanitized, piiStats := security.RedactPIIWithStats(rawBody)
 		specSlug := detectActiveSpecSlug(rel, baselineSlugs)
-		vikingURI := fmt.Sprintf("viking://resources/git/%s/%s", repoName, rel)
+		vikingURI := fmt.Sprintf("viking://resources/git/%s/%s", repoName, escapeVikingRelPath(rel))
 		if specSlug != "" {
-			vikingURI = fmt.Sprintf("viking://resources/specs/%s/%s", specSlug, path.Base(rel))
+			vikingURI = fmt.Sprintf("viking://resources/specs/%s/%s", specSlug, escapeVikingRelPath(path.Base(rel)))
 		}
 
 		if len(piiStats) > 0 {
