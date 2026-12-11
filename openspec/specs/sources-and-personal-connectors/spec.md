@@ -110,7 +110,7 @@
 - **AND** `openspec/specs/secret-cap/spec.md` остается в `presentPaths`, не отзывается, а в `audit_events` фиксируется fail-closed отказ `source.ingest` с `decision="deny"`
 
 ### Requirement: Восстановление возвращённых Git-спецификаций и видимость статуса superseded
-При возвращении ранее удалённого файла спецификации в дерево целевого коммита `gitsource.Sync` SHALL обработать файл обычным путём загрузки (проверка `allowlist`, `.ctxignore`, fail-closed сканирование секретов, маскирование PII), восстановить материал и открыть для `superseded` спецификации новую ревизию в статусе `draft` — в том числе если SHA-256 содержимого совпадает с прежней ревизией до отзыва. Согласование (`spec_approve`) отозванной или `superseded` ревизии MUST отклоняться с ошибкой. Страница `/specs` по умолчанию и глобальный поиск Cmd+K MUST скрывать спецификации со статусом `superseded`, тогда как вкладка `/specs?status=superseded` SHALL отображать их статус и метаданные.
+При возвращении ранее удалённого файла спецификации в дерево целевого коммита `gitsource.Sync` SHALL обработать файл обычным путём загрузки (проверка `allowlist`, `.ctxignore`, fail-closed сканирование секретов, маскирование PII), восстановить материал и открыть для `superseded` спецификации новую ревизию в статусе `draft` -- в том числе если SHA-256 содержимого совпадает с прежней ревизией до отзыва. Согласование (`spec_approve`) отозванной или `superseded` ревизии MUST отклоняться с ошибкой. Страница `/specs` по умолчанию и глобальный поиск Cmd+K MUST скрывать спецификации со статусом `superseded`, тогда как вкладка `/specs?status=superseded` SHALL отображать их статус и метаданные.
 
 #### Scenario: Восстановление удалённой спецификации с тем же SHA-256 открывает новую ревизию draft
 - **GIVEN** спецификация `(repo-a, restored-cap)` была переведена в статус `superseded` после удаления `openspec/specs/restored-cap/spec.md`
@@ -123,71 +123,71 @@
 - **THEN** попытка одобрения `superseded` ревизии отклоняется, запись отсутствует в `/specs` по умолчанию и в результатах Cmd+K
 - **AND** на вкладке `/specs?status=superseded` отображаются статус `superseded` и метаданные спецификации
 
-### Requirement: Container Mount Fallback for Git Source LocalPath
+### Requirement: Запасной путь монтирования в контейнере для `LocalPath` Git-источника
 
-When `git.Sync` receives a `Config.LocalPath` that does not exist on the local filesystem (such as a host path registered from outside Docker), it SHALL fall back to `<SDD_REPOS_DIR>/<basename>` (defaulting `SDD_REPOS_DIR` to `/var/lib/sdd/repos`) if that directory exists.
+Когда `git.Sync` получает `Config.LocalPath`, который не существует в локальной файловой системе (например, хостовый путь, зарегистрированный вне Docker), он SHALL использовать запасной путь `<SDD_REPOS_DIR>/<basename>` (где `SDD_REPOS_DIR` по умолчанию равен `/var/lib/sdd/repos`), если такой каталог существует.
 
-#### Scenario: Missing host path resolves to SDD_REPOS_DIR/<basename>
-- **GIVEN** `SDD_REPOS_DIR` pointing to a temp directory containing `sdd-harness/`
-- **WHEN** `resolveGitSourceLocalPath("/nonexistent/host/path/sdd-harness")` is called
-- **THEN** it returns `<SDD_REPOS_DIR>/sdd-harness`.
+#### Scenario: Отсутствующий хостовый путь разрешается в `SDD_REPOS_DIR/<basename>`
+- **GIVEN** переменная `SDD_REPOS_DIR` указывает на временный каталог, содержащий `sdd-harness/`
+- **WHEN** вызывается `resolveGitSourceLocalPath("/nonexistent/host/path/sdd-harness")`
+- **THEN** возвращается `<SDD_REPOS_DIR>/sdd-harness`.
 
-#### Scenario: Existing local path is returned unchanged
-- **GIVEN** an existing directory `/tmp/.../my-repo`
-- **WHEN** `resolveGitSourceLocalPath` is called with that path
-- **THEN** it returns the exact original path without consulting `SDD_REPOS_DIR`.
+#### Scenario: Существующий локальный путь возвращается без изменений
+- **GIVEN** существующий каталог `/tmp/.../my-repo`
+- **WHEN** вызывается `resolveGitSourceLocalPath` с этим путем
+- **THEN** возвращается точный исходный путь без обращения к `SDD_REPOS_DIR`.
 
-### Requirement: UTF-8 Unquoted Path Listing in Git Source Sync and Dry-Run
+### Requirement: Вывод путей UTF-8 без экранирования при синхронизации и `DryRun` Git-источника
 
-`gitsource.Sync` and `gitsource.DryRun` SHALL invoke `git -c core.quotepath=false ls-tree -r --name-only` so non-ASCII (including Cyrillic) Markdown and ADR file paths are listed and indexed without octal escaping.
+Функции `gitsource.Sync` и `gitsource.DryRun` SHALL вызывать `git -c core.quotepath=false ls-tree -r --name-only`, чтобы пути к Markdown-файлам и ADR с не-ASCII символами (включая кириллицу) перечислялись и индексировались без восьмеричного экранирования.
 
-#### Scenario: Cyrillic ADR filename is discovered by DryRun
-- **GIVEN** a git repository containing `adr/001 ADR Тестовое решение.md` committed on `main`
-- **WHEN** `gitsource.DryRun` is called with allowlist `["adr/"]`
-- **THEN** `adr/001 ADR Тестовое решение.md` is included in `ToIndex` with zero errors.
+#### Scenario: Файл ADR с кириллическим именем обнаруживается в `DryRun`
+- **GIVEN** Git-репозиторий, содержащий файл `adr/001 ADR Тестовое решение.md`, закоммиченный в ветку `main`
+- **WHEN** вызывается `gitsource.DryRun` со списком разрешений `["adr/"]`
+- **THEN** файл `adr/001 ADR Тестовое решение.md` включается в `ToIndex` с нулем ошибок.
 
-### Requirement: RFC-3986 Safe viking:// URI Construction in Git Sync
+### Requirement: Безопасное по RFC-3986 формирование `viking://` URI при Git-синхронизации
 
-`gitsource.Sync` and `gitsource.DryRun` SHALL percent-encode each `/`-separated path segment (`url.PathEscape`) when constructing `viking://` resource URIs so filenames with spaces or Cyrillic characters do not trigger `HTTP 400 INVALID_ARGUMENT` in OpenViking.
+Функции `gitsource.Sync` и `gitsource.DryRun` SHALL выполнять percent-кодирование каждого сегмента пути, разделенного `/` (`url.PathEscape`), при формировании URI ресурсов `viking://`, чтобы имена файлов с пробелами или кириллицей не вызывали `HTTP 400 INVALID_ARGUMENT` в OpenViking.
 
-#### Scenario: Filename with spaces and Cyrillic produces valid escaped VikingURI
-- **GIVEN** a committed file `adr/001 ADR Тестовое решение.md`
-- **WHEN** `gitsource.DryRun` builds its `VikingURI`
-- **THEN** the resulting `VikingURI` contains no raw spaces and preserves `/` segment separators.
+#### Scenario: Имя файла с пробелами и кириллицей формирует валидный экранированный `VikingURI`
+- **GIVEN** закоммиченный файл `adr/001 ADR Тестовое решение.md`
+- **WHEN** `gitsource.DryRun` формирует его `VikingURI`
+- **THEN** итоговый `VikingURI` не содержит неэкранированных пробелов и сохраняет разделители сегментов `/`.
 
-### Requirement: OpenViking batch resource publishing compatibility
+### Requirement: Совместимость пакетной публикации ресурсов с OpenViking
 
-`openviking.Client.BatchPutResources` MUST resolve `root_uri="viking://resources"` to each operation group's first subdirectory under `viking://resources/` (and ensure that directory exists) before invoking `sdk.BatchWrite`, so OpenViking `_validate_batch_root` accepts the request.
+Метод `openviking.Client.BatchPutResources` MUST разрешать `root_uri="viking://resources"` в первый подкаталог под `viking://resources/` для каждой группы операций (и гарантировать существование этого каталога) перед вызовом `sdk.BatchWrite`, чтобы проверка OpenViking `_validate_batch_root` принимала запрос.
 
-#### Scenario: BatchPutResources resolves top-level resources root to subdirectory root
+#### Scenario: `BatchPutResources` разрешает корневой `resources` в корень подкаталога
 
-- **GIVEN** a `BatchResource` with URI `viking://resources/architecture/adr/ADR-0001.md`
-- **WHEN** `Client.BatchPutResources` is called with `rootURI = "viking://resources"`
-- **THEN** `Client.BatchPutResources` ensures `viking://resources/architecture` exists and sends `root_uri: "viking://resources/architecture"` in `POST /api/v1/content/batch-write`
-- **AND** `BatchPutResources` returns `nil` on HTTP 200
+- **GIVEN** `BatchResource` с URI `viking://resources/architecture/adr/ADR-0001.md`
+- **WHEN** вызывается `Client.BatchPutResources` с `rootURI = "viking://resources"`
+- **THEN** `Client.BatchPutResources` гарантирует существование `viking://resources/architecture` и отправляет `root_uri: "viking://resources/architecture"` в `POST /api/v1/content/batch-write`
+- **AND** `BatchPutResources` возвращает `nil` при HTTP `200`
 
-### Requirement: Fail-Closed Secret Scanning and PII Redaction for Connector Titles
-`confluence.Sync` (`internal/sources/confluence/client.go`) and `jobs.RunConnectorTriggerIngest` (`internal/jobs/connectors_worker.go`) MUST pass item titles (`p.Title` and `it.title`) through `scanner.SanitizeForIngestion` and `security.RedactPII` prior to persistence or publication. If a secret is detected in a title, ingestion MUST fail closed by incrementing the blocked-secret counter, recording a `decision="deny"` `AuditEvent` with only the `RuleID` and safe path/key (never the raw title), and skipping persistence/publication. When no secret is found, only the PII-redacted title SHALL be stored in materials, proposals, events, directory overviews, and OpenViking publication batches.
+### Requirement: Fail-closed сканирование секретов и маскирование PII для заголовков коннекторов
+Функции `confluence.Sync` (`internal/sources/confluence/client.go`) и `jobs.RunConnectorTriggerIngest` (`internal/jobs/connectors_worker.go`) MUST пропускать заголовки элементов (`p.Title` и `it.title`) через `scanner.SanitizeForIngestion` и `security.RedactPII` до сохранения или публикации. Если в заголовке обнаружен секрет, загрузка MUST завершаться в режиме fail-closed: увеличивать счетчик заблокированных секретов, записывать `AuditEvent` с `decision="deny"`, содержащий только `RuleID` и безопасный путь/ключ (никогда сырой заголовок), и пропускать сохранение и публикацию. Если секрет не обнаружен, в материалах, предложениях, событиях, обзорах каталогов и пакетах публикации OpenViking SHALL сохраняться только заголовок с замаскированным PII.
 
-#### Scenario: Confluence page title PII is redacted and secret in title is blocked fail-closed
-- **GIVEN** Confluence DC returns one page whose title contains a personal email address and a Russian phone number, and a second page whose title contains a private key or bearer credential
-- **WHEN** `confluence.Sync` executes with an active `security.Scanner`
-- **THEN** the first page is stored and published with `[REDACTED:EMAIL]` and `[REDACTED:PHONE]` in `Material.Title`, `EventSummary`, `DirectoryEntry.Title`, and `BatchResource.Title` (without raw PII)
-- **AND** the second page is blocked fail-closed with `BlockedSecret == 1`, a `deny` audit event, and zero persisted material or OpenViking write
+#### Scenario: В заголовке страницы Confluence маскируется PII, а секрет блокируется fail-closed
+- **GIVEN** Confluence DC возвращает одну страницу, заголовок которой содержит личный email-адрес и российский номер телефона, и вторую страницу, заголовок которой содержит приватный ключ или Bearer-учетные данные
+- **WHEN** выполняется `confluence.Sync` с активным `security.Scanner`
+- **THEN** первая страница сохраняется и публикуется с `[REDACTED:EMAIL]` и `[REDACTED:PHONE]` в `Material.Title`, `EventSummary`, `DirectoryEntry.Title` и `BatchResource.Title` (без сырого PII)
+- **AND** вторая страница блокируется в режиме fail-closed с `BlockedSecret == 1`, событием аудита `deny` и нулем записей материала или в OpenViking
 
-#### Scenario: Connector trigger ingest redacts PII and blocks secrets in proposal titles
-- **GIVEN** `RunConnectorTriggerIngest` receives one item with an email address in `it.title` and one item with a secret token in `it.title` (and clean markdown bodies)
-- **WHEN** `RunConnectorTriggerIngest` processes both items
-- **THEN** the first item creates a proposal whose title contains `[REDACTED:EMAIL]` and no raw email
-- **AND** the second item is blocked fail-closed (`BlockedSecrets == 1`), emits a `connector.ingest` `deny` audit event, and does not create a proposal
+#### Scenario: Загрузка по триггеру коннектора маскирует PII и блокирует секреты в заголовках предложений
+- **GIVEN** `RunConnectorTriggerIngest` получает один элемент с email-адресом в `it.title` и один элемент с секретным токеном в `it.title` (и чистыми Markdown-телами)
+- **WHEN** `RunConnectorTriggerIngest` обрабатывает оба элемента
+- **THEN** первый элемент создает предложение, чей заголовок содержит `[REDACTED:EMAIL]` без сырого email
+- **AND** второй элемент блокируется в режиме fail-closed (`BlockedSecrets == 1`), создает событие аудита `connector.ingest` с `deny` и не создает предложение
 
-### Requirement: Unique Job Deduplication for Scheduled `SyncAllArgs`
-`jobs.SyncAllArgs` (`internal/jobs/sync_worker.go`) SHALL implement `InsertOpts() river.InsertOpts` with `UniqueOpts` (`ByPeriod > 0`) and bounded `MaxAttempts`, ensuring concurrent or multi-replica scheduled `source_sync_all` enqueues collapse cleanly in River.
+### Requirement: Дедупликация уникальных задач для запланированного `SyncAllArgs`
+Тип `jobs.SyncAllArgs` (`internal/jobs/sync_worker.go`) SHALL реализовывать `InsertOpts() river.InsertOpts` с `UniqueOpts` (`ByPeriod > 0`) и ограниченным `MaxAttempts`, гарантируя корректное схлопывание в River конкурентных или многорепличных запланированных постановок `source_sync_all`.
 
-#### Scenario: `SyncAllArgs` defines River uniqueness window
-- **GIVEN** `jobs.SyncAllArgs{}`
-- **WHEN** `InsertOpts()` is called on `SyncAllArgs`
-- **THEN** the returned `river.InsertOpts` specifies `UniqueOpts.ByPeriod > 0` and `MaxAttempts > 0`
+#### Scenario: `SyncAllArgs` задает окно уникальности River
+- **GIVEN** экземпляр `jobs.SyncAllArgs{}`
+- **WHEN** вызывается `InsertOpts()` на `SyncAllArgs`
+- **THEN** возвращенный `river.InsertOpts` задает `UniqueOpts.ByPeriod > 0` и `MaxAttempts > 0`
 
 ### Requirement: Пагинация пространств Confluence Data Center с ограничением объема и защитой ссылок
 Метод `confluence.Client.FetchSpacePages` SHALL выполнять последовательную пагинацию по `_links.next` для `GET /rest/api/content`, используя ограниченный размер одной HTTP-страницы (`PageSize`, по умолчанию `50`, не более `200`). При `MaxPages <= 0` клиент MUST обойти все доступные страницы пространства до отсутствия `_links.next` или пустого списка `results`; при `MaxPages > 0` клиент MUST вернуть не более `MaxPages` страниц и прекратить дальнейшие запросы по достижении лимита. Разрешение `_links.next` MUST поддерживать `BaseURL` с context-path (не теряя и не дублируя префикс пути), сохранять параметр `expand=body.view,body.storage,version,space` и дедуплицировать повторяющиеся `Page.ID` в рамках прохода. Клиент MUST работать в режиме fail-closed при нарушении инвариантов пагинации: абсолютная ссылка `_links.next` на иной хост или схему относительно `BaseURL` MUST отклоняться ошибкой без отправки HTTP-запроса и заголовка `Authorization`, а повторно встреченный URL `_links.next` MUST прерывать обход ошибкой обнаружения цикла.

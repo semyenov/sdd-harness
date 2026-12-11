@@ -1,4 +1,4 @@
-# Capability: web-ui-and-design-system
+# Возможность: web-ui-and-design-system
 
 Серверный веб-интерфейс и дизайн-система CTX Hub реализуются исключительно на чистом Go SSR с встроенными статическими ассетами, строгим CSP и единой визуальной грамматикой для списковых и детальных страниц. Спецификация фиксирует актуальные инварианты верстки, палитры, компактного хрома, 3-поясных карточек `.tg-ucard` и прогрессивных клиентских взаимодействий.
 
@@ -65,92 +65,92 @@
 - **WHEN** пользователь запрашивает `/inbox`, `/api/v1/ui/search?q=spec`, `ui_enhance.js` и `styles.css`
 - **THEN** HTML содержит `<dialog id="tg-cmdk">`, `#tg-sse-toast`, `data-stream-epoch` и `data-stream-cursor`; `/api/v1/ui/search` возвращает JSON с `Cache-Control: no-store` и соблюдением ACL; `ui_enhance.js` содержит карту переходов `g` (`i/t/a/p/s/r/e/m`), обработчики `j`/`k` и заголовок `Recovery-Version: recovery.v1`; `styles.css` содержит `@media (max-width: 640px)` с горизонтальной прокруткой `.tg-topnav-links`.
 
-### Requirement: Bounded TOC scroll inside sticky detail aside
-The desktop Table of Contents (`TOCDesktop`) inside the sticky right aside of detail pages (`/tasks/{id}`, `/specs/{slug}`, `/pages/{id}`, `/reviews/{id}`) MUST scroll its heading list internally within a bounded max-height so the bottom border and last heading of the TOC card are never clipped by the viewport edge.
+### Requirement: Ограниченная прокрутка оглавления внутри липкого сайдбара детальной страницы
+Десктопное оглавление (`TOCDesktop`) внутри липкого правого сайдбара детальных страниц (`/tasks/{id}`, `/specs/{slug}`, `/pages/{id}`, `/reviews/{id}`) MUST прокручивать список заголовков внутри ограниченной максимальной высоты, чтобы нижняя рамка и последний заголовок карточки оглавления никогда не обрезались краем окна просмотра.
 
-#### Scenario: Long document TOC renders with internal scroll container
-- GIVEN an authenticated user opens a detail page with a multi-heading Table of Contents
-- WHEN the page renders `TOCDesktop`
-- THEN the TOC list `<ul>` MUST include internal vertical scrolling classes (`overflow-y-auto`) and a bounded `max-h-*` class, and the sticky `<aside>` MUST include bottom padding (`pb-4`)
+#### Scenario: Длинное оглавление документа рендерится с внутренним контейнером прокрутки
+- **GIVEN** авторизованный пользователь открывает детальную страницу с оглавлением из множества заголовков
+- **WHEN** страница рендерит `TOCDesktop`
+- **THEN** список оглавления `<ul>` MUST включать классы внутренней вертикальной прокрутки (`overflow-y-auto`) и ограниченной высоты `max-h-*`, а липкий `<aside>` MUST включать нижний отступ (`pb-4`)
 
-### Requirement: HTMX Idiomorph DOM morphing for live regions
-List and live-refresh regions served by CTX Hub MUST load the vendored `idiomorph-ext.min.js` asset and declare `hx-ext="morph"` on the app shell so HTMX updates preserve focus and scroll state without full DOM replacement flicker.
+### Requirement: DOM-морфинг HTMX Idiomorph для живых областей
+Списковые и динамически обновляемые области, отдаваемые CTX Hub, MUST загружать встроенный ассет `idiomorph-ext.min.js` и объявлять `hx-ext="morph"` на оболочке приложения, чтобы обновления HTMX сохраняли фокус и позицию прокрутки без мерцания от полной замены DOM.
 
-#### Scenario: Authenticated shell enables Idiomorph extension
-- GIVEN an authenticated user loads `/inbox`, `/tasks`, `/specs`, or `/agents`
-- WHEN the SSR HTML is returned
-- THEN the document MUST include the versioned `idiomorph` script asset and `hx-ext="morph"` on `main.tg-shell`
+#### Scenario: Авторизованная оболочка включает расширение Idiomorph
+- **GIVEN** авторизованный пользователь загружает `/inbox`, `/tasks`, `/specs` или `/agents`
+- **WHEN** возвращается SSR HTML
+- **THEN** документ MUST включать версионированный скрипт-ассет `idiomorph` и атрибут `hx-ext="morph"` на `main.tg-shell`
 
-### Requirement: Unified High-Contrast Tooltip System With Keyboard Hints
-The CTX Hub Web UI MUST provide a single floating tooltip layer (`#tg-tooltip`) with high-contrast light/dark styling, a directional pointer arrow, optional keyboard shortcut pills (`data-tooltip-kbd`), hover-delay smoothing, and automatic promotion of native `title` attributes so tooltips are consistent and never clipped by `overflow: hidden` containers.
+### Requirement: Единая высококонтрастная система всплывающих подсказок с клавиатурными хоткеями
+Веб-интерфейс CTX Hub MUST предоставлять единый плавающий слой подсказок (`#tg-tooltip`) с высококонтрастным оформлением для светлой и темной тем, направленной стрелкой-указателем, опциональными пилюлями горячих клавиш (`data-tooltip-kbd`), сглаживанием задержки наведения и автоматическим преобразованием нативных атрибутов `title`, чтобы подсказки выглядели единообразно и никогда не обрезались контейнерами с `overflow: hidden`.
 
-#### Scenario: Interactive controls render custom tooltip attributes
-- GIVEN an authenticated user loads `/inbox`, `/tasks`, `/agents`, or `/architecture`
-- WHEN the SSR HTML and `ui_enhance.js` are served
-- THEN header controls, sidebar actions, and C4 zoom controls MUST include `data-tooltip` attributes and `ui_enhance.js` MUST support `data-tooltip-kbd` rendering and `data-placement` flipping without inline event handlers.
+#### Scenario: Интерактивные элементы управления рендерят кастомные атрибуты подсказок
+- **GIVEN** авторизованный пользователь загружает `/inbox`, `/tasks`, `/agents` или `/architecture`
+- **WHEN** отдаются SSR HTML и `ui_enhance.js`
+- **THEN** элементы управления в шапке, действия в сайдбаре и элементы масштабирования C4 MUST включать атрибуты `data-tooltip`, а `ui_enhance.js` MUST поддерживать рендеринг `data-tooltip-kbd` и переворот `data-placement` без inline-обработчиков событий.
 
-### Requirement: Unified Proposal Detail Page
-CTX Hub MUST serve an authenticated 2-column detail page at `GET /proposals/{id}` matching `/tasks/{id}` and `/specs/{slug}` with full rendered Markdown content, table of contents, and a right-hand Passport card displaying status, kind, author, SHA-256, and approval controls.
+### Requirement: Унифицированная детальная страница предложения
+CTX Hub MUST отдавать авторизованную двухколоночную детальную страницу по адресу `GET /proposals/{id}`, согласованную с `/tasks/{id}` и `/specs/{slug}`, с полным отрендеренным содержимым Markdown, оглавлением и правой карточкой паспорта, отображающей статус, тип, автора, SHA-256 и элементы управления утверждением.
 
-#### Scenario: Authenticated user opens a proposal detail page
-- GIVEN an existing proposal in CTX Hub
-- WHEN an authenticated user requests `GET /proposals/{id}`
-- THEN CTX Hub MUST return HTTP 200 HTML containing the proposal title, rendered Markdown body, Passport sidebar metadata, and breadcrumb navigation back to `/proposals`.
+#### Scenario: Авторизованный пользователь открывает детальную страницу предложения
+- **GIVEN** существующее предложение в CTX Hub
+- **WHEN** авторизованный пользователь запрашивает `GET /proposals/{id}`
+- **THEN** CTX Hub MUST вернуть HTTP 200 HTML, содержащий заголовок предложения, отрендеренное тело Markdown, метаданные паспорта в сайдбаре и хлебные крошки для возврата в `/proposals`.
 
-### Requirement: Uniform Tasks and Proposals List and Detail Chrome
-`/tasks`, `/proposals`, `/tasks/{id}`, and `/proposals/{id}` MUST share uniform `h-8` filter tab heights, centered zero-states without `border-dashed`, single top-bar breadcrumbs, and consistent right-sidebar passport dividers and copy-link actions.
+### Requirement: Единый хром списков и детальных страниц задач и предложений
+`/tasks`, `/proposals`, `/tasks/{id}` и `/proposals/{id}` MUST разделять единую высоту вкладок фильтра `h-8`, центрированные пустые состояния без `border-dashed`, единые хлебные крошки в верхней панели и согласованные разделители паспорта в правом сайдбаре с действиями копирования ссылки.
 
-#### Scenario: Tasks and proposals render uniform chrome
-- GIVEN an authenticated user opens `/tasks`, `/proposals`, `/tasks/{id}`, or `/proposals/{id}`
-- WHEN the SSR HTML is rendered
-- THEN filter tabs MUST use `h-8`, empty states MUST use the centered zero-state without `border-dashed`, and detail sidebars MUST include the `Скопировать ссылку` action.
+#### Scenario: Задачи и предложения рендерят единый хром
+- **GIVEN** авторизованный пользователь открывает `/tasks`, `/proposals`, `/tasks/{id}` или `/proposals/{id}`
+- **WHEN** рендерится SSR HTML
+- **THEN** вкладки фильтра MUST использовать `h-8`, пустые состояния MUST использовать центрированное пустое состояние без `border-dashed`, а сайдбары детальных страниц MUST включать действие `Скопировать ссылку`.
 
-### Requirement: Canonical Full URLs for All Web UI Detail Pages
+### Requirement: Канонические полные URL для всех детальных страниц Web UI
 
-All browser-facing detail pages MUST use full canonical resource prefixes (`/tasks/{id}`, `/specs/{slug}`, `/pages/{id}`, `/reviews/{id}`, `/proposals/{id}`), and legacy single-letter short routes (`/t/{id}`, `/s/{slug}`, `/p/{id}`, `/r/{id}`) MUST NOT be registered on the router.
+Все браузерные детальные страницы MUST использовать полные канонические префиксы ресурсов (`/tasks/{id}`, `/specs/{slug}`, `/pages/{id}`, `/reviews/{id}`, `/proposals/{id}`), а устаревшие однобуквенные короткие маршруты (`/t/{id}`, `/s/{slug}`, `/p/{id}`, `/r/{id}`) MUST NOT регистрироваться в маршрутизаторе.
 
-#### Scenario: Canonical detail routes serve SSR pages and legacy short routes return 404
+#### Scenario: Канонические детальные маршруты отдают SSR-страницы, а устаревшие короткие маршруты возвращают 404
 
-- **WHEN** an authenticated user requests `/tasks/{id}`, `/specs/{slug}`, `/pages/{id}`, `/reviews/{id}`, or `/proposals/{id}`
-- **THEN** the server responds with `200 OK` and renders the corresponding SSR detail page with canonical links
-- **AND** requests to removed legacy short routes (`/t/{id}`, `/s/{slug}`, `/p/{id}`, `/r/{id}`) return `404 Not Found`.
+- **WHEN** авторизованный пользователь запрашивает `/tasks/{id}`, `/specs/{slug}`, `/pages/{id}`, `/reviews/{id}` или `/proposals/{id}`
+- **THEN** сервер отвечает `200 OK` и рендерит соответствующую SSR детальную страницу с каноническими ссылками
+- **AND** запросы к удаленным устаревшим коротким маршрутам (`/t/{id}`, `/s/{slug}`, `/p/{id}`, `/r/{id}`) возвращают `404 Not Found`.
 
-#### Scenario: Generated links across Web UI, API responses, and CLI use canonical full URLs
+#### Scenario: Генерируемые ссылки в Web UI, ответах API и CLI используют канонические полные URL
 
-- **WHEN** the server renders HTML lists, SVG diagrams, search results, notifications, or API path fields (`thread_path`, `message_path`, `page_path`), or the CLI prints links to tasks, specs, pages, or reviews
-- **THEN** all generated links use `/tasks/{id}`, `/specs/{slug}`, `/pages/{id}`, and `/reviews/{id}` without single-letter prefixes.
+- **WHEN** сервер рендерит HTML-списки, SVG-диаграммы, результаты поиска, уведомления или поля путей API (`thread_path`, `message_path`, `page_path`), либо CLI выводит ссылки на задачи, спецификации, страницы или согласования
+- **THEN** все сгенерированные ссылки используют `/tasks/{id}`, `/specs/{slug}`, `/pages/{id}` и `/reviews/{id}` без однобуквенных префиксов.
 
-### Requirement: Styled HTML Error Pages for Browser Routes
-The Web UI SHALL render styled, theme-aware, CSP-compliant HTML error pages for HTTP 4xx and 5xx errors on browser routes (including unknown routes, missing resources, forbidden actions, method not allowed, and server errors), while preserving the exact HTTP status code.
+### Requirement: Стилизованные HTML-страницы ошибок для браузерных маршрутов
+Web UI SHALL рендерить стилизованные HTML-страницы ошибок с поддержкой тем и соблюдением CSP для ошибок HTTP 4xx и 5xx на браузерных маршрутах (включая неизвестные маршруты, отсутствующие ресурсы, запрещенные действия, недопустимый метод и серверные ошибки), сохраняя точный код статуса HTTP.
 
-#### Scenario: Unknown browser route returns styled 404 HTML page
-- **WHEN** a browser requests an unknown route such as `/nonexistent` or `/t/some-task-id`
-- **THEN** the server responds with HTTP status `404` and `Content-Type: text/html; charset=utf-8`
-- **AND** the HTML contains the `404` status code, a Russian heading and explanation, and navigation links to `/inbox` and `/tasks`
-- **AND** the response sets a strict `Content-Security-Policy` header and contains no inline `style=` attributes and no `http://` URLs
+#### Scenario: Неизвестный браузерный маршрут возвращает стилизованную HTML-страницу 404
+- **WHEN** браузер запрашивает неизвестный маршрут, такой как `/nonexistent` или `/t/some-task-id`
+- **THEN** сервер отвечает со статусом HTTP `404` и `Content-Type: text/html; charset=utf-8`
+- **AND** HTML содержит код статуса `404`, заголовок и пояснение на русском языке, а также ссылки навигации на `/inbox` и `/tasks`
+- **AND** ответ устанавливает строгий заголовок `Content-Security-Policy` и не содержит inline-атрибутов `style=` и URL `http://`
 
-#### Scenario: Missing browser resource returns styled 404 HTML page
-- **WHEN** an authenticated browser requests a missing resource such as `/tasks/<missing-id>`, `/proposals/<missing-id>`, `/specs/<missing-slug>`, `/pages/<missing-id>`, or `/reviews/<missing-id>`
-- **THEN** the server responds with HTTP status `404` and `Content-Type: text/html; charset=utf-8`
-- **AND** the HTML renders inside the authenticated top navigation shell with links to `/inbox` and `/tasks`
+#### Scenario: Отсутствующий браузерный ресурс возвращает стилизованную HTML-страницу 404
+- **WHEN** авторизованный браузер запрашивает отсутствующий ресурс, такой как `/tasks/<missing-id>`, `/proposals/<missing-id>`, `/specs/<missing-slug>`, `/pages/<missing-id>` или `/reviews/<missing-id>`
+- **THEN** сервер отвечает со статусом HTTP `404` и `Content-Type: text/html; charset=utf-8`
+- **AND** HTML рендерится внутри авторизованной верхней навигационной оболочки со ссылками на `/inbox` и `/tasks`
 
-#### Scenario: Forbidden browser action returns styled 403 HTML page
-- **WHEN** a browser request is rejected with HTTP `403` (for example, viewer role attempting a restricted action or non-admin submitting a team management form)
-- **THEN** the server responds with HTTP status `403` and `Content-Type: text/html; charset=utf-8`
-- **AND** the HTML displays the `403` status code and a clear Russian explanation
+#### Scenario: Запрещенное браузерное действие возвращает стилизованную HTML-страницу 403
+- **WHEN** браузерный запрос отклоняется с HTTP `403` (например, роль наблюдателя пытается выполнить ограниченное действие или не-администратор отправляет форму управления командой)
+- **THEN** сервер отвечает со статусом HTTP `403` и `Content-Type: text/html; charset=utf-8`
+- **AND** HTML отображает код статуса `403` и понятное пояснение на русском языке
 
-#### Scenario: Server error on browser route returns styled 500 HTML page
-- **WHEN** a browser route encounters an internal server error (`500`)
-- **THEN** the server responds with HTTP status `500` and `Content-Type: text/html; charset=utf-8`
-- **AND** the HTML renders a standalone centered error card without requiring database queries for the navigation shell
+#### Scenario: Серверная ошибка на браузерном маршруте возвращает стилизованную HTML-страницу 500
+- **WHEN** браузерный маршрут сталкивается с внутренней серверной ошибкой (`500`)
+- **THEN** сервер отвечает со статусом HTTP `500` и `Content-Type: text/html; charset=utf-8`
+- **AND** HTML рендерит автономную центрированную карточку ошибки без необходимости запросов к базе данных для навигационной оболочки
 
-#### Scenario: API routes and JSON clients continue receiving JSON errors
-- **WHEN** a client requests an unknown `/api/...` route or sends `Accept: application/json` to a missing route
-- **THEN** the server responds with HTTP status `404` and a JSON `Content-Type` (`application/problem+json` or `application/json`)
-- **AND** the response body is valid JSON rather than HTML
+#### Scenario: Маршруты API и JSON-клиенты продолжают получать ошибки в формате JSON
+- **WHEN** клиент запрашивает неизвестный маршрут `/api/...` или отправляет `Accept: application/json` на отсутствующий маршрут
+- **THEN** сервер отвечает со статусом HTTP `404` и JSON `Content-Type` (`application/problem+json` или `application/json`)
+- **AND** тело ответа является валидным JSON, а не HTML
 
 ### Requirement: Единая хронологическая лента чата в `/tasks/{id}` с компактными чекпоинтами
-Страница задачи `/tasks/{id}` MUST отображать документы/чекпоинты (`ActionPage`) и сообщения переписки (`TaskMessage`) в единой хронологической ленте чата `#task-messages`, отсортированной по `CreatedAt` по возрастанию. Чекпоинты MUST рендериться как компактные чат-элементы с бейджем уровня гейта (`L0`–`L3`), автором и бейджем роли/агента, временем, заголовком, статусом ответа, одной строкой итога решения (если ответ записан или чекпоинт закрыт) и прямой ссылкой `Открыть ->` на `/pages/{id}`, без инлайн-раскрытия полного текста документа в треде. Вкладки `Все` (`view=all`), `Документы и решения` (`view=docs`) и `Переписка` (`view=messages`) MUST фильтровать эту единую ленту с сохранением ACL и строгого CSP.
+Страница задачи `/tasks/{id}` MUST отображать документы/чекпоинты (`ActionPage`) и сообщения переписки (`TaskMessage`) в единой хронологической ленте чата `#task-messages`, отсортированной по `CreatedAt` по возрастанию. Чекпоинты MUST рендериться как компактные чат-элементы с бейджем уровня гейта (`L0`-`L3`), автором и бейджем роли/агента, временем, заголовком, статусом ответа, одной строкой итога решения (если ответ записан или чекпоинт закрыт) и прямой ссылкой `Открыть ->` на `/pages/{id}`, без инлайн-раскрытия полного текста документа в треде. Вкладки `Все` (`view=all`), `Документы и решения` (`view=docs`) и `Переписка` (`view=messages`) MUST фильтровать эту единую ленту с сохранением ACL и строгого CSP.
 
 #### Scenario: Хронологический порядок сообщений и чекпоинтов в view=all
 - **GIVEN** в задаче есть сообщение `M1` (T+1m), чекпоинт `P1` (T+2m) и сообщение `M2` (T+3m)
@@ -165,33 +165,33 @@ The Web UI SHALL render styled, theme-aware, CSP-compliant HTML error pages for 
 - **WHEN** пользователь открывает `/tasks/{id}?view=messages`
 - **THEN** лента отображает только сообщения переписки и не отображает карточки чекпоинтов или передачи задачи
 
-### Requirement: Fast triage navigation and inline decisions for proposals
+### Requirement: Быстрая навигация триажа и встроенные решения для предложений
 
-The `/proposals` list and `/proposals/{id}` detail page SHALL support direct navigation into decision-making and inline approval/rejection for `pending` proposals without requiring an intermediate action page creation step.
+Список `/proposals` и детальная страница `/proposals/{id}` SHALL поддерживать прямую навигацию к принятию решений и встроенное утверждение/отклонение для предложений в статусе `pending` без необходимости промежуточного шага создания страницы действия.
 
-#### Scenario: Pending proposal title in /proposals links directly to open decision page
-- **WHEN** an authenticated user views `/proposals` and a `pending` proposal has an open approval action page `/pages/{page_id}`
-- **THEN** the proposal title link points directly to `/pages/{page_id}`.
+#### Scenario: Заголовок ожидающего предложения в /proposals ведет напрямую на открытую страницу решения
+- **WHEN** авторизованный пользователь просматривает `/proposals` и у предложения в статусе `pending` есть открытая страница действия для утверждения `/pages/{page_id}`
+- **THEN** ссылка заголовка предложения указывает напрямую на `/pages/{page_id}`.
 
-#### Scenario: Pending proposal title in /proposals links to inline decision anchor when no action page exists
-- **WHEN** an authenticated user views `/proposals` and a `pending` proposal does not have an open approval action page
-- **THEN** the proposal title link points to `/proposals/{id}#decision`.
+#### Scenario: Заголовок ожидающего предложения в /proposals ведет к якорю встроенного решения при отсутствии страницы действия
+- **WHEN** авторизованный пользователь просматривает `/proposals` и у предложения в статусе `pending` нет открытой страницы действия для утверждения
+- **THEN** ссылка заголовка предложения указывает на `/proposals/{id}#decision`.
 
-#### Scenario: Approved or rejected proposal title in /proposals links to detail page
-- **WHEN** an authenticated user views `/proposals` and a proposal has status `approved` or `rejected`
-- **THEN** the proposal title link points to `/proposals/{id}`.
+#### Scenario: Заголовок утвержденного или отклоненного предложения в /proposals ведет на детальную страницу
+- **WHEN** авторизованный пользователь просматривает `/proposals` и предложение имеет статус `approved` или `rejected`
+- **THEN** ссылка заголовка предложения указывает на `/proposals/{id}`.
 
-#### Scenario: Inline approve from /proposals or /proposals/{id} succeeds with valid CSRF and SHA-256
-- **WHEN** an admin with a valid cookie session submits `POST /proposals/{id}/approve` with matching `csrf_token` and `blob_sha256`
-- **THEN** the server approves the proposal via `approveProposalCore` and redirects (`303 See Other`) to the requested safe local `/proposals` or `/proposals/{id}` URL.
+#### Scenario: Встроенное утверждение из /proposals или /proposals/{id} выполняется успешно с валидными CSRF и SHA-256
+- **WHEN** администратор с валидной cookie-сессией отправляет `POST /proposals/{id}/approve` с совпадающими `csrf_token` и `blob_sha256`
+- **THEN** сервер утверждает предложение через `approveProposalCore` и перенаправляет (`303 See Other`) на запрошенный безопасный локальный URL `/proposals` или `/proposals/{id}`.
 
-#### Scenario: Inline reject from /proposals/{id} succeeds with valid CSRF and SHA-256
-- **WHEN** an admin with a valid cookie session submits `POST /proposals/{id}/reject` with matching `csrf_token`, `blob_sha256`, and optional `reason`
-- **THEN** the server rejects the proposal via `rejectProposalCore` and redirects (`303 See Other`) to `/proposals/{id}`.
+#### Scenario: Встроенное отклонение из /proposals/{id} выполняется успешно с валидными CSRF и SHA-256
+- **WHEN** администратор с валидной cookie-сессией отправляет `POST /proposals/{id}/reject` с совпадающими `csrf_token`, `blob_sha256` и опциональным полем `reason`
+- **THEN** сервер отклоняет предложение через `rejectProposalCore` и перенаправляет (`303 See Other`) на `/proposals/{id}`.
 
-#### Scenario: Inline approve rejects mismatched SHA-256 or invalid CSRF
-- **WHEN** a client submits `POST /proposals/{id}/approve` with an invalid `csrf_token` or mismatched `blob_sha256`
-- **THEN** the server returns `403 Forbidden` for invalid CSRF or `409 Conflict` for mismatched `blob_sha256` and leaves the proposal unchanged.
+#### Scenario: Встроенное утверждение отклоняет несовпадающий SHA-256 или невалидный CSRF
+- **WHEN** клиент отправляет `POST /proposals/{id}/approve` с невалидным `csrf_token` или несовпадающим `blob_sha256`
+- **THEN** сервер возвращает `403 Forbidden` при невалидном CSRF или `409 Conflict` при несовпадающем `blob_sha256` и оставляет предложение без изменений.
 
 ### Requirement: Единая 5-цветная семантическая матрица бейджей и индикаторов Web UI
 Все бейджи, статусы, точки и индикаторы на страницах Web UI (`/inbox`, `/tasks`, `/tasks/{id}`, `/pages/{id}`, `/proposals`, `/proposals/{id}`, `/specs`, `/specs/{slug}`, `/agents`, `/events`, `/team`, а также в навигации) MUST следовать единой 5-цветной семантической матрице (один смысл = один цвет на всех страницах, максимум 1-2 цветных акцента на строку):
@@ -202,12 +202,12 @@ The `/proposals` list and `/proposals/{id}` detail page SHALL support direct nav
 5. **Crimson (`bg-danger-bg text-danger border-danger-border` / `bg-danger`):** `L3 · Эскалация`, `Отклонено` / `Rejected`, `Конфликт` worktree, `Без связи`, ошибки `4xx/5xx`.
 
 #### Scenario: Бейджи и индикаторы на списковых и детальных страницах используют единую 5-цветную матрицу без нарушения CSP
-- **GIVEN** авторизованный пользователь и наполненные сущности (входящие `L0`–`L3`, задачи, предложения в статусах `pending`/`approved`/`rejected`, спецификации, агенты в состояниях `working`/`waiting_human`/`offline`, события, участники команды)
+- **GIVEN** авторизованный пользователь и наполненные сущности (входящие `L0`-`L3`, задачи, предложения в статусах `pending`/`approved`/`rejected`, спецификации, агенты в состояниях `working`/`waiting_human`/`offline`, события, участники команды)
 - **WHEN** пользователь открывает `/inbox`, `/tasks`, `/tasks/{id}`, `/pages/{id}`, `/proposals`, `/proposals/{id}`, `/specs`, `/specs/{slug}`, `/agents`, `/events` и `/team`
 - **THEN** каждый статус, уровень гейта, тип роли и индикатор состояния использует токены своей семантической группы (`surface/muted`, `accent-soft/accent`, `warn-bg/warn-text`, `ok-bg/ok-text`, `danger-bg/danger`), тип предложения в списках рендерится в Neutral, а HTML не содержит inline `style=""` или внешних `http://` ссылок.
 
 ### Requirement: Пользовательский таймлайн (/timeline) с группировкой по времени и фильтром Важное | Всё
-Веб-интерфейс CTX Hub MUST предоставлять отдельный SSR-раздел `GET /timeline` и пункт «Таймлайн» с иконкой Lucide (`Activity`) и хоткеем `g l` в левой навигации. Обработчик `GET /timeline` MUST выполнять аутентификацию строго до чтения событий из БД, фильтровать события по ACL через `canActorSeeEvent` и соблюдать строгий CSP без inline-атрибутов `style=""` и ссылок `http://`.
+Веб-интерфейс CTX Hub MUST предоставлять отдельный SSR-раздел `GET /timeline` и пункт "Таймлайн" с иконкой Lucide (`Activity`) и хоткеем `g l` в левой навигации. Обработчик `GET /timeline` MUST выполнять аутентификацию строго до чтения событий из БД, фильтровать события по ACL через `canActorSeeEvent` и соблюдать строгий CSP без inline-атрибутов `style=""` и ссылок `http://`.
 
 Таймлайн MUST группировать события по времени относительно текущего момента в 5 секций: `Сейчас` (<10 минут), `Последний час` (от 10 до 60 минут), `Сегодня`, `Вчера` и `Ранее`, отображая вертикальную линию-нить слева и цветные узлы по 5-цветной матрице (`ok`, `warn`, `accent`, `danger`, `neutral`).
 
@@ -216,7 +216,7 @@ The `/proposals` list and `/proposals/{id}` detail page SHALL support direct nav
 #### Scenario: Авторизованный пользователь открывает /timeline в режиме Важное по умолчанию
 - **GIVEN** в системе записаны важные события (решение, чекпоинт, предложение, задача) и технический шум (`context.updated`, `admission.recorded`, `git.doc_updated`) в разные интервалы времени (`Сейчас`, `Последний час`, `Сегодня`, `Вчера`, `Ранее`)
 - **WHEN** авторизованный пользователь запрашивает `GET /timeline`
-- **THEN** ответ возвращает `200 OK` со строгим CSP без inline `style=` и `http://`, левая навигация содержит активный пункт «Таймлайн» (`href="/timeline"`), события сгруппированы по временным секциям, узлы окрашены по 5-цветной матрице и ведут на канонические URL, а технический шум скрыт.
+- **THEN** ответ возвращает `200 OK` со строгим CSP без inline `style=` и `http://`, левая навигация содержит активный пункт "Таймлайн" (`href="/timeline"`), события сгруппированы по временным секциям, узлы окрашены по 5-цветной матрице и ведут на канонические URL, а технический шум скрыт.
 
 #### Scenario: Переключение в режим Всё показывает системные события и схлопывает однотипные серии
 - **GIVEN** в системе записаны подряд идущие однотипные системные события (`context.updated`) и важные события
@@ -228,8 +228,8 @@ The `/proposals` list and `/proposals/{id}` detail page SHALL support direct nav
 - **WHEN** неавторизованный клиент запрашивает `GET /timeline`
 - **THEN** ответ возвращает форму входа `#login-form` без раскрытия событий таймлайна.
 
-### Requirement: Унифицированный Avatar, тумблеры Switch и группа «Действия» в палитре Cmd+K
-Веб-интерфейс CTX Hub MUST использовать единую визуальную грамматику аватаров (`data-avatar-variant`) в `nav.templ`, `team.html`, `thread.html` и `action_page.html`: вариант `human` (инициалы, Neutral `bg-surface text-text-strong border-border`), вариант `agent` (`AI`, Terracotta `bg-accent-soft text-accent border-accent-border`) и вариант `system` (`L0`, Neutral `bg-surface text-muted border-border`). Переключатель фоновых уведомлений в центре уведомлений (`#tg-notif-push-toggle`) и переключатель «Уведомить» в форме ответа треда (`#reply-kind`) MUST рендериться как доступные тумблеры (`role="switch"`) на классах Tailwind v4 без inline-атрибутов `style=""` и внешних `http://` ссылок. Палитра `Cmd+K` в `ui_enhance.js` MUST отображать группу «Действия» (при пустом запросе и при фильтрации по русским и английским ключевым словам) с быстрыми командами: «Сменить тему (светлая / тёмная / система)» (циклическое переключение темы), «Открыть Таймлайн» (`/timeline`), «Открыть Входящие» (`/inbox`) и «Открыть Предложения» (`/proposals`).
+### Requirement: Унифицированный Avatar, тумблеры Switch и группа "Действия" в палитре Cmd+K
+Веб-интерфейс CTX Hub MUST использовать единую визуальную грамматику аватаров (`data-avatar-variant`) в `nav.templ`, `team.html`, `thread.html` и `action_page.html`: вариант `human` (инициалы, Neutral `bg-surface text-text-strong border-border`), вариант `agent` (`AI`, Terracotta `bg-accent-soft text-accent border-accent-border`) и вариант `system` (`L0`, Neutral `bg-surface text-muted border-border`). Переключатель фоновых уведомлений в центре уведомлений (`#tg-notif-push-toggle`) и переключатель "Уведомить" в форме ответа треда (`#reply-kind`) MUST рендериться как доступные тумблеры (`role="switch"`) на классах Tailwind v4 без inline-атрибутов `style=""` и внешних `http://` ссылок. Палитра `Cmd+K` в `ui_enhance.js` MUST отображать группу "Действия" (при пустом запросе и при фильтрации по русским и английским ключевым словам) с быстрыми командами: "Сменить тему (светлая / тёмная / система)" (циклическое переключение темы), "Открыть Таймлайн" (`/timeline`), "Открыть Входящие" (`/inbox`) и "Открыть Предложения" (`/proposals`).
 
 #### Scenario: Унифицированный Avatar рендерится в вариантах human, agent и system без inline-стилей
 - **GIVEN** SSR-представления `nav.templ`, `team.html`, `thread.html` и `action_page.html`
@@ -241,334 +241,334 @@ The `/proposals` list and `/proposals/{id}` detail page SHALL support direct nav
 - **WHEN** рендерятся элементы `#tg-notif-push-toggle` и `#reply-kind`
 - **THEN** оба элемента имеют `role="switch"`, используют классы Tailwind v4 без inline `style=""`, а `ui_enhance.js` синхронизирует `aria-checked` для `#tg-notif-push-toggle`.
 
-#### Scenario: Палитра Cmd+K содержит группу «Действия» с быстрыми командами и двуязычной фильтрацией
+#### Scenario: Палитра Cmd+K содержит группу "Действия" с быстрыми командами и двуязычной фильтрацией
 - **GIVEN** встроенный скрипт `internal/api/templates/ui_enhance.js`
 - **WHEN** пользователь открывает палитру `Cmd+K` с пустым запросом или вводит ключевые слова на русском/английском языке
-- **THEN** отображается группа «Действия» с командами «Сменить тему (светлая / тёмная / система)», «Открыть Таймлайн» (`/timeline`), «Открыть Входящие» (`/inbox`) и «Открыть Предложения» (`/proposals`).
+- **THEN** отображается группа "Действия" с командами "Сменить тему (светлая / тёмная / система)", "Открыть Таймлайн" (`/timeline`), "Открыть Входящие" (`/inbox`) и "Открыть Предложения" (`/proposals`).
 
-### Requirement: Universal ActiveScope resolution for org/repo and project:<namespace>
+### Requirement: Универсальное разрешение ActiveScope для org/repo и project:<namespace>
 
-`resolveActiveRepo` and `repoScopeResolver` MUST resolve the active operational scope using the priority order `?repo=` query parameter > `ctx_repo` cookie > empty (unscoped), supporting both repository scopes (`<org>/<repo>` or `<repo>`) and project namespace scopes (`project:<namespace>`) without hardcoding any specific repository or project names.
+`resolveActiveRepo` и `repoScopeResolver` MUST разрешать активную операционную область видимости в порядке приоритета: query-параметр `?repo=` > cookie `ctx_repo` > пусто (без ограничения), поддерживая как репозиторные области (`<org>/<repo>` или `<repo>`), так и области пространств имен проектов (`project:<namespace>`), без жесткого задания конкретных имен репозиториев или проектов.
 
-#### Scenario: Explicit query parameter overrides ctx_repo cookie
-- **GIVEN** an HTTP request with cookie `ctx_repo=org-a/repo-a` and query parameter `?repo=org-b/repo-b`
-- **WHEN** the active scope is resolved
-- **THEN** the active scope is `org-b/repo-b`
+#### Scenario: Явный query-параметр переопределяет cookie ctx_repo
+- **GIVEN** HTTP-запрос с cookie `ctx_repo=org-a/repo-a` и query-параметром `?repo=org-b/repo-b`
+- **WHEN** разрешается активная область видимости
+- **THEN** активная область видимости равна `org-b/repo-b`
 
-#### Scenario: Project namespace scope matches repositories belonging to that project
-- **GIVEN** repositories `org-a/repo-a` (with `project_id: alpha`) and `org-b/repo-b` (with `project_id: beta`)
-- **WHEN** the active scope is `project:alpha`
-- **THEN** entities belonging to `org-a/repo-a` or `project_id: alpha` match the active scope, and entities belonging to `org-b/repo-b` or `project_id: beta` do not match
+#### Scenario: Область пространства имен проекта соответствует репозиториям этого проекта
+- **GIVEN** репозитории `org-a/repo-a` (с `project_id: alpha`) и `org-b/repo-b` (с `project_id: beta`)
+- **WHEN** активная область видимости равна `project:alpha`
+- **THEN** сущности, принадлежащие `org-a/repo-a` или `project_id: alpha`, соответствуют активной области, а сущности, принадлежащие `org-b/repo-b` или `project_id: beta`, не соответствуют
 
-#### Scenario: Explicit all scope disables filtering
-- **GIVEN** an HTTP request with cookie `ctx_repo=org-a/repo-a` and query parameter `?repo=all`
-- **WHEN** the active scope is resolved
-- **THEN** the active scope is empty and entities from all repositories and projects match
+#### Scenario: Явная область all отключает фильтрацию
+- **GIVEN** HTTP-запрос с cookie `ctx_repo=org-a/repo-a` и query-параметром `?repo=all`
+- **WHEN** разрешается активная область видимости
+- **THEN** активная область видимости пуста, и соответствуют сущности из всех репозиториев и проектов
 
-### Requirement: Scope-filtered SSE stream on GET /api/v1/events
+### Requirement: Фильтрация SSE-потока по области видимости на GET /api/v1/events
 
-`GET /api/v1/events` MUST filter emitted SSE events by the caller's active `ctx_repo` / `?repo=` scope (supporting `<org>/<repo>` and `project:<namespace>`). When a scope is active, events belonging to another repository or project MUST NOT be emitted to the stream, while the server cursor MUST still advance past skipped events without breaking `recovery.v1` epoch or retention boundary checks. When no scope is set, all ACL-permitted events MUST continue to be emitted.
+`GET /api/v1/events` MUST фильтровать отправляемые SSE-события по активной области `ctx_repo` / `?repo=` вызывающего клиента (поддерживая `<org>/<repo>` и `project:<namespace>`). Когда область активна, события, принадлежащие другому репозиторию или проекту, MUST NOT отправляться в поток, при этом серверный курсор MUST продолжать продвигаться мимо пропущенных событий без нарушения проверок эпохи `recovery.v1` или границ хранения. Когда область не задана, все разрешенные по ACL события MUST продолжать отправляться.
 
-#### Scenario: Scoped SSE stream excludes events from another repository
-- **GIVEN** events exist for `org-a/repo-a` and `org-b/repo-b`
-- **WHEN** a client requests `GET /api/v1/events?once=true&repo=org-a/repo-a` (or sends cookie `ctx_repo=org-a/repo-a`)
-- **THEN** the SSE stream emits only events matching `org-a/repo-a` and omits events from `org-b/repo-b`
+#### Scenario: Ограниченный областью SSE-поток исключает события из другого репозитория
+- **GIVEN** существуют события для `org-a/repo-a` и `org-b/repo-b`
+- **WHEN** клиент запрашивает `GET /api/v1/events?once=true&repo=org-a/repo-a` (или отправляет cookie `ctx_repo=org-a/repo-a`)
+- **THEN** SSE-поток отправляет только события, соответствующие `org-a/repo-a`, и опускает события из `org-b/repo-b`
 
-#### Scenario: Scoped SSE stream supports project namespace filtering
-- **GIVEN** events exist for `project:alpha` (`org-a/repo-a`) and `project:beta` (`org-b/repo-b`)
-- **WHEN** a client requests `GET /api/v1/events?once=true&repo=project:alpha`
-- **THEN** the SSE stream emits only events matching `project:alpha` and omits events from `project:beta`
+#### Scenario: Ограниченный областью SSE-поток поддерживает фильтрацию по пространству имен проекта
+- **GIVEN** существуют события для `project:alpha` (`org-a/repo-a`) и `project:beta` (`org-b/repo-b`)
+- **WHEN** клиент запрашивает `GET /api/v1/events?once=true&repo=project:alpha`
+- **THEN** SSE-поток отправляет только события, соответствующие `project:alpha`, и опускает события из `project:beta`
 
-#### Scenario: Unscoped SSE stream preserves unfiltered behavior for daemons
-- **GIVEN** events exist for `org-a/repo-a` and `org-b/repo-b`
-- **WHEN** a client requests `GET /api/v1/events?once=true` without `?repo=` or `ctx_repo`
-- **THEN** the SSE stream emits ACL-permitted events from both repositories
+#### Scenario: Неограниченный SSE-поток сохраняет поведение без фильтрации для демонов
+- **GIVEN** существуют события для `org-a/repo-a` и `org-b/repo-b`
+- **WHEN** клиент запрашивает `GET /api/v1/events?once=true` без `?repo=` и `ctx_repo`
+- **THEN** SSE-поток отправляет разрешенные по ACL события из обоих репозиториев
 
-### Requirement: Scope-isolated BroadcastChannel and SSE refresh in 30_sse_refresh.js
+### Requirement: Изолированный по области BroadcastChannel и SSE-обновление в 30_sse_refresh.js
 
-`internal/api/templates/ui/30_sse_refresh.js` MUST bind its SSE subscription URL, Web Lock name, and `BroadcastChannel` channel/payload to the active scope (`org/repo`, `project:<namespace>`, or `all`) so that events from another repository or project never trigger soft-refreshes, counter updates, or toast notifications in a tab scoped to a different repository or project.
+`internal/api/templates/ui/30_sse_refresh.js` MUST привязывать свой URL подписки SSE, имя Web Lock и канал/полезную нагрузку `BroadcastChannel` к активной области видимости (`org/repo`, `project:<namespace>` или `all`), чтобы события из другого репозитория или проекта никогда не вызывали мягкие обновления, обновление счетчиков или всплывающие уведомления во вкладке, ограниченной другим репозиторием или проектом.
 
-`internal/api/templates/ui/30_sse_refresh.js` MUST NOT cache a top-level reference to `main[data-stream-epoch]` or `#ctx-sse-toast` across HTMX body swaps. Instead, `resolveActiveScope` and SSE lifecycle reconciliation MUST query the live DOM (`document.querySelector("main[data-stream-epoch]")` and `document.getElementById("ctx-sse-toast")`) on initial load and on `document`-level `htmx:afterSwap` and `htmx:historyRestore` events:
-- When `hx-boost` navigation or history restoration changes the active scope (`?repo=` or live `data-active-scope`) or `data-stream-epoch`, the controller MUST abort any in-flight SSE stream, increment a stream generation counter so superseded in-flight reads/locks/retries are ignored, close the previous `BroadcastChannel`, open a new `BroadcastChannel("sdd-sse-v1:" + scopeKey)`, and start leader election and `/api/v1/events` subscription for the new scope and epoch.
-- When a swap preserves the same `scopeKey` and `epoch`, the controller MUST keep the active SSE stream and `BroadcastChannel` alive without reconnect churn, advancing `cursor` if the live `<main>` carries a higher `data-stream-cursor`.
-- When a swapped page has no live `main[data-stream-epoch]` or `#ctx-sse-toast`, the controller MUST safely abort any active SSE stream and close any open `BroadcastChannel` without throwing exceptions or polling a stale scope.
+`internal/api/templates/ui/30_sse_refresh.js` MUST NOT кэшировать ссылку верхнего уровня на `main[data-stream-epoch]` или `#ctx-sse-toast` между подменами тела документа HTMX. Вместо этого `resolveActiveScope` и согласование жизненного цикла SSE MUST запрашивать актуальный DOM (`document.querySelector("main[data-stream-epoch]")` и `document.getElementById("ctx-sse-toast")`) при начальной загрузке и на событиях уровня `document` (`htmx:afterSwap` и `htmx:historyRestore`):
+- Когда навигация `hx-boost` или восстановление истории изменяет активную область (`?repo=` или актуальный `data-active-scope`) либо `data-stream-epoch`, контроллер MUST прервать любой активный поток SSE, увеличить счетчик поколения потока для игнорирования устаревших чтений/блокировок/повторов в полете, закрыть предыдущий `BroadcastChannel`, открыть новый `BroadcastChannel("sdd-sse-v1:" + scopeKey)` и запустить выборы лидера и подписку `/api/v1/events` для новой области и эпохи.
+- Когда подмена сохраняет прежние `scopeKey` и `epoch`, контроллер MUST сохранить активный поток SSE и `BroadcastChannel` без переподключения, продвигая `cursor`, если актуальный `<main>` несет более высокий `data-stream-cursor`.
+- Когда подмененная страница не содержит актуального `main[data-stream-epoch]` или `#ctx-sse-toast`, контроллер MUST безопасно прервать любой активный поток SSE и закрыть любой открытый `BroadcastChannel` без выброса исключений и без опроса устаревшей области.
 
-#### Scenario: BroadcastChannel isolates tabs with different active scopes
-- **GIVEN** Tab A is rendered with active scope `org-a/repo-a` and Tab B is rendered with active scope `org-b/repo-b`
-- **WHEN** an SSE event arrives in Tab B for `org-b/repo-b` and is broadcast on its `BroadcastChannel`
-- **THEN** Tab A does not receive or process the broadcast and does not trigger a soft-refresh or toast
+#### Scenario: BroadcastChannel изолирует вкладки с разными активными областями
+- **GIVEN** вкладка A отрендерена с активной областью `org-a/repo-a`, а вкладка B отрендерена с активной областью `org-b/repo-b`
+- **WHEN** во вкладку B поступает SSE-событие для `org-b/repo-b` и транслируется в ее `BroadcastChannel`
+- **THEN** вкладка A не получает и не обрабатывает эту трансляцию и не запускает мягкое обновление или тост
 
-#### Scenario: SSE client propagates active scope to /api/v1/events
-- **GIVEN** a page rendered with active scope `project:alpha`
-- **WHEN** `30_sse_refresh.js` opens the SSE connection
-- **THEN** the request URL includes `repo=project%3Aalpha` (in addition to cursor parameters)
+#### Scenario: Клиент SSE передает активную область в /api/v1/events
+- **GIVEN** страница отрендерена с активной областью `project:alpha`
+- **WHEN** `30_sse_refresh.js` открывает соединение SSE
+- **THEN** URL запроса включает `repo=project%3Aalpha` (в дополнение к параметрам курсора)
 
-#### Scenario: Live mainEl resolution and SSE scope reconciliation after hx-boost navigation
-- **GIVEN** an authenticated page initially loaded with `main[data-stream-epoch]` scoped to `org-a/repo-a` and sidebar navigation using `hx-boost="true"`
-- **WHEN** an `hx-boost` transition replaces `<body>` with a new `main[data-stream-epoch]` scoped to `org-b/repo-b` (or `all`) and dispatches `htmx:afterSwap`
-- **THEN** `30_sse_refresh.js` reads `data-active-scope`, `data-stream-epoch`, and `data-stream-cursor` from the live `<main>` element instead of a detached initial reference
-- **AND** it aborts the previous stream, closes the old `BroadcastChannel`, opens `BroadcastChannel("sdd-sse-v1:" + scopeKey)` for the new scope, and subscribes `/api/v1/events` and `navigator.locks` to the new scope.
+#### Scenario: Актуальное разрешение mainEl и согласование области SSE после навигации hx-boost
+- **GIVEN** авторизованная страница, изначально загруженная с `main[data-stream-epoch]` для области `org-a/repo-a` и навигацией в сайдбаре с `hx-boost="true"`
+- **WHEN** переход `hx-boost` заменяет `<body>` новым `main[data-stream-epoch]` с областью `org-b/repo-b` (или `all`) и генерирует `htmx:afterSwap`
+- **THEN** `30_sse_refresh.js` читает `data-active-scope`, `data-stream-epoch` и `data-stream-cursor` из актуального элемента `<main>` вместо отсоединенной исходной ссылки
+- **AND** он прерывает предыдущий поток, закрывает старый `BroadcastChannel`, открывает `BroadcastChannel("sdd-sse-v1:" + scopeKey)` для новой области и подписывает `/api/v1/events` и `navigator.locks` на новую область.
 
-#### Scenario: Same-scope hx-boost navigation keeps existing SSE stream without reconnect churn
-- **GIVEN** an active SSE stream and `BroadcastChannel` already initialized for scope `org-a/repo-a` and epoch `e1`
-- **WHEN** `hx-boost` swaps `<body>` (or HTMX performs a partial swap) whose live `main[data-stream-epoch]` keeps the same `scopeKey` and `epoch` with a newer `data-stream-cursor`
-- **THEN** `30_sse_refresh.js` advances `cursor` to the newer value and preserves the existing SSE connection and `BroadcastChannel` without aborting or re-creating them.
+#### Scenario: Навигация hx-boost в той же области сохраняет существующий поток SSE без лишних переподключений
+- **GIVEN** активный поток SSE и `BroadcastChannel`, уже инициализированные для области `org-a/repo-a` и эпохи `e1`
+- **WHEN** `hx-boost` подменяет `<body>` (или HTMX выполняет частичную подмену), чей актуальный `main[data-stream-epoch]` сохраняет те же `scopeKey` и `epoch` с более новым `data-stream-cursor`
+- **THEN** `30_sse_refresh.js` продвигает `cursor` до более нового значения и сохраняет существующее соединение SSE и `BroadcastChannel` без прерывания или пересоздания.
 
-#### Scenario: History restore reconciles SSE stream from restored DOM
-- **GIVEN** a user navigated across scopes via `hx-boost` and triggers browser Back/Forward navigation
-- **WHEN** HTMX dispatches `htmx:historyRestore` on `document`
-- **THEN** `30_sse_refresh.js` reconciles `activeScope`, `scopeKey`, `epoch`, `cursor`, `BroadcastChannel`, and the SSE stream from the restored live `main[data-stream-epoch]`.
+#### Scenario: Восстановление истории согласует поток SSE из восстановленного DOM
+- **GIVEN** пользователь переходил между областями через `hx-boost` и запускает браузерную навигацию Назад/Вперед
+- **WHEN** HTMX генерирует `htmx:historyRestore` на `document`
+- **THEN** `30_sse_refresh.js` согласует `activeScope`, `scopeKey`, `epoch`, `cursor`, `BroadcastChannel` и поток SSE из восстановленного актуального `main[data-stream-epoch]`.
 
-#### Scenario: Missing stream main element after swap halts SSE cleanly without errors
-- **GIVEN** an active SSE stream running on an authenticated page
-- **WHEN** an HTMX swap replaces `<body>` with a page lacking `main[data-stream-epoch]` or `#ctx-sse-toast` (for example, a standalone error or login view)
-- **THEN** `30_sse_refresh.js` aborts the active stream, closes any open `BroadcastChannel`, and completes reconciliation without throwing runtime errors or keeping stale polling active.
+#### Scenario: Отсутствие элемента main потока после подмены корректно останавливает SSE без ошибок
+- **GIVEN** активный поток SSE, запущенный на авторизованной странице
+- **WHEN** подмена HTMX заменяет `<body>` страницей без `main[data-stream-epoch]` или `#ctx-sse-toast` (например, автономной страницей ошибки или входа)
+- **THEN** `30_sse_refresh.js` прерывает активный поток, закрывает любой открытый `BroadcastChannel` и завершает согласование без ошибок времени выполнения и без сохранения устаревшего опроса.
 
-#### Scenario: Stale in-flight SSE response from superseded scope is ignored
-- **GIVEN** an in-flight SSE `fetch` reader or pending `navigator.locks` callback started under stream generation `G1` for `org-a/repo-a`
-- **WHEN** an `hx-boost` scope change advances the stream generation to `G2` for `org-b/repo-b` before the `G1` promise settles
-- **THEN** the `G1` handler exits without mutating `cursor`, invoking `notifyUpdate`, altering `streamHalted`, or scheduling a retry timer for the superseded scope.
+#### Scenario: Устаревший ответ SSE в полете от замещенной области игнорируется
+- **GIVEN** активное чтение SSE `fetch` или ожидающий колбэк `navigator.locks`, запущенные в поколении потока `G1` для `org-a/repo-a`
+- **WHEN** смена области через `hx-boost` переводит поколение потока на `G2` для `org-b/repo-b` до завершения промиса `G1`
+- **THEN** обработчик `G1` завершается без изменения `cursor`, вызова `notifyUpdate`, изменения `streamHalted` или планирования таймера повтора для замещенной области.
 
-### Requirement: Scope-aware UI global search on GET /api/v1/ui/search
+### Requirement: Глобальный поиск UI с учетом области видимости на GET /api/v1/ui/search
 
-`GET /api/v1/ui/search` (Cmd+K) MUST respect the active `ctx_repo` / `?repo=` scope (supporting `<org>/<repo>` and `project:<namespace>`) for `next_inbox_item` and all returned search groups, in addition to existing actor ACL enforcement.
+`GET /api/v1/ui/search` (Cmd+K) MUST учитывать активную область `ctx_repo` / `?repo=` (поддерживая `<org>/<repo>` и `project:<namespace>`) для `next_inbox_item` и всех возвращаемых групп поиска в дополнение к действующей проверке ACL актора.
 
-#### Scenario: Cmd+K search returns only items in active repository scope
-- **GIVEN** tasks and proposals matching query `"deploy"` exist in both `org-a/repo-a` and `org-b/repo-b`
-- **WHEN** an authenticated actor calls `GET /api/v1/ui/search?q=deploy` with cookie `ctx_repo=org-a/repo-a` (or `?repo=org-a/repo-a`)
-- **THEN** `next_inbox_item` and every group in the response contain only items belonging to `org-a/repo-a`
+#### Scenario: Поиск Cmd+K возвращает только элементы в активной области репозитория
+- **GIVEN** задачи и предложения, соответствующие запросу `"deploy"`, существуют как в `org-a/repo-a`, так и в `org-b/repo-b`
+- **WHEN** авторизованный актор вызывает `GET /api/v1/ui/search?q=deploy` с cookie `ctx_repo=org-a/repo-a` (или `?repo=org-a/repo-a`)
+- **THEN** `next_inbox_item` и каждая группа в ответе содержат только элементы, принадлежащие `org-a/repo-a`
 
-#### Scenario: Cmd+K search respects project namespace scope
-- **GIVEN** tasks matching query `"audit"` exist in `project:alpha` and `project:beta`
-- **WHEN** an authenticated actor calls `GET /api/v1/ui/search?q=audit&repo=project:alpha`
-- **THEN** the response contains only items belonging to `project:alpha`
+#### Scenario: Поиск Cmd+K учитывает область пространства имен проекта
+- **GIVEN** задачи, соответствующие запросу `"audit"`, существуют в `project:alpha` и `project:beta`
+- **WHEN** авторизованный актор вызывает `GET /api/v1/ui/search?q=audit&repo=project:alpha`
+- **THEN** ответ содержит только элементы, принадлежащие `project:alpha`
 
-### Requirement: Scope-aware UI notifications on GET /api/v1/ui/notifications
+### Requirement: Уведомления UI с учетом области видимости на GET /api/v1/ui/notifications
 
-`GET /api/v1/ui/notifications` and `POST /api/v1/ui/notifications/read-all` MUST respect the active `ctx_repo` / `?repo=` scope so that notification items and `unread_count` reflect only the active repository or project.
+`GET /api/v1/ui/notifications` и `POST /api/v1/ui/notifications/read-all` MUST учитывать активную область `ctx_repo` / `?repo=`, чтобы элементы уведомлений и `unread_count` отражали только активный репозиторий или проект.
 
-#### Scenario: Notification list and unread count are filtered by active scope
-- **GIVEN** an actor has 1 unread notification in `org-a/repo-a` and 2 unread notifications in `org-b/repo-b`
-- **WHEN** the actor calls `GET /api/v1/ui/notifications` with cookie `ctx_repo=org-a/repo-a`
-- **THEN** `unread_count` is `1` and `items` contains only the notification from `org-a/repo-a`
+#### Scenario: Список уведомлений и счетчик непрочитанных фильтруются по активной области
+- **GIVEN** у актора есть 1 непрочитанное уведомление в `org-a/repo-a` и 2 непрочитанных уведомления в `org-b/repo-b`
+- **WHEN** актор вызывает `GET /api/v1/ui/notifications` с cookie `ctx_repo=org-a/repo-a`
+- **THEN** `unread_count` равен `1`, а `items` содержит только уведомление из `org-a/repo-a`
 
-### Requirement: Scope-aware decision queue in resolveDecisionQueue
+### Requirement: Очередь решений с учетом области видимости в resolveDecisionQueue
 
-`resolveDecisionQueue` (used by `/pages/{id}` and `/reviews/{id}`) MUST respect the active `ctx_repo` / `?repo=` scope so that `NextURL`, `NextTitle`, and `Remaining` only include actionable decisions from the active repository or project.
+`resolveDecisionQueue` (используемая страницами `/pages/{id}` и `/reviews/{id}`) MUST учитывать активную область `ctx_repo` / `?repo=`, чтобы `NextURL`, `NextTitle` и `Remaining` включали только требующие действия решения из активного репозитория или проекта.
 
-#### Scenario: Decision queue on /pages/{id} skips decisions from other repositories
-- **GIVEN** an actor has open action pages in `org-a/repo-a` (`page-a1`, `page-a2`) and in `org-b/repo-b` (`page-b1`)
-- **WHEN** `resolveDecisionQueue` is evaluated while viewing `page-a1` with active scope `org-a/repo-a`
-- **THEN** `Remaining` is `1` and `NextURL` points to `page-a2`, excluding `page-b1`
+#### Scenario: Очередь решений на /pages/{id} пропускает решения из других репозиториев
+- **GIVEN** у актора есть открытые страницы действий в `org-a/repo-a` (`page-a1`, `page-a2`) и в `org-b/repo-b` (`page-b1`)
+- **WHEN** вычисляется `resolveDecisionQueue` при просмотре `page-a1` с активной областью `org-a/repo-a`
+- **THEN** `Remaining` равен `1`, а `NextURL` указывает на `page-a2`, исключая `page-b1`
 
-#### Scenario: Decision queue on /reviews/{id} respects project namespace scope
-- **GIVEN** an admin has pending reviews in `project:alpha` and `project:beta`
-- **WHEN** `resolveDecisionQueue` is evaluated with active scope `project:alpha`
-- **THEN** only pending reviews and open action pages in `project:alpha` are counted and linked
+#### Scenario: Очередь решений на /reviews/{id} учитывает область пространства имен проекта
+- **GIVEN** у администратора есть ожидающие согласования в `project:alpha` и `project:beta`
+- **WHEN** вычисляется `resolveDecisionQueue` с активной областью `project:alpha`
+- **THEN** подсчитываются и связываются только ожидающие согласования и открытые страницы действий в `project:alpha`
 
-### Requirement: Accurate org/repo extraction in extractRepoFromPath
+### Requirement: Точное извлечение org/repo в extractRepoFromPath
 
-`extractRepoFromPath` MUST preserve two-segment `<org>/<repo>` identifiers when parsing `repos/<org>/<repo>/...` paths instead of truncating at the first slash after `repos/`.
+`extractRepoFromPath` MUST сохранять двухсегментные идентификаторы `<org>/<repo>` при разборе путей `repos/<org>/<repo>/...` вместо усечения по первому слэшу после `repos/`.
 
-#### Scenario: Two-segment org/repo path is preserved
-- **GIVEN** a canonical path `viking://resources/repos/org-a/repo-a/specs/auth/spec.md`
-- **WHEN** `extractRepoFromPath` is called
-- **THEN** it returns `org-a/repo-a`
+#### Scenario: Двухсегментный путь org/repo сохраняется
+- **GIVEN** канонический путь `viking://resources/repos/org-a/repo-a/specs/auth/spec.md`
+- **WHEN** вызывается `extractRepoFromPath`
+- **THEN** функция возвращает `org-a/repo-a`
 
-#### Scenario: Single-segment repo path continues to work
-- **GIVEN** a canonical path `viking://resources/repos/solo-repo/specs/auth/spec.md`
-- **WHEN** `extractRepoFromPath` is called
-- **THEN** it returns `solo-repo`
+#### Scenario: Односегментный путь репозитория продолжает работать
+- **GIVEN** канонический путь `viking://resources/repos/solo-repo/specs/auth/spec.md`
+- **WHEN** вызывается `extractRepoFromPath`
+- **THEN** функция возвращает `solo-repo`
 
-### Requirement: Explicit proposal attribution without title substring matching
+### Requirement: Явная атрибуция предложений без поиска подстроки в заголовке
 
-`ProposalRepo` MUST NOT perform substring matching against `ProposalRecord.Title`. Proposal scope attribution MUST use explicit task-to-repository links, explicit `repo_name` / `project_id` metadata, or canonical `SpecID` path extraction.
+`ProposalRepo` MUST NOT выполнять поиск подстроки по `ProposalRecord.Title`. Атрибуция области видимости предложения MUST использовать явные связи задачи с репозиторием, явные метаданные `repo_name` / `project_id` или извлечение из канонического пути `SpecID`.
 
-#### Scenario: Proposal title mentioning another repo does not misattribute scope
-- **GIVEN** known repositories `org-a/repo-a` and `org-b/repo-b`, and a proposal with `repo_name: "org-a/repo-a"` (or linked to a task in `org-a/repo-a`) whose title is `"Sync contract with repo-b"`
-- **WHEN** `ProposalRepo` and `MatchesProposal` are evaluated
-- **THEN** the proposal is attributed to `org-a/repo-a` and does NOT match `org-b/repo-b`
+#### Scenario: Заголовок предложения с упоминанием другого репозитория не искажает атрибуцию области
+- **GIVEN** известные репозитории `org-a/repo-a` и `org-b/repo-b`, а также предложение с `repo_name: "org-a/repo-a"` (или привязанное к задаче в `org-a/repo-a`), чей заголовок -- `"Sync contract with repo-b"`
+- **WHEN** вычисляются `ProposalRepo` и `MatchesProposal`
+- **THEN** предложение атрибутируется к `org-a/repo-a` и не соответствует `org-b/repo-b`
 
-#### Scenario: Unlinked proposal without explicit repo_name/project_id or canonical SpecID is not matched by title substring
-- **GIVEN** a known repository `org-b/repo-b` and a proposal with empty `TaskUUID`, empty `repo_name`, empty `project_id`, non-repo `SpecID`, and title `"Notes about repo-b"`
-- **WHEN** `ProposalRepo` is called
-- **THEN** it returns `""` and `MatchesProposal` returns `false` for active scope `org-b/repo-b`
+#### Scenario: Непривязанное предложение без явных repo_name/project_id или канонического SpecID не сопоставляется по подстроке заголовка
+- **GIVEN** известный репозиторий `org-b/repo-b` и предложение с пустым `TaskUUID`, пустым `repo_name`, пустым `project_id`, нерепозиторным `SpecID` и заголовком `"Notes about repo-b"`
+- **WHEN** вызывается `ProposalRepo`
+- **THEN** возвращается `""`, а `MatchesProposal` возвращает `false` для активной области `org-b/repo-b`
 
-### Requirement: Unified Activity Hub Navigation and In-Page Tabs
-`TopNav` in `internal/api/views/nav.templ` SHALL consolidate `/timeline` and `/events` into a single sidebar navigation link labeled "Активность" pointing to `/timeline` (highlighted for both `active == "timeline"` and `active == "events"`), and SHALL NOT render a separate `/events` sidebar link. Both `/timeline` (`TimelinePage`) and `/events` (`EventsPage`) SHALL remain accessible and SHALL render a unified in-page tab switcher with "Вехи и решения" (`/timeline`) and "Аудит-лог" (`/events`).
+### Requirement: Единая навигация Центра активности и вкладки на странице
+`TopNav` в `internal/api/views/nav.templ` SHALL объединять `/timeline` и `/events` в одну ссылку навигации в сайдбаре с подписью "Активность", ведущую на `/timeline` (подсвечиваемую как при `active == "timeline"`, так и при `active == "events"`), и SHALL NOT рендерить отдельную ссылку `/events` в сайдбаре. Обе страницы `/timeline` (`TimelinePage`) и `/events` (`EventsPage`) SHALL оставаться доступными и SHALL рендерить единый переключатель вкладок на странице с пунктами "Вехи и решения" (`/timeline`) и "Аудит-лог" (`/events`).
 
-#### Scenario: Sidebar renders single Activity link and both pages render Activity Hub tabs
-- **GIVEN** an authenticated user
-- **WHEN** the user requests `GET /timeline` and `GET /events`
-- **THEN** both responses return `200 OK`, the sidebar contains a single "Активность" link to `/timeline` (active on both pages) without a separate `/events` sidebar item, and both pages render the Activity Hub tab switcher containing "Вехи и решения" (`/timeline`) and "Аудит-лог" (`/events`).
+#### Scenario: Сайдбар рендерит одну ссылку Активность, а обе страницы рендерят вкладки Центра активности
+- **GIVEN** авторизованный пользователь
+- **WHEN** пользователь запрашивает `GET /timeline` и `GET /events`
+- **THEN** оба ответа возвращают `200 OK`, сайдбар содержит одну ссылку "Активность" на `/timeline` (активную на обеих страницах) без отдельного пункта сайдбара `/events`, а обе страницы рендерят переключатель вкладок Центра активности с пунктами "Вехи и решения" (`/timeline`) и "Аудит-лог" (`/events`).
 
-### Requirement: Unused templUI Component and Script Removal
-`internal/api/views/ui/` SHALL retain only `templUI` component packages that are imported by the application (`badge`, `button`, `card`, `icon`, `input`) and SHALL NOT keep dead, unimported `templUI` packages or their unused JS assets in `internal/api/templates/ui/`.
+### Requirement: Удаление неиспользуемых компонентов и скриптов templUI
+`internal/api/views/ui/` SHALL сохранять только те пакеты компонентов `templUI`, которые импортируются приложением (`badge`, `button`, `card`, `icon`, `input`), и SHALL NOT хранить мертвые, неимпортируемые пакеты `templUI` или их неиспользуемые JS-ассеты в `internal/api/templates/ui/`.
 
-#### Scenario: Only used templUI packages and active JS assets remain
-- **GIVEN** the cleaned-up repository
-- **WHEN** `go build ./...` and `go test -race ./internal/api/...` are executed
-- **THEN** the build and tests succeed cleanly, `internal/api/views/ui/` contains only the used component packages (`badge`, `button`, `card`, `icon`, `input`), and `internal/api/templates/ui/` preserves `00_core.js`..`99_boot.js` and `input*.js` without dead component scripts.
+#### Scenario: Остаются только используемые пакеты templUI и активные JS-ассеты
+- **GIVEN** очищенный репозиторий
+- **WHEN** выполняются `go build ./...` и `go test -race ./internal/api/...`
+- **THEN** сборка и тесты проходят чисто, `internal/api/views/ui/` содержит только используемые пакеты компонентов (`badge`, `button`, `card`, `icon`, `input`), а `internal/api/templates/ui/` сохраняет `00_core.js`..`99_boot.js` и `input*.js` без мертвых скриптов компонентов.
 
-### Requirement: Typed Templ Rendering for /inbox
-`GET /inbox` SHALL be rendered via `views.InboxPage` in `internal/api/views/inbox.templ` on top of `BaseLayout` and `views/ui` primitives (`card`, `badge`, `button`), preserving all triage DOM IDs, `data-*` attributes, two-zone layout (`#inbox-action-zone` and `#inbox-background-zone`), quick-respond forms, split preview aside (`#inbox-split-preview`), keyboard help dialog (`#inbox-kbd-help`), HTMX partial swap attributes, and SSE stream attributes (`data-stream-epoch`, `data-stream-cursor`, `data-active-scope`).
+### Requirement: Типобезопасный рендер /inbox через templ
+`GET /inbox` SHALL рендериться через `views.InboxPage` в `internal/api/views/inbox.templ` поверх `BaseLayout` и примитивов `views/ui` (`card`, `badge`, `button`), сохраняя все DOM ID триажа, атрибуты `data-*`, двухзонный макет (`#inbox-action-zone` и `#inbox-background-zone`), формы быстрого ответа, панель предпросмотра (`#inbox-split-preview`), диалог справки по клавишам (`#inbox-kbd-help`), атрибуты частичной подмены HTMX и атрибуты SSE-потока (`data-stream-epoch`, `data-stream-cursor`, `data-active-scope`).
 
-#### Scenario: Authenticated user loads /inbox rendered by templ
-- **GIVEN** an authenticated user with inbox items across action and background zones
-- **WHEN** the user requests `GET /inbox`
-- **THEN** the response returns `200 OK` rendered by `views.InboxPage` within `BaseLayout`, containing `#inbox-region`, `#inbox-scope-tabs`, `#inbox-gate-chips`, `#inbox-triage-layout`, `#inbox-split-preview`, `#inbox-kbd-help`, and all `data-inbox-*`, HTMX, and SSE attributes expected by existing triage and repo-isolation tests.
+#### Scenario: Авторизованный пользователь загружает /inbox, отрендеренный через templ
+- **GIVEN** авторизованный пользователь с элементами входящих в активной и фоновой зонах
+- **WHEN** пользователь запрашивает `GET /inbox`
+- **THEN** ответ возвращает `200 OK`, отрендеренный через `views.InboxPage` внутри `BaseLayout`, содержащий `#inbox-region`, `#inbox-scope-tabs`, `#inbox-gate-chips`, `#inbox-triage-layout`, `#inbox-split-preview`, `#inbox-kbd-help`, а также все атрибуты `data-inbox-*`, HTMX и SSE, ожидаемые существующими тестами триажа и изоляции репозиториев.
 
-### Requirement: Typed Templ Rendering for /tasks/{id}
-`GET /tasks/{id}` (and validation error re-renders on `POST /tasks/{id}/reply`) SHALL be rendered via `views.ThreadPage` in `internal/api/views/thread.templ` on top of `BaseLayout` and `views/ui` primitives (`card`, `badge`, `button`), preserving all task thread DOM IDs (`#task-live-region`, `#task-view-tabs`, `#task-status-header`, `#task-next-action`, `#task-handoffs`, `#task-messages`, `#reply-box`, `#task-active-agent`, `#task-subscriptions`), `data-*` attributes, tab switching with HTMX partial swap attributes, reply/handoff/subscription forms, and SSE stream attributes (`data-stream-epoch`, `data-stream-cursor`, `data-active-scope`).
+### Requirement: Типобезопасный рендер /tasks/{id} через templ
+`GET /tasks/{id}` (и повторный рендер при ошибках валидации `POST /tasks/{id}/reply`) SHALL рендериться через `views.ThreadPage` в `internal/api/views/thread.templ` поверх `BaseLayout` и примитивов `views/ui` (`card`, `badge`, `button`), сохраняя все DOM ID треда задачи (`#task-live-region`, `#task-view-tabs`, `#task-status-header`, `#task-next-action`, `#task-handoffs`, `#task-messages`, `#reply-box`, `#task-active-agent`, `#task-subscriptions`), атрибуты `data-*`, переключение вкладок с атрибутами частичной подмены HTMX, формы ответа/передачи/подписок и атрибуты SSE-потока (`data-stream-epoch`, `data-stream-cursor`, `data-active-scope`).
 
-#### Scenario: Authenticated user loads /tasks/{id} rendered by templ
-- **GIVEN** an authenticated user viewing an accessible task with timeline items, handoffs, active agents, and subscriptions
-- **WHEN** the user requests `GET /tasks/{id}`
-- **THEN** the response returns `200 OK` rendered by `views.ThreadPage` within `BaseLayout`, containing `#task-live-region`, `#task-view-tabs`, `#task-status-header`, `#task-messages`, `#reply-box`, `#task-subscriptions`, and all `data-*`, HTMX, and SSE attributes expected by existing thread and workspace tests.
+#### Scenario: Авторизованный пользователь загружает /tasks/{id}, отрендеренный через templ
+- **GIVEN** авторизованный пользователь, просматривающий доступную задачу с элементами таймлайна, передачами, активными агентами и подписками
+- **WHEN** пользователь запрашивает `GET /tasks/{id}`
+- **THEN** ответ возвращает `200 OK`, отрендеренный через `views.ThreadPage` внутри `BaseLayout`, содержащий `#task-live-region`, `#task-view-tabs`, `#task-status-header`, `#task-messages`, `#reply-box`, `#task-subscriptions`, а также все атрибуты `data-*`, HTMX и SSE, ожидаемые существующими тестами треда и рабочего пространства.
 
-### Requirement: Semantic templUI Token Bridge
-`internal/api/ui/input.css` SHALL define shadcn/`templUI` semantic color tokens in `@theme` mapped to the CTX palette variables (`--color-primary`, `--color-primary-foreground`, `--color-secondary`, `--color-secondary-foreground`, `--color-muted`, `--color-muted-foreground`, `--color-destructive`, `--color-destructive-foreground`, `--color-popover`, `--color-popover-foreground`, `--color-background`, `--color-foreground`, `--color-input`, `--color-ring`), and `internal/api/templates/styles.css` SHALL be rebuilt from `input.css`.
+### Requirement: Мост семантических токенов templUI
+`internal/api/ui/input.css` SHALL определять семантические цветовые токены shadcn/`templUI` в `@theme`, сопоставленные с переменными палитры CTX (`--color-primary`, `--color-primary-foreground`, `--color-secondary`, `--color-secondary-foreground`, `--color-muted`, `--color-muted-foreground`, `--color-destructive`, `--color-destructive-foreground`, `--color-popover`, `--color-popover-foreground`, `--color-background`, `--color-foreground`, `--color-input`, `--color-ring`), а `internal/api/templates/styles.css` SHALL пересобираться из `input.css`.
 
-#### Scenario: Stylesheet exposes templUI semantic tokens
-- **WHEN** `internal/api/ui/input.css` is compiled with Tailwind v4 CLI into `internal/api/templates/styles.css`
-- **THEN** `@theme` contains all required semantic token bridge mappings and the compiled CSS builds cleanly without errors.
+#### Scenario: Таблица стилей предоставляет семантические токены templUI
+- **WHEN** `internal/api/ui/input.css` компилируется с помощью Tailwind v4 CLI в `internal/api/templates/styles.css`
+- **THEN** `@theme` содержит все требуемые сопоставления моста семантических токенов, а скомпилированный CSS собирается чисто без ошибок.
 
-### Requirement: Consolidated ContentHeader Navigation
-`ContentHeader` in `internal/api/views/nav.templ` SHALL NOT render duplicate "Входящие: N" or "Агенты: N" pills or a manual page-reload `<a href="">` button, relying on the persistent left sidebar for counters and SSE for live updates.
+### Requirement: Консолидированная навигация ContentHeader
+`ContentHeader` в `internal/api/views/nav.templ` SHALL NOT рендерить дублирующие пилюли "Входящие: N" или "Агенты: N", а также кнопку ручной перезагрузки страницы `<a href="">`, опираясь на постоянный левый сайдбар для счетчиков и на SSE для живых обновлений.
 
-#### Scenario: ContentHeader omits duplicate pills and manual refresh
-- **WHEN** a Web UI page is rendered with non-zero `InboxCount` and `AgentsCount`
-- **THEN** `ContentHeader` renders the breadcrumb, command palette trigger, theme switcher, and notification center, and does NOT render "Входящие: N", "Агенты: N", or `<a href="" ... aria-label="Обновить страницу">`.
+#### Scenario: ContentHeader не выводит дублирующие пилюли и ручное обновление
+- **WHEN** страница Web UI рендерится с ненулевыми `InboxCount` и `AgentsCount`
+- **THEN** `ContentHeader` рендерит хлебные крошки, кнопку палитры команд, переключатель темы и центр уведомлений и не рендерит "Входящие: N", "Агенты: N" или `<a href="" ... aria-label="Обновить страницу">`.
 
-### Requirement: Idiomorph Soft Refresh and Visible Sidebar Counter Sync
-`internal/api/templates/ui/30_sse_refresh.js` SHALL perform SSE soft list refreshes using `swap: "morph:outerHTML"`, and `syncNavCountersFromHTML` SHALL synchronize both `data-count` attributes and the visible counter badge content inside sidebar navigation links.
+### Requirement: Мягкое обновление Idiomorph и синхронизация видимых счетчиков сайдбара
+`internal/api/templates/ui/30_sse_refresh.js` SHALL выполнять мягкие обновления списков по SSE с параметром `swap: "morph:outerHTML"`, а `syncNavCountersFromHTML` SHALL синхронизировать как атрибуты `data-count`, так и видимое содержимое бейджа счетчика внутри ссылок навигации сайдбара.
 
-#### Scenario: SSE soft refresh uses Idiomorph morph swap
-- **WHEN** `softRefreshList` issues an `htmx.ajax` GET request
-- **THEN** it specifies `swap: "morph:outerHTML"`.
+#### Scenario: Мягкое обновление SSE использует подмену Idiomorph morph
+- **WHEN** `softRefreshList` отправляет GET-запрос `htmx.ajax`
+- **THEN** он указывает `swap: "morph:outerHTML"`.
 
-#### Scenario: Sidebar counter badge text updates on SSE refresh
-- **WHEN** `syncNavCountersFromHTML` receives refreshed HTML with an updated count for `ctx-nav-inbox`, `ctx-nav-proposals`, or `ctx-nav-agents`
-- **THEN** both the `data-count` attribute and the visible badge element inside the sidebar link are updated to reflect the new count.
+#### Scenario: Текст бейджа счетчика в сайдбаре обновляется при SSE-обновлении
+- **WHEN** `syncNavCountersFromHTML` получает обновленный HTML с новым счетчиком для `ctx-nav-inbox`, `ctx-nav-proposals` или `ctx-nav-agents`
+- **THEN** как атрибут `data-count`, так и видимый элемент бейджа внутри ссылки сайдбара обновляются в соответствии с новым значением.
 
-### Requirement: Templ SSR for proposal detail, spec detail, and architecture pages
-The web UI MUST render `/proposals/{id}`, `/specs/{slug}`, and `/architecture` using type-safe `templ` components in `internal/api/views/` wrapped in `BaseLayout`, without legacy `html/template` files.
+### Requirement: Templ SSR для детальной страницы предложения, детальной страницы спецификации и страницы архитектуры
+Веб-интерфейс MUST рендерить `/proposals/{id}`, `/specs/{slug}` и `/architecture` с помощью типобезопасных компонентов `templ` в `internal/api/views/`, обернутых в `BaseLayout`, без legacy-файлов `html/template`.
 
-#### Scenario: Proposal detail page renders via templ
-- **WHEN** an authenticated user requests `GET /proposals/{id}`
-- **THEN** the response is rendered by `views.ProposalDetailPage` with the unified right inspector card (`rounded-lg border border-border bg-card p-4`), `h-8` action buttons, CSRF hidden inputs on mutation forms, and desktop/mobile TOC.
+#### Scenario: Детальная страница предложения рендерится через templ
+- **WHEN** авторизованный пользователь запрашивает `GET /proposals/{id}`
+- **THEN** ответ рендерится через `views.ProposalDetailPage` с унифицированной правой карточкой инспектора (`rounded-lg border border-border bg-card p-4`), кнопками действий `h-8`, скрытыми полями CSRF в формах мутаций и десктопным/мобильным оглавлением.
 
-#### Scenario: Spec detail page renders via templ
-- **WHEN** an authenticated user requests `GET /specs/{slug}`
-- **THEN** the response is rendered by `views.SpecDetailPage` with the unified right inspector card (`rounded-lg border border-border bg-card p-4`), `h-8` action buttons, CSRF hidden input on the open-decision form, and Alpine CSP collapsible summary (`x-data="sidebarNav"`).
+#### Scenario: Детальная страница спецификации рендерится через templ
+- **WHEN** авторизованный пользователь запрашивает `GET /specs/{slug}`
+- **THEN** ответ рендерится через `views.SpecDetailPage` с унифицированной правой карточкой инспектора (`rounded-lg border border-border bg-card p-4`), кнопками действий `h-8`, скрытым полем CSRF в форме открытия решения и сворачиваемой сводкой Alpine CSP (`x-data="sidebarNav"`).
 
-#### Scenario: Architecture page renders via templ
-- **WHEN** an authenticated user requests `GET /architecture`
-- **THEN** the response is rendered by `views.ArchitecturePage` with `#architecture-region` targeted HTMX swaps, C1/C2/C3/Landscape diagram switcher, SVG zoom controls, and Alpine CSP collapsible sections (`x-data="sidebarNav"`).
+#### Scenario: Страница архитектуры рендерится через templ
+- **WHEN** авторизованный пользователь запрашивает `GET /architecture`
+- **THEN** ответ рендерится через `views.ArchitecturePage` с целевыми HTMX-подменами `#architecture-region`, переключателем диаграмм C1/C2/C3/Landscape, элементами масштабирования SVG и сворачиваемыми секциями Alpine CSP (`x-data="sidebarNav"`).
 
 ### Requirement: Новый стек Web UI без Node.js (Go templ + Tailwind CSS v4 standalone + HTMX + Alpine.js CSP)
-All 14 Web UI pages MUST be rendered via typed Go `templ` components in `internal/api/views/`, styled with Tailwind CSS v4 compiled via the standalone CLI into `internal/api/templates/styles.css`, and enhanced with vendored HTMX and CSP-safe Alpine.js (`alpine.csp.min.js`) without introducing Node.js, npm, Bun, TypeScript, or relaxing CSP `script-src`.
+Все 14 страниц Web UI MUST рендериться через типобезопасные Go-компоненты `templ` в `internal/api/views/`, стилизоваться с помощью Tailwind CSS v4, компилируемого через автономный CLI в `internal/api/templates/styles.css`, и улучшаться с помощью встроенных HTMX и безопасного для CSP Alpine.js (`alpine.csp.min.js`) без добавления Node.js, npm, Bun, TypeScript и без ослабления CSP `script-src`.
 
 #### Scenario: Все страницы рендерятся через templ и используют Tailwind + Alpine CSP
-- GIVEN сервер `ctx-serve` запущен
-- WHEN пользователь запрашивает любую из 14 страниц Web UI (`/login`, `/inbox`, `/tasks`, `/proposals`, `/specs`, `/agents`, `/architecture`, `/events`, `/team`, `/pages/{id}`, `/reviews/{id}`, `/tasks/{id}`, `/specs/{slug}`)
-- THEN сервер возвращает HTTP 200 с HTML, отрендеренным через `templ`, с подключенными `/assets/styles.<hash>.css`, `/assets/htmx.<hash>.js`, `/assets/alpine.<hash>.js` и `/assets/ui_enhance.<hash>.js` без нарушения CSP
+- **GIVEN** сервер `ctx-serve` запущен
+- **WHEN** пользователь запрашивает любую из 14 страниц Web UI (`/login`, `/inbox`, `/tasks`, `/proposals`, `/specs`, `/agents`, `/architecture`, `/events`, `/team`, `/pages/{id}`, `/reviews/{id}`, `/tasks/{id}`, `/specs/{slug}`)
+- **THEN** сервер возвращает HTTP 200 с HTML, отрендеренным через `templ`, с подключенными `/assets/styles.<hash>.css`, `/assets/htmx.<hash>.js`, `/assets/alpine.<hash>.js` и `/assets/ui_enhance.<hash>.js` без нарушения CSP
 
 ### Requirement: Фиксированный левый Sidebar, fixed container и плотные списки в стиле GitHub
-Authenticated Web UI pages MUST render a fixed left sidebar (`w-60` on desktop, slide-over drawer on mobile) showing all 8 navigation sections directly with right-aligned counters, a `⌘K`/`Ctrl+K` trigger, and bottom user/theme controls, paired with a centered fixed-width content container (`max-w-5xl`) and dense bordered list rows.
+Авторизованные страницы Web UI MUST рендерить фиксированный левый сайдбар (`w-60` на десктопе, выдвижная панель на мобильных устройствах), напрямую показывающий все 8 разделов навигации со счетчиками, выровненными по правому краю, кнопкой `⌘K`/`Ctrl+K` и нижними элементами управления пользователем и темой, в паре с центрированным контейнером контента фиксированной ширины (`max-w-5xl`) и плотными строками списков с рамками.
 
 #### Scenario: Sidebar отображает все 8 разделов, а контент ограничен fixed container
-- GIVEN авторизованный пользователь открывает любую списковую страницу (`/inbox`, `/tasks`, `/proposals`, `/specs`, `/agents`, `/architecture`, `/events`, `/team`)
-- WHEN страница рендерится
-- THEN в левом sidebar присутствуют прямые ссылки на все 8 разделов без выпадающего меню «Еще», а основной контент обернут в фиксированный контейнер `max-w-5xl`
+- **GIVEN** авторизованный пользователь открывает любую списковую страницу (`/inbox`, `/tasks`, `/proposals`, `/specs`, `/agents`, `/architecture`, `/events`, `/team`)
+- **WHEN** страница рендерится
+- **THEN** в левом сайдбаре присутствуют прямые ссылки на все 8 разделов без выпадающего меню "Еще", а основной контент обернут в фиксированный контейнер `max-w-5xl`
 
-### Requirement: Header Notification Center for Unread L1/L2/L3 Items
-The CTX Hub top navigation bar MUST display a notification bell with an unread count badge and a dropdown listing unread L1, L2, and L3 items with direct navigation and mark-as-read actions.
+### Requirement: Центр уведомлений в шапке для непрочитанных элементов L1/L2/L3
+Верхняя панель навигации CTX Hub MUST отображать колокольчик уведомлений со счетчиком непрочитанных и выпадающий список непрочитанных элементов L1, L2 и L3 с прямой навигацией и действиями пометки как прочитанных.
 
-#### Scenario: Viewing and clearing unread notifications from the header
-- **GIVEN** an authenticated user has 2 unread L1/L2 notifications
-- **WHEN** the user opens any CTX Hub page and clicks the header notification bell
-- **THEN** the badge displays `2` and the dropdown lists both items with their tier (`L1`/`L2`) and target link
-- **AND** marking an item as read decrements the badge to `1` without a full page reload.
+#### Scenario: Просмотр и очистка непрочитанных уведомлений из шапки
+- **GIVEN** у авторизованного пользователя есть 2 непрочитанных уведомления L1/L2
+- **WHEN** пользователь открывает любую страницу CTX Hub и нажимает на колокольчик уведомлений в шапке
+- **THEN** бейдж отображает `2`, а выпадающий список перечисляет оба элемента с их уровнем (`L1`/`L2`) и целевой ссылкой
+- **AND** пометка элемента как прочитанного уменьшает счетчик на бейдже до `1` без полной перезагрузки страницы.
 
-### Requirement: Optional Browser Desktop Push When Tab Is Backgrounded
-The Notification Center MUST provide an opt-in Desktop Push toggle using the browser `Notification API` that dispatches OS notifications for new L1/L2 items only when permission is granted and the tab is in the background.
+### Requirement: Опциональные браузерные Desktop Push-уведомления для фоновой вкладки
+Центр уведомлений MUST предоставлять опциональный переключатель Desktop Push на базе браузерного `Notification API`, отправляющий системные уведомления ОС о новых элементах L1/L2 только при выданном разрешении и когда вкладка находится в фоне.
 
-#### Scenario: Background tab receives L1 notification
-- **GIVEN** the user has enabled Desktop Push and granted browser `Notification` permission
-- **AND** the CTX Hub browser tab is in the background (`document.hidden === true`)
-- **WHEN** a new L1 notification event arrives over SSE
-- **THEN** the client displays a browser desktop notification with the item title and navigates to the item URL when clicked.
+#### Scenario: Фоновая вкладка получает уведомление L1
+- **GIVEN** пользователь включил Desktop Push и выдал браузеру разрешение `Notification`
+- **AND** вкладка браузера CTX Hub находится в фоне (`document.hidden === true`)
+- **WHEN** по SSE поступает новое событие уведомления L1
+- **THEN** клиент показывает браузерное десктопное уведомление с заголовком элемента и переходит по URL элемента при клике.
 
 ### Requirement: Визуальная иерархия хедера TopNav
-The TopNav header in `internal/api/templates/styles.css` MUST separate the brand mark from navigation links, render secondary header triggers (`.tg-nav-more-btn`, `.tg-prefs-btn`) in a borderless ghost style so they do not compete with the active section or search trigger, and display `⌘K` on macOS via `ui_enhance.js`.
+Хедер TopNav в `internal/api/templates/styles.css` MUST отделять знак бренда от ссылок навигации, рендерить вторичные триггеры хедера (`.tg-nav-more-btn`, `.tg-prefs-btn`) в стиле ghost без рамки, чтобы они не конкурировали с активным разделом или триггером поиска, и отображать `⌘K` на macOS через `ui_enhance.js`.
 
-#### Scenario: Хедер использует легкую иерархию и ⌘K на macOS
-- GIVEN загружены `styles.css` и `ui_enhance.js`
-- WHEN проверяются стили хедера и скрипт
-- THEN `.tg-nav-more-btn` и `.tg-prefs-btn` используют прозрачную рамку в состоянии покоя, а `ui_enhance.js` заменяет `Ctrl+K` на `⌘K` на macOS
+#### Scenario: Хедер использует легкую иерархию и Cmd+K на macOS
+- **GIVEN** загружены `styles.css` и `ui_enhance.js`
+- **WHEN** проверяются стили хедера и скрипт
+- **THEN** `.tg-nav-more-btn` и `.tg-prefs-btn` используют прозрачную рамку в состоянии покоя, а `ui_enhance.js` заменяет `Ctrl+K` на `⌘K` на macOS
 
 ### Requirement: Читаемость и отсутствие обрезания в палитре команд Cmd+K
-The command palette `#tg-cmdk` MUST prevent right-edge clipping of `.tg-cmdk-meta` and MUST highlight `.tg-cmdk-item.is-active` with a clean background (`var(--accent-soft)`) instead of a curved directional left inset shadow.
+Палитра команд `#tg-cmdk` MUST предотвращать обрезание `.tg-cmdk-meta` по правому краю и MUST подсвечивать `.tg-cmdk-item.is-active` чистым фоном (`var(--accent-soft)`) вместо изогнутой направленной левой внутренней тени.
 
 #### Scenario: Палитра команд не обрезает метаданные и подсвечивает активный пункт фоном
-- GIVEN загружен `styles.css`
-- WHEN проверяются правила `.tg-cmdk`, `.tg-cmdk-item.is-active` и `.tg-cmdk-meta`
-- THEN `.tg-cmdk-item.is-active` использует `background: var(--accent-soft)` без `inset 2px 0 0`, а `.tg-cmdk-meta` имеет `flex-shrink: 0` и `text-overflow: ellipsis`
+- **GIVEN** загружен `styles.css`
+- **WHEN** проверяются правила `.tg-cmdk`, `.tg-cmdk-item.is-active` и `.tg-cmdk-meta`
+- **THEN** `.tg-cmdk-item.is-active` использует `background: var(--accent-soft)` без `inset 2px 0 0`, а `.tg-cmdk-meta` имеет `flex-shrink: 0` и `text-overflow: ellipsis`
 
-### Requirement: Sidebar Repository Switcher and Cookie Persistence
-Web UI MUST render a global repository switcher in the left navigation sidebar and persist the selected repository in the `ctx_repo` cookie via `POST /ui/repo`.
+### Requirement: Переключатель репозитория в сайдбаре и сохранение в cookie
+Web UI MUST рендерить глобальный переключатель репозитория в левом сайдбаре навигации и сохранять выбранный репозиторий в cookie `ctx_repo` через `POST /ui/repo`.
 
-#### Scenario: Switching to a specific repository sets ctx_repo cookie
-- **WHEN** an authenticated user submits `POST /ui/repo` with `repo=service-a` and `return_to=/tasks`
-- **THEN** the server responds with `303 See Other` redirecting to `/tasks`
-- **AND** sets the `ctx_repo` cookie to `service-a` with `Path=/`, `HttpOnly=false`, and `SameSite=Lax`.
+#### Scenario: Переключение на конкретный репозиторий устанавливает cookie ctx_repo
+- **WHEN** авторизованный пользователь отправляет `POST /ui/repo` с `repo=service-a` и `return_to=/tasks`
+- **THEN** сервер отвечает `303 See Other` с перенаправлением на `/tasks`
+- **AND** устанавливает cookie `ctx_repo` со значением `service-a` и атрибутами `Path=/`, `HttpOnly=false` и `SameSite=Lax`.
 
-#### Scenario: Switching to All Repositories clears ctx_repo cookie
-- **WHEN** an authenticated user submits `POST /ui/repo` with empty `repo` (or `repo=all`) and `return_to=/tasks?repo=service-a`
-- **THEN** the server responds with `303 See Other` redirecting to `/tasks` without the stale `repo` query parameter
-- **AND** clears the `ctx_repo` cookie (`Max-Age=0` / expired).
+#### Scenario: Переключение на Все репозитории очищает cookie ctx_repo
+- **WHEN** авторизованный пользователь отправляет `POST /ui/repo` с пустым `repo` (или `repo=all`) и `return_to=/tasks?repo=service-a`
+- **THEN** сервер отвечает `303 See Other` с перенаправлением на `/tasks` без устаревшего query-параметра `repo`
+- **AND** очищает cookie `ctx_repo` (`Max-Age=0` / истекший срок действия).
 
-#### Scenario: Open redirect protection on return_to
-- **WHEN** an authenticated user submits `POST /ui/repo` with an external `return_to=https://evil.example/phish`
-- **THEN** the server ignores the external URL and redirects to `/inbox`.
+#### Scenario: Защита от открытого перенаправления в return_to
+- **WHEN** авторизованный пользователь отправляет `POST /ui/repo` с внешним адресом `return_to=https://evil.example/phish`
+- **THEN** сервер игнорирует внешний URL и перенаправляет на `/inbox`.
 
-### Requirement: Repository Resolution Priority
-All repository-scoped Web UI pages MUST resolve the active repository with explicit URL query parameter `?repo=` taking precedence over the `ctx_repo` cookie.
+### Requirement: Приоритет разрешения репозитория
+Все страницы Web UI с репозиторной областью видимости MUST разрешать активный репозиторий так, чтобы явный query-параметр URL `?repo=` имел приоритет над cookie `ctx_repo`.
 
-#### Scenario: Explicit URL query parameter overrides ctx_repo cookie
-- **WHEN** a user has cookie `ctx_repo=service-a` and requests `GET /specs?repo=service-b`
-- **THEN** the page filters data for `service-b` rather than `service-a`.
+#### Scenario: Явный query-параметр URL переопределяет cookie ctx_repo
+- **WHEN** у пользователя установлен cookie `ctx_repo=service-a` и он запрашивает `GET /specs?repo=service-b`
+- **THEN** страница фильтрует данные по `service-b`, а не по `service-a`.
 
-#### Scenario: Cookie ctx_repo applies when URL has no repo parameter
-- **WHEN** a user has cookie `ctx_repo=service-a` and requests `GET /tasks` without `?repo=`
-- **THEN** the page filters data for `service-a`
-- **AND** the sidebar switcher shows `service-a` as selected.
+#### Scenario: Cookie ctx_repo применяется при отсутствии параметра repo в URL
+- **WHEN** у пользователя установлен cookie `ctx_repo=service-a` и он запрашивает `GET /tasks` без `?repo=`
+- **THEN** страница фильтрует данные по `service-a`
+- **AND** переключатель в сайдбаре показывает `service-a` как выбранный.
 
-### Requirement: Cross-Cutting Page Isolation and Navigation Counters
-When an active repository is resolved, all working pages and sidebar/header counters MUST be scoped to that repository.
+### Requirement: Сквозная изоляция страниц и счетчиков навигации
+Когда разрешен активный репозиторий, все рабочие страницы и счетчики сайдбара/шапки MUST быть ограничены этим репозиторием.
 
-#### Scenario: Inbox page and sidebar counter reflect active repository
-- **WHEN** a user has cookie `ctx_repo=service-a` and there are pending inbox items in both `service-a` and `service-b`
-- **THEN** `GET /inbox` displays only items belonging to `service-a`
-- **AND** the `Входящие` badge count in the sidebar reflects only `service-a` items.
+#### Scenario: Страница входящих и счетчик в сайдбаре отражают активный репозиторий
+- **WHEN** у пользователя установлен cookie `ctx_repo=service-a` и есть ожидающие элементы входящих как в `service-a`, так и в `service-b`
+- **THEN** `GET /inbox` отображает только элементы, принадлежащие `service-a`
+- **AND** счетчик на бейдже `Входящие` в сайдбаре отражает только элементы `service-a`.
 
-#### Scenario: Working pages filter content by active repository
-- **WHEN** a user has cookie `ctx_repo=service-a`
-- **THEN** `GET /tasks`, `GET /proposals`, `GET /specs`, `GET /agents`, `GET /architecture`, `GET /timeline`, and `GET /events` display only entities scoped to `service-a`.
+#### Scenario: Рабочие страницы фильтруют содержимое по активному репозиторию
+- **WHEN** у пользователя установлен cookie `ctx_repo=service-a`
+- **THEN** `GET /tasks`, `GET /proposals`, `GET /specs`, `GET /agents`, `GET /architecture`, `GET /timeline` и `GET /events` отображают только сущности в области `service-a`.
 
-#### Scenario: All Repositories mode displays compact repository badges
-- **WHEN** a user has no `ctx_repo` cookie (or `All Repositories` mode is active) and requests a working page containing items from `service-a` and `service-b`
-- **THEN** items from both repositories are displayed
-- **AND** each repository-bound item displays a compact repository badge identifying its `repo_id`.
+#### Scenario: Режим Все репозитории отображает компактные бейджи репозитория
+- **WHEN** у пользователя нет cookie `ctx_repo` (или активен режим `All Repositories`) и он запрашивает рабочую страницу, содержащую элементы из `service-a` и `service-b`
+- **THEN** отображаются элементы из обоих репозиториев
+- **AND** каждый привязанный к репозиторию элемент отображает компактный бейдж репозитория с его `repo_id`.
 
-### Requirement: Global Team Page Exclusion
-The `/team` page MUST remain global across all repositories regardless of the `ctx_repo` cookie.
+### Requirement: Исключение глобальной страницы команды
+Страница `/team` MUST оставаться глобальной для всех репозиториев независимо от cookie `ctx_repo`.
 
-#### Scenario: Team page is not filtered by ctx_repo
-- **WHEN** a user has cookie `ctx_repo=service-a` and requests `GET /team`
-- **THEN** `/team` displays all team members globally without repository filtering
-- **AND** the left sidebar still renders the repository switcher reflecting `service-a`.
+#### Scenario: Страница команды не фильтруется по ctx_repo
+- **WHEN** у пользователя установлен cookie `ctx_repo=service-a` и он запрашивает `GET /team`
+- **THEN** `/team` отображает всех участников команды глобально без фильтрации по репозиторию
+- **AND** левый сайдбар по-прежнему рендерит переключатель репозитория с выбранным `service-a`.
 
 ### Requirement: Templ SSR для страниц действия (/pages/{id}) и согласования (/reviews/{id})
 Страницы `/pages/{id}` (включая повторный рендер при ошибке валидации `POST /pages/{id}/respond`) и `/reviews/{id}` MUST рендериться типобезопасными `templ`-компонентами `views.ActionPage` (`internal/api/views/action_page.templ`) и `views.ReviewPage` (`internal/api/views/review_page.templ`), обернутыми в `views.BaseLayout`, с сохранением контрактов документов и форм ответа и подписи.
@@ -597,75 +597,75 @@ The `/team` page MUST remain global across all repositories regardless of the `c
 - **WHEN** пользователь запрашивает `GET /reviews/{id}?snapshot=invalid` или `GET /reviews/{id}?snapshot=<stale_sha256>`
 - **THEN** при невалидном `snapshot` возвращается `400 Bad Request` с `role="alert"`, при устаревшем `snapshot` возвращается `200 OK` с сообщением об изменении версии, и в обоих случаях секция `#sign-section` и кнопка `#confirm-btn` отсутствуют в HTML.
 
-#### Scenario: Dock available while reading
+#### Scenario: Панель действий остается доступной при чтении
 
-- **GIVEN** an authorized reader opens a long action page or review with a decision or signing section
-- **WHEN** the reader scrolls through the document
-- **THEN** the visible dock stays within reach, its jump link targets the corresponding section, and annotation count and queue navigation are available according to page state and permissions
+- **GIVEN** авторизованный читатель открывает длинную страницу действия или согласования с секцией решения или подписи
+- **WHEN** читатель прокручивает документ
+- **THEN** видимая панель действий остается в пределах досягаемости, ее ссылка перехода ведет к соответствующей секции, а счетчик замечаний и навигация по очереди доступны в соответствии с состоянием страницы и правами доступа
 
-### Requirement: Inbox Preview SSR via templ
+### Requirement: SSR предпросмотра входящих через templ
 
-The Web UI inbox preview pane SHALL be rendered exclusively with `templ` (`internal/api/views/inbox.templ`) and MUST NOT use `html/template` template parsing (`template.New` / `template.Must`) in `internal/api/`.
+Панель предпросмотра входящих Web UI SHALL рендериться исключительно с помощью `templ` (`internal/api/views/inbox.templ`) и MUST NOT использовать парсинг шаблонов `html/template` (`template.New` / `template.Must`) в `internal/api/`.
 
-#### Scenario: Inbox preview renders action page with triage controls via templ
-- **GIVEN** an open action page with options, CSRF token, and `page_sha256`
-- **WHEN** the inbox preview pane is rendered via `views.InboxPreview`
-- **THEN** the rendered HTML contains `data-preview-content`, `data-preview-type`, `data-preview-id`, hidden `_csrf` and `page_sha256` inputs, and `data-triage-action` attributes matching the option styles.
+#### Scenario: Предпросмотр входящих рендерит страницу действия с элементами триажа через templ
+- **GIVEN** открытая страница действия с вариантами ответа, токеном CSRF и `page_sha256`
+- **WHEN** панель предпросмотра входящих рендерится через `views.InboxPreview`
+- **THEN** отрендеренный HTML содержит `data-preview-content`, `data-preview-type`, `data-preview-id`, скрытые поля `_csrf` и `page_sha256`, а также атрибуты `data-triage-action`, соответствующие стилям вариантов ответа.
 
-#### Scenario: No legacy html/template parsing remains in internal/api
-- **GIVEN** the `internal/api/` package source files
-- **WHEN** inspected for `html/template` template compilation (`template.New` or `template.Must`)
-- **THEN** zero occurrences exist in production Go files under `internal/api/`.
+#### Scenario: В internal/api не остается legacy-парсинга html/template
+- **GIVEN** исходные файлы пакета `internal/api/`
+- **WHEN** выполняется проверка на компиляцию шаблонов `html/template` (`template.New` или `template.Must`)
+- **THEN** в production-файлах Go внутри `internal/api/` найдено ноль вхождений.
 
-### Requirement: Top Document Filter Bar on Multi-Document Action Pages
+### Requirement: Верхняя панель фильтра документов на многодокументных страницах действий
 
-When an action page (`/pages/{id}`) contains multiple OpenSpec documents (`len(DocSections) > 0`), the Web UI SHALL render a horizontal document filter bar directly above the document body allowing users to switch between each individual spec document (`proposal.md`, `design.md`, `tasks.md`, `specs/*/spec.md`) or view all documents together (`all`).
+Когда страница действия (`/pages/{id}`) содержит несколько документов OpenSpec (`len(DocSections) > 0`), Web UI SHALL рендерить горизонтальную панель фильтра документов непосредственно над телом документа, позволяя пользователям переключаться между каждым отдельным документом спецификации (`proposal.md`, `design.md`, `tasks.md`, `specs/*/spec.md`) или просматривать все документы вместе (`all`).
 
-#### Scenario: Multi-document checkpoint page renders top filter bar with all documents
-- **GIVEN** an action page with `proposal.md`, `design.md`, `tasks.md`, and `spec.md` sections
-- **WHEN** `/pages/{id}` is rendered
-- **THEN** the HTML contains a top `[data-doc-tabs]` bar above `.ctx-body` with a `[data-doc-tab]` button for every section and a `data-doc-tab="all"` button.
+#### Scenario: Многодокументная страница чекпоинта рендерит верхнюю панель фильтра со всеми документами
+- **GIVEN** страница действия с разделами `proposal.md`, `design.md`, `tasks.md` и `spec.md`
+- **WHEN** рендерится `/pages/{id}`
+- **THEN** HTML содержит верхнюю панель `[data-doc-tabs]` над `.ctx-body` с кнопкой `[data-doc-tab]` для каждого раздела и кнопкой `data-doc-tab="all"`.
 
-### Requirement: Modular UI Global Search Handler
+### Requirement: Модульный обработчик глобального поиска UI
 
-`internal/api/ui_search.go` SHALL separate route registration (`registerUISearchRoutes`), parameter normalization (`normalizeUISearchParams`), and top-priority inbox resolution (`resolveNextInboxSearchItem`) while preserving identical `/api/v1/ui/search` behavior.
+`internal/api/ui_search.go` SHALL разделять регистрацию маршрутов (`registerUISearchRoutes`), нормализацию параметров (`normalizeUISearchParams`) и разрешение приоритетного элемента входящих (`resolveNextInboxSearchItem`), сохраняя идентичное поведение `/api/v1/ui/search`.
 
-#### Scenario: Existing UI search and Cmd+K tests pass unchanged
-- **GIVEN** the decomposed handlers in `internal/api/ui_search.go`
-- **WHEN** `go test -race ./internal/api -run Search` is executed
-- **THEN** all UI search, ACL, repo-scoping, and semantic search tests pass with zero regressions.
+#### Scenario: Существующие тесты поиска UI и Cmd+K проходят без изменений
+- **GIVEN** декомпозированные обработчики в `internal/api/ui_search.go`
+- **WHEN** выполняется `go test -race ./internal/api -run Search`
+- **THEN** все тесты поиска UI, ACL, фильтрации по репозиториям и семантического поиска проходят без регрессий.
 
-### Requirement: Visible inline search in list toolbars
+### Requirement: Видимый встроенный поиск в тулбарах списков
 
-When an authorized user opens `/inbox`, `/tasks`, `/proposals`, `/specs`, or `/events`, the SSR toolbar MUST show a keyboard-focusable search input named `q` with an accessible name. The GET form and debounced HTMX requests MUST preserve active filters and apply the query to the existing results region.
+Когда авторизованный пользователь открывает `/inbox`, `/tasks`, `/proposals`, `/specs` или `/events`, SSR-тулбар MUST отображать доступное для клавиатурного фокуса поле поиска с именем `q` и доступным названием. GET-форма и отложенные HTMX-запросы MUST сохранять активные фильтры и применять запрос к существующей области результатов.
 
-#### Scenario: Accessible search in all five lists
+#### Scenario: Доступный поиск во всех пяти списках
 
-- **GIVEN** an authorized user opens any of the five lists with an active filter and search query
-- **WHEN** the server renders the list and the user edits the search field
-- **THEN** the field is visible and focusable, displays the current query, and updates the results with the filter still applied
+- **GIVEN** авторизованный пользователь открывает любой из пяти списков с активным фильтром и поисковым запросом
+- **WHEN** сервер рендерит список и пользователь редактирует поле поиска
+- **THEN** поле видимо и доступно для фокуса, отображает текущий запрос и обновляет результаты с сохранением примененного фильтра
 
-### Requirement: Editorial rendering for ADR detail
+### Requirement: Редакционный рендер детальной страницы ADR
 
-When an authenticated reader requests `/adrs/{id}`, the page MUST render the body using Editorial Markdown, with a single page title and a Passport containing the ADR metadata. On desktop the Passport and TOC MUST use a sticky sidebar. TOC links MUST point to rendered section headings and MUST be omitted when there are no headings. A missing ADR or a storage failure MUST return the shared HTML error view with HTTP 404 or 500 respectively and a generic message.
+Когда авторизованный читатель запрашивает `/adrs/{id}`, страница MUST рендерить тело с помощью Editorial Markdown, с одним заголовком страницы и Паспортом, содержащим метаданные ADR. На десктопе Паспорт и оглавление MUST использовать липкий сайдбар. Ссылки оглавления MUST указывать на отрендеренные заголовки разделов и MUST опускаться при отсутствии заголовков. Отсутствующий ADR или сбой хранилища MUST возвращать общую HTML-страницу ошибки с HTTP 404 или 500 соответственно и общим сообщением.
 
-#### Scenario: ADR Markdown, anchors, and Passport
+#### Scenario: Markdown ADR, якоря и Паспорт
 
-- **GIVEN** an ADR body starts with a heading matching its title and contains section headings, a list, and a fenced code block
-- **WHEN** an authenticated reader requests the detail page
-- **THEN** the title appears once, the body renders the list and code block, and the Passport and TOC render with links to the section anchors
+- **GIVEN** тело ADR начинается с заголовка, совпадающего с его названием, и содержит заголовки разделов, список и блок кода с ограждением
+- **WHEN** авторизованный читатель запрашивает детальную страницу
+- **THEN** заголовок отображается один раз, тело рендерит список и блок кода, а Паспорт и оглавление рендерятся со ссылками на якоря разделов
 
-#### Scenario: ADR without headings
+#### Scenario: ADR без заголовков
 
-- **GIVEN** an ADR body contains paragraphs and no headings
-- **WHEN** an authenticated reader requests the detail page
-- **THEN** the body and Passport render without TOC links
+- **GIVEN** тело ADR содержит абзацы и не содержит заголовков
+- **WHEN** авторизованный читатель запрашивает детальную страницу
+- **THEN** тело и Паспорт рендерятся без ссылок оглавления
 
-#### Scenario: ADR storage failure and missing record
+#### Scenario: Сбой хранилища ADR и отсутствующая запись
 
-- **GIVEN** the ADR lookup returns a missing record or an unexpected storage error
-- **WHEN** an authenticated reader requests the detail page
-- **THEN** the response uses the shared error view with status 404 or 500 respectively and omits the underlying storage error
+- **GIVEN** поиск ADR возвращает отсутствующую запись или неожиданную ошибку хранилища
+- **WHEN** авторизованный читатель запрашивает детальную страницу
+- **THEN** ответ использует общую страницу ошибки со статусом 404 или 500 соответственно и скрывает внутреннюю ошибку хранилища
 
 ### Requirement: Инвентаризация документации GitHub Pages, группа ADR и динамический счетчик разделов
 
@@ -739,33 +739,33 @@ When an authenticated reader requests `/adrs/{id}`, the page MUST render the bod
 - **WHEN** генератор строит `_site/search-index.json`, а клиентский поиск рендерит список совпадений
 - **THEN** клиентский рендер экранирует все HTML-спецсимволы (`&`, `<`, `>`, `"`, `'`) или использует `textContent`, не допуская вставки неэкранированного HTML и исполнения произвольных скриптов.
 
-### Requirement: Document-level HTMX re-initialization and leak-free lifecycle for boot widgets
+### Requirement: Повторная инициализация HTMX на уровне document и жизненный цикл виджетов без утечек
 
-All modules in `internal/api/templates/ui/` (including `99_boot.js`) MUST NOT attach `htmx:afterSwap` or `htmx:historyRestore` listeners to `document.body`.
+Все модули в `internal/api/templates/ui/` (включая `99_boot.js`) MUST NOT навешивать слушатели `htmx:afterSwap` или `htmx:historyRestore` на `document.body`.
 
-`internal/api/templates/ui/99_boot.js` MUST register re-initialization of `initArchPanZoom`, `initCodeCopyButtons`, and `initNotificationCenter` on `document` for both `htmx:afterSwap` and `htmx:historyRestore` so that pan/zoom controls on `/architecture`, code copy buttons in `.ctx-body pre`, and the header notification center `#ctx-notif-center` reliably initialize after sidebar `hx-boost="true"` navigation (`internal/api/views/nav.templ:500`) and browser history restoration.
+`internal/api/templates/ui/99_boot.js` MUST регистрировать повторную инициализацию `initArchPanZoom`, `initCodeCopyButtons` и `initNotificationCenter` на `document` для обоих событий `htmx:afterSwap` и `htmx:historyRestore`, чтобы элементы панорамирования и масштабирования на `/architecture`, кнопки копирования кода в `.ctx-body pre` и центр уведомлений в шапке `#ctx-notif-center` надежно инициализировались после навигации по сайдбару с `hx-boost="true"` (`internal/api/views/nav.templ:500`) и восстановления истории браузера.
 
-`initNotificationCenter` in `internal/api/templates/ui/70_notifications.js` MUST clean up previously registered `document`-level `click` and `keydown` listeners before binding a newly swapped `#ctx-notif-center` element (and when `#ctx-notif-center` is absent after a swap), while remaining idempotent on partial swaps where the existing `#ctx-notif-center` retains `data-notif-bound="1"`.
+`initNotificationCenter` в `internal/api/templates/ui/70_notifications.js` MUST очищать ранее зарегистрированные слушатели `click` и `keydown` уровня `document` перед привязкой нового подмененного элемента `#ctx-notif-center` (а также когда `#ctx-notif-center` отсутствует после подмены), оставаясь идемпотентным при частичных подменах, где существующий `#ctx-notif-center` сохраняет `data-notif-bound="1"`.
 
-#### Scenario: Pan/zoom and code copy buttons re-initialize after hx-boost navigation and history restore
-- **GIVEN** the assembled `ui_enhance.js` bundle loaded on an initial page and sidebar `<nav aria-label="Разделы" hx-boost="true">`
-- **WHEN** the user navigates via `hx-boost` to `/architecture` or a detail page with `.ctx-body pre` blocks (dispatching `htmx:afterSwap`), or returns via browser history (dispatching `htmx:historyRestore`)
-- **THEN** the `document`-level listeners invoke `initArchPanZoom` and `initCodeCopyButtons`, initializing newly swapped `svg.ctx-arch-svg` and `.ctx-body pre` elements while skipping nodes already marked initialized.
+#### Scenario: Панорамирование, масштабирование и кнопки копирования кода повторно инициализируются после навигации hx-boost и восстановления истории
+- **GIVEN** собранный бандл `ui_enhance.js`, загруженный на исходной странице, и сайдбар `<nav aria-label="Разделы" hx-boost="true">`
+- **WHEN** пользователь переходит через `hx-boost` на `/architecture` или детальную страницу с блоками `.ctx-body pre` (генерируя `htmx:afterSwap`) либо возвращается через историю браузера (генерируя `htmx:historyRestore`)
+- **THEN** слушатели уровня `document` вызывают `initArchPanZoom` и `initCodeCopyButtons`, инициализируя вновь подмененные элементы `svg.ctx-arch-svg` и `.ctx-body pre` и пропуская узлы, уже помеченные как инициализированные.
 
-#### Scenario: Notification center re-binds after hx-boost body swap without leaking document listeners
-- **GIVEN** an initialized `#ctx-notif-center` with `document`-level outside-click and `Escape` keydown handlers
-- **WHEN** `hx-boost` swaps `<body>` with a fresh `#ctx-notif-center` node and dispatches `htmx:afterSwap` or `htmx:historyRestore`
-- **THEN** `initNotificationCenter` removes the previous `document` `click` and `keydown` handlers before attaching handlers for the new `#ctx-notif-center` and binds `window.__sddOnSSENotification` to the live connected node.
+#### Scenario: Центр уведомлений повторно привязывается после подмены body через hx-boost без утечки слушателей document
+- **GIVEN** инициализированный `#ctx-notif-center` с обработчиками уровня `document` для внешнего клика и клавиши `Escape`
+- **WHEN** `hx-boost` подменяет `<body>` новым узлом `#ctx-notif-center` и генерирует `htmx:afterSwap` или `htmx:historyRestore`
+- **THEN** `initNotificationCenter` удаляет предыдущие обработчики `click` и `keydown` на `document` перед привязкой обработчиков для нового `#ctx-notif-center` и привязывает `window.__sddOnSSENotification` к актуальному подключенному узлу.
 
-#### Scenario: Partial swap preserves existing notification center bindings without churn
-- **GIVEN** an already initialized `#ctx-notif-center` with `data-notif-bound="1"`
-- **WHEN** HTMX performs a partial list swap (such as `#tasks-list-wrap`) that does not replace `#ctx-notif-center`
-- **THEN** `initNotificationCenter` observes `data-notif-bound="1"` and returns without removing or duplicating existing listeners.
+#### Scenario: Частичная подмена сохраняет существующие привязки центра уведомлений без лишней перестройки
+- **GIVEN** уже инициализированный `#ctx-notif-center` с атрибутом `data-notif-bound="1"`
+- **WHEN** HTMX выполняет частичную подмену списка (например, `#tasks-list-wrap`), которая не заменяет `#ctx-notif-center`
+- **THEN** `initNotificationCenter` видит `data-notif-bound="1"` и завершается без удаления или дублирования существующих слушателей.
 
-#### Scenario: No document.body listeners remain in ui_enhance modules and missing widgets fail safely
-- **GIVEN** all frontend modules under `internal/api/templates/ui/` and the assembled `ui_enhance.js` bundle
-- **WHEN** the bundle is inspected and when a swapped page omits `svg.ctx-arch-svg`, `.ctx-body pre`, or `#ctx-notif-center`
-- **THEN** zero occurrences of `document.body.addEventListener` exist across `internal/api/templates/ui/*.js` and `ui_enhance.js`, and running the boot initializers on a page without those elements cleans up stale notification listeners and completes cleanly without exceptions.
+#### Scenario: В модулях ui_enhance не остается слушателей document.body, а отсутствие виджетов обрабатывается безопасно
+- **GIVEN** все фронтенд-модули в `internal/api/templates/ui/` и собранный бандл `ui_enhance.js`
+- **WHEN** проверяется бандл и когда подмененная страница не содержит `svg.ctx-arch-svg`, `.ctx-body pre` или `#ctx-notif-center`
+- **THEN** в `internal/api/templates/ui/*.js` и `ui_enhance.js` присутствует ноль вхождений `document.body.addEventListener`, а запуск инициализаторов на странице без этих элементов очищает устаревшие слушатели уведомлений и завершается чисто без исключений.
 
 ### Requirement: Единые канонические проектные и репозиторные URL CTX Hub
 Веб-интерфейс CTX Hub MUST поддерживать единые канонические браузерные адреса на основе существующих имен проекта и репозитория без введения псевдонимов и повторения имени владельца Git:
@@ -850,34 +850,34 @@ All modules in `internal/api/templates/ui/` (including `99_boot.js`) MUST NOT at
 - **THEN** страница возвращает `200 OK` со строгим CSP без inline `style=""`
 - **AND** отображает репозиторий-владелец `acme/payments-core`, кнопку копирования `data-copy-url="/acme/payments-core/specs/payments-contract"`, контейнер `payments-api`, C3-компонент `billing` и потребителя `acme/checkout-web` со статусом дрифта.
 
-### Requirement: Unified Pure-Go Canonical URL Builder and Resource Ownership Matrix
-The stdlib-only leaf package `internal/contracts` MUST provide a single canonical URL builder implementing the unified CTX Hub resource ownership matrix so Web UI, REST API, CLI/TUI, MCP, and notification dispatchers can import one authoritative path generator without violating `openspec/architecture.yaml` C3 boundaries:
-- **Global routes:** `/inbox`, `/team`, `/projects`.
-- **Project-scoped routes:** `/<project>`, `/<project>/tasks`, `/<project>/tasks/<ticket_key_or_uuid>`, `/<project>/proposals/<id>`, `/<project>/pages/<id>`, `/<project>/reviews/<task_key_or_id>`, `/<project>/adrs/<id>` (platform ADR), `/<project>/architecture`, `/<project>/specs`, `/<project>/agents`, `/<project>/events`, `/<project>/timeline`.
-- **Repository-scoped routes:** `/<project>/<repo>`, `/<project>/<repo>/architecture`, `/<project>/<repo>/specs`, `/<project>/<repo>/specs/<slug>`, `/<project>/<repo>/specs/<slug>/revisions/<n>`, `/<project>/<repo>/adrs/<id>` (service ADR), `/<project>/<repo>/tasks`, `/<project>/<repo>/proposals`, `/<project>/<repo>/agents`, `/<project>/<repo>/events`.
-- **Global specifications without `repo_name`:** `/specs/<slug>` and `/specs/<slug>/revisions/<n>`.
-- Polymorphic dispatchers `URLSpec`, `URLSpecRevision`, and `URLADR` MUST route repository-owned specs and service ADRs to repository-scoped URLs, global repo-less specs to `/specs/<slug>` (and `/specs/<slug>/revisions/<n>`), and platform ADRs to `/<project>/adrs/<id>`.
+### Requirement: Единый построитель канонических URL на чистом Go и матрица владения ресурсами
+Листовой пакет `internal/contracts`, зависящий только от стандартной библиотеки, MUST предоставлять единый построитель канонических URL, реализующий унифицированную матрицу владения ресурсами CTX Hub, чтобы Web UI, REST API, CLI/TUI, MCP и диспетчеры уведомлений могли импортировать один авторитетный генератор путей без нарушения границ C3 в `openspec/architecture.yaml`:
+- **Глобальные маршруты:** `/inbox`, `/team`, `/projects`.
+- **Проектные маршруты:** `/<project>`, `/<project>/tasks`, `/<project>/tasks/<ticket_key_or_uuid>`, `/<project>/proposals/<id>`, `/<project>/pages/<id>`, `/<project>/reviews/<task_key_or_id>`, `/<project>/adrs/<id>` (платформенный ADR), `/<project>/architecture`, `/<project>/specs`, `/<project>/agents`, `/<project>/events`, `/<project>/timeline`.
+- **Репозиторные маршруты:** `/<project>/<repo>`, `/<project>/<repo>/architecture`, `/<project>/<repo>/specs`, `/<project>/<repo>/specs/<slug>`, `/<project>/<repo>/specs/<slug>/revisions/<n>`, `/<project>/<repo>/adrs/<id>` (сервисный ADR), `/<project>/<repo>/tasks`, `/<project>/<repo>/proposals`, `/<project>/<repo>/agents`, `/<project>/<repo>/events`.
+- **Глобальные спецификации без `repo_name`:** `/specs/<slug>` и `/specs/<slug>/revisions/<n>`.
+- Полиморфные диспетчеры `URLSpec`, `URLSpecRevision` и `URLADR` MUST маршрутизировать репозиторные спецификации и сервисные ADR на репозиторные URL, глобальные спецификации без репозитория -- на `/specs/<slug>` (и `/specs/<slug>/revisions/<n>`), а платформенные ADR -- на `/<project>/adrs/<id>`.
 
-#### Scenario: Canonical URL builder formats global, project-scoped, repository-scoped, and global spec routes
-- **GIVEN** valid project segment `payments`, valid repository slug `ledger`, task key `SDD-101`, entity identifier `id-42`, spec slug `checkout-api`, and revision `3`
-- **WHEN** callers invoke the global, project-scoped, repository-scoped, and global-spec builder functions in `internal/contracts`
-- **THEN** each builder returns the exact canonical relative path (`/inbox`, `/team`, `/projects`, `/payments`, `/payments/tasks`, `/payments/tasks/SDD-101`, `/payments/proposals/id-42`, `/payments/pages/id-42`, `/payments/reviews/SDD-101`, `/payments/adrs/id-42`, `/payments/architecture`, `/payments/specs`, `/payments/agents`, `/payments/events`, `/payments/timeline`, `/payments/ledger`, `/payments/ledger/architecture`, `/payments/ledger/specs`, `/payments/ledger/specs/checkout-api`, `/payments/ledger/specs/checkout-api/revisions/3`, `/payments/ledger/adrs/id-42`, `/payments/ledger/tasks`, `/payments/ledger/proposals`, `/payments/ledger/agents`, `/payments/ledger/events`, `/specs/checkout-api`, `/specs/checkout-api/revisions/3`).
+#### Scenario: Построитель канонических URL форматирует глобальные, проектные, репозиторные и глобально-спецификационные маршруты
+- **GIVEN** валидный сегмент проекта `payments`, валидный slug репозитория `ledger`, ключ задачи `SDD-101`, идентификатор сущности `id-42`, slug спецификации `checkout-api` и ревизия `3`
+- **WHEN** вызывающий код обращается к функциям-построителям глобальных, проектных, репозиторных и глобально-спецификационных URL в `internal/contracts`
+- **THEN** каждый построитель возвращает точный канонический относительный путь (`/inbox`, `/team`, `/projects`, `/payments`, `/payments/tasks`, `/payments/tasks/SDD-101`, `/payments/proposals/id-42`, `/payments/pages/id-42`, `/payments/reviews/SDD-101`, `/payments/adrs/id-42`, `/payments/architecture`, `/payments/specs`, `/payments/agents`, `/payments/events`, `/payments/timeline`, `/payments/ledger`, `/payments/ledger/architecture`, `/payments/ledger/specs`, `/payments/ledger/specs/checkout-api`, `/payments/ledger/specs/checkout-api/revisions/3`, `/payments/ledger/adrs/id-42`, `/payments/ledger/tasks`, `/payments/ledger/proposals`, `/payments/ledger/agents`, `/payments/ledger/events`, `/specs/checkout-api`, `/specs/checkout-api/revisions/3`).
 
-#### Scenario: Polymorphic URLSpec and URLADR dispatchers route by repository ownership and ADR scope
-- **GIVEN** a repo-scoped spec (`project="payments"`, `repo="ledger"`, `slug="billing"`), a global spec (`project=""`, `repo=""`, `slug="platform-rules"`), a platform ADR (`project="payments"`, `scope=ADRScopePlatform`, `id="adr-1"`), and a service ADR (`project="payments"`, `repo="ledger"`, `scope=ADRScopeService`, `id="adr-2"`)
-- **WHEN** callers invoke `URLSpec`, `URLSpecRevision`, and `URLADR`
-- **THEN** `URLSpec` returns `/payments/ledger/specs/billing` for the repo-scoped spec and `/specs/platform-rules` for the global spec, `URLSpecRevision` returns `/payments/ledger/specs/billing/revisions/2` and `/specs/platform-rules/revisions/2`, and `URLADR` returns `/payments/adrs/adr-1` for the platform ADR and `/payments/ledger/adrs/adr-2` for the service ADR.
+#### Scenario: Полиморфные диспетчеры URLSpec и URLADR маршрутизируют по владению репозиторием и области ADR
+- **GIVEN** репозиторная спецификация (`project="payments"`, `repo="ledger"`, `slug="billing"`), глобальная спецификация (`project=""`, `repo=""`, `slug="platform-rules"`), платформенный ADR (`project="payments"`, `scope=ADRScopePlatform`, `id="adr-1"`) и сервисный ADR (`project="payments"`, `repo="ledger"`, `scope=ADRScopeService`, `id="adr-2"`)
+- **WHEN** вызывающий код обращается к `URLSpec`, `URLSpecRevision` и `URLADR`
+- **THEN** `URLSpec` возвращает `/payments/ledger/specs/billing` для репозиторной спецификации и `/specs/platform-rules` для глобальной спецификации, `URLSpecRevision` возвращает `/payments/ledger/specs/billing/revisions/2` и `/specs/platform-rules/revisions/2`, а `URLADR` возвращает `/payments/adrs/adr-1` для платформенного ADR и `/payments/ledger/adrs/adr-2` для сервисного ADR.
 
-### Requirement: Fail-Closed URL Construction Against Reserved Segments, Traversal, and Invalid Identifiers
-Every parameterized URL builder function in `internal/contracts` MUST validate all path segments before formatting and MUST fail closed by returning an empty string and a non-nil error whenever any input violates segment rules:
-- Reserved Level-1 project segments (such as `api`, `inbox`, `projects`, `install.sh`) MUST be rejected with `ErrReservedProjectSegment`.
-- Reserved Level-2 repository segments (such as `tasks`, `specs`, `adrs`, `overview`) MUST be rejected with `ErrReservedRepoSegment`.
-- Empty segments, path traversal sequences (`..`), embedded slashes (`/` or `\`), percent encodings (`%`), query/fragment delimiters (`?`, `#`), whitespace, or non-positive revision numbers (`revision <= 0`) MUST be rejected so builders can never emit broken paths (`//...`) or open-redirect payloads.
+### Requirement: Безопасное построение URL (fail-closed) против зарезервированных сегментов, обхода путей и невалидных идентификаторов
+Каждая параметризованная функция-построитель URL в `internal/contracts` MUST проверять все сегменты пути перед форматированием и MUST завершаться в режиме fail-closed с возвратом пустой строки и ненулевой ошибки всякий раз, когда любое входное значение нарушает правила сегментов:
+- Зарезервированные сегменты проекта уровня 1 (такие как `api`, `inbox`, `projects`, `install.sh`) MUST отклоняться с ошибкой `ErrReservedProjectSegment`.
+- Зарезервированные сегменты репозитория уровня 2 (такие как `tasks`, `specs`, `adrs`, `overview`) MUST отклоняться с ошибкой `ErrReservedRepoSegment`.
+- Пустые сегменты, последовательности обхода пути (`..`), встроенные слэши (`/` или `\`), процентное кодирование (`%`), разделители query/fragment (`?`, `#`), пробельные символы или неположительные номера ревизий (`revision <= 0`) MUST отклоняться, чтобы построители никогда не выдавали сломанные пути (`//...`) или полезную нагрузку для открытого перенаправления.
 
-#### Scenario: URL builder fails closed on reserved segments, traversal sequences, and non-positive revisions
-- **GIVEN** invalid inputs including `project = "api"`, `repo = "tasks"`, `slug = "../secret"`, `id = "a/b"`, `id = "x?y=1"`, `revision = 0`, `revision = -2`, and a service ADR with empty `repo`
-- **WHEN** callers invoke `URLProject`, `URLRepo`, `URLRepoSpec`, `URLProjectTask`, `URLRepoSpecRevision`, `URLGlobalSpecRevision`, and `URLADR`
-- **THEN** every call returns an empty string and a non-nil typed error (`ErrReservedProjectSegment`, `ErrReservedRepoSegment`, or `ErrInvalidURLIdentifier`) and never constructs a malformed or ambiguous URL.
+#### Scenario: Построитель URL завершается в режиме fail-closed на зарезервированных сегментах, последовательностях обхода пути и неположительных ревизиях
+- **GIVEN** невалидные входные данные, включая `project = "api"`, `repo = "tasks"`, `slug = "../secret"`, `id = "a/b"`, `id = "x?y=1"`, `revision = 0`, `revision = -2` и сервисный ADR с пустым `repo`
+- **WHEN** вызывающий код обращается к `URLProject`, `URLRepo`, `URLRepoSpec`, `URLProjectTask`, `URLRepoSpecRevision`, `URLGlobalSpecRevision` и `URLADR`
+- **THEN** каждый вызов возвращает пустую строку и ненулевую типизированную ошибку (`ErrReservedProjectSegment`, `ErrReservedRepoSegment` или `ErrInvalidURLIdentifier`) и никогда не формирует некорректный или неоднозначный URL.
 
 ### Requirement: Отображение сводки продолжения (`adea3ba4`) и трех фактов завершения (`0e838558`) на `/tasks/{id}`
 

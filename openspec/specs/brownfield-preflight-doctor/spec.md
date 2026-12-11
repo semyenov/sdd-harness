@@ -1,4 +1,4 @@
-# Specification: Brownfield Pre-flight Doctor
+# Спецификация: предпусковая диагностика brownfield-репозитория
 
 ## Requirements
 

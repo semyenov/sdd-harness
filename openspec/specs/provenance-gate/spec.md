@@ -1,6 +1,6 @@
-# OpenViking Provenance Gate Specification
+# Спецификация: гейт происхождения данных OpenViking
 
-## Purpose
+## Назначение
 
 Обеспечить защиту общего контекста OpenViking (`viking://resources/`) от cross-session taint с помощью проверки provenance и правила no-write-up для недоверенных внешних данных.
 

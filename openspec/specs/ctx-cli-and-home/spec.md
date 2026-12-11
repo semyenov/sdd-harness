@@ -194,23 +194,23 @@ CLI-команды `ctx pack`, `ctx search`, `ctx agent propose`, `ctx agent pag
 - **WHEN** выполняется `ctx agent finish <change> --auto-snapshot --snapshot deadbeef`, а затем `ctx agent finish <change> --auto-snapshot --commit "msg"`
 - **THEN** первый вызов завершается ошибкой взаимоисключимости флагов до модификации репозитория, а второй детерминированно вычисляет снимок ревью и успешно финализирует изменение с заполнением `snapshot_sha`
 
-### Requirement: Modular FinishChange Preflight Validation
+### Requirement: Модульная предварительная валидация FinishChange
 
-`internal/ctxclient` SHALL encapsulate `FinishChange` preflight validation (`prepareFinishPreflight`) in `agent_ops_preflight.go` while preserving identical fail-closed checks for spec drift, merge conflicts, staged entries, and review snapshots.
+Пакет `internal/ctxclient` SHALL инкапсулировать предварительную валидацию `FinishChange` (`prepareFinishPreflight`) в файле `agent_ops_preflight.go`, сохраняя идентичные fail-closed проверки дрейфа спецификации, конфликтов слияния, индексированных изменений (staged entries) и снимков ревью.
 
-#### Scenario: All existing ctxclient finish tests pass unchanged
-- **GIVEN** `FinishChange` delegating preflight validation to `prepareFinishPreflight`
-- **WHEN** `go test -race ./internal/ctxclient/...` is executed
-- **THEN** all finish, snapshot, merge, and archive tests pass with zero regressions.
+#### Scenario: Все существующие тесты завершения ctxclient проходят без изменений
+- **GIVEN** функция `FinishChange` делегирует предварительную валидацию функции `prepareFinishPreflight`
+- **WHEN** выполняется команда `go test -race ./internal/ctxclient/...`
+- **THEN** все тесты завершения, снимков ревью, слияния и архивации проходят без единой регрессии.
 
-### Requirement: Canonical Capability Fallback in OpenSpec Scaffolding
+### Requirement: Откат к канонической возможности при генерации каркаса OpenSpec
 
-When `ScaffoldOpenSpecChange` is called without an explicit capability in a repository whose `openspec/config.yaml` defines `canonical_capabilities`, it SHALL fall back to a configured canonical capability so the scaffolded change passes `openspec.ValidateChange`.
+Когда функция `ScaffoldOpenSpecChange` вызывается без явного указания возможности в репозитории, где `openspec/config.yaml` задает `canonical_capabilities`, она SHALL выполнять откат к настроенной канонической возможности, чтобы сгенерированное изменение проходило проверку `openspec.ValidateChange`.
 
-#### Scenario: Scaffolding unknown slug with canonical_capabilities succeeds
-- **GIVEN** a repository with `canonical_capabilities: [ctx-cli-and-home]` in `openspec/config.yaml`
-- **WHEN** `ScaffoldOpenSpecChange(root, "my-custom-fix", "", "", "fix bug")` is called
-- **THEN** it scaffolds `openspec/changes/my-custom-fix/specs/ctx-cli-and-home/spec.md` and passes validation without error.
+#### Scenario: Генерация каркаса для неизвестного slug с заданным canonical_capabilities завершается успешно
+- **GIVEN** репозиторий с параметром `canonical_capabilities: [ctx-cli-and-home]` в `openspec/config.yaml`
+- **WHEN** вызывается `ScaffoldOpenSpecChange(root, "my-custom-fix", "", "", "fix bug")`
+- **THEN** создается каркас `openspec/changes/my-custom-fix/specs/ctx-cli-and-home/spec.md`, и он проходит валидацию без ошибок.
 
 ### Requirement: Безопасный старт фичи с canonical_capabilities и откатом ветки при ошибке
 
@@ -431,48 +431,48 @@ When `ScaffoldOpenSpecChange` is called without an explicit capability in a repo
 - **WHEN** выполняется `ctx agent start offline-warn --why "Проверка офлайн-предупреждения" --repo <repo>` (или прямой вызов `StartFeature`)
 - **THEN** worktree и валидный каркас OpenSpec успешно создаются (`TaskID == ""`), поле `StartFeatureResult.SyncError` содержит диагностику сбоя синхронизации, а `cli.stderr()` содержит строку предупреждения `ПРЕДУПРЕЖДЕНИЕ:` без раскрытия токенов или PII
 
-### Requirement: Compact default output for `ctx agent page wait`
-`ctx agent page wait` SHALL omit `page.body_markdown` (set to empty string) from its JSON output by default so that checkpoint decisions do not re-inject multi-kilobyte OpenSpec bodies into agent context, while preserving all decision fields (`page.id`, `page.status`, `page.response`, `page_url`). Passing `--full` SHALL retain the full `page.body_markdown`.
+### Requirement: Компактный вывод по умолчанию для `ctx agent page wait`
+Команда `ctx agent page wait` SHALL исключать `page.body_markdown` (устанавливать пустую строку) из своего JSON-вывода по умолчанию, чтобы решения по чекпоинтам не инжектировали повторно многокилобайтные тексты OpenSpec в контекст агента, сохраняя при этом все поля решения (`page.id`, `page.status`, `page.response`, `page_url`). Передача флага `--full` SHALL сохранять полное содержимое `page.body_markdown`.
 
-#### Scenario: Default page wait strips body_markdown while keeping response fields
-- **GIVEN** an answered action page with a large `body_markdown`
-- **WHEN** an agent runs `ctx agent page wait --id <uuid>` without `--full`
-- **THEN** the JSON output contains `page.status == "answered"`, `page.response.selected_ids`, `page.response.comment`, and `page_url`
-- **AND** `page.body_markdown` is empty
+#### Scenario: Вызов page wait по умолчанию очищает body_markdown, сохраняя поля ответа
+- **GIVEN** страница действия с полученным ответом и объемным полем `body_markdown`
+- **WHEN** агент запускает `ctx agent page wait --id <uuid>` без флага `--full`
+- **THEN** JSON-вывод содержит `page.status == "answered"`, `page.response.selected_ids`, `page.response.comment` и `page_url`
+- **AND** поле `page.body_markdown` является пустым
 
-#### Scenario: Full page wait preserves body_markdown
-- **GIVEN** an answered action page with non-empty `body_markdown`
-- **WHEN** an agent runs `ctx agent page wait --id <uuid> --full`
-- **THEN** the JSON output preserves the original `page.body_markdown`
+#### Scenario: Вызов page wait с флагом --full сохраняет body_markdown
+- **GIVEN** страница действия с полученным ответом и непустым полем `body_markdown`
+- **WHEN** агент запускает `ctx agent page wait --id <uuid> --full`
+- **THEN** JSON-вывод сохраняет исходное значение `page.body_markdown`
 
-### Requirement: Fast and compact `ctx agent brief` with agent-oriented hints
-`ctx agent brief` SHALL support `--full` (default `false`). When `--full` and `--json` are not set, `ctx agent brief` SHALL skip cross-worktree `O(N^2)` pairwise `merge-tree` scans and multi-worktree wave scans, cap printed linked worktrees to 5 prioritized entries with an overflow hint, summarize `WavePlan` in a single compact line, and emit `ctx agent ...` commands in `NextStep` / drift hints instead of human-only commands.
+### Requirement: Быстрый и компактный `ctx agent brief` с подсказками для агентов
+Команда `ctx agent brief` SHALL поддерживать флаг `--full` (по умолчанию `false`). Когда флаги `--full` и `--json` не заданы, `ctx agent brief` SHALL пропускать попарные межworktree-сканирования `merge-tree` сложности `O(N^2)` и мультиworktree-сканирования волн, ограничивать выводимый список связанных worktree 5 приоритетными записями с подсказкой о переполнении, сводить `WavePlan` к одной компактной строке и выдавать команды `ctx agent ...` в подсказках `NextStep` и подсказках по дрейфу вместо команд, предназначенных только для человека.
 
-#### Scenario: Agent brief prints agent CLI hints and compact wave summary
-- **GIVEN** a repository with active changes and no `--full` flag
-- **WHEN** an agent runs `ctx agent brief --dir .`
-- **THEN** the `Следующий:` hint references `ctx agent start <slug> --why "..."` (not `ctx start <slug>`)
-- **AND** linked worktrees beyond 5 and full wave lists are summarized compactly with pointer commands
+#### Scenario: Агентский brief выводит подсказки агентского CLI и компактную сводку волн
+- **GIVEN** репозиторий с активными изменениями и без флага `--full`
+- **WHEN** агент запускает `ctx agent brief --dir .`
+- **THEN** подсказка `Следующий:` ссылается на `ctx agent start <slug> --why "..."` (а не на `ctx start <slug>`)
+- **AND** связанные worktree сверх 5 и полные списки волн сворачиваются компактно с командами-указателями
 
-### Requirement: Explicit `--capability` flag on `ctx agent start`
-`ctx agent start` SHALL accept an optional `--capability` (alias `--cap`) flag and pass it to `ScaffoldOpenSpecChange` so the initial delta spec is created directly under `specs/<capability>/spec.md`. When omitted, existing canonical fallback behavior SHALL be preserved.
+### Requirement: Явный флаг `--capability` в `ctx agent start`
+Команда `ctx agent start` SHALL принимать опциональный флаг `--capability` (алиас `--cap`) и передавать его в `ScaffoldOpenSpecChange`, чтобы исходная дельта-спецификация создавалась непосредственно в `specs/<capability>/spec.md`. При отсутствии флага SHALL сохраняться существующее поведение отката к канонической возможности.
 
-#### Scenario: Start scaffolds directly into requested capability
-- **GIVEN** a repository with `canonical_capabilities` containing `ctx-cli-and-home` and `context-pack`
-- **WHEN** an agent runs `ctx agent start my-pack-fix --why "Fix pack" --capability context-pack`
-- **THEN** `openspec/changes/my-pack-fix/specs/context-pack/spec.md` is created
-- **AND** no extra `specs/ctx-cli-and-home/spec.md` placeholder is generated
+#### Scenario: Команда start создает каркас непосредственно в запрошенной возможности
+- **GIVEN** репозиторий с `canonical_capabilities`, содержащим `ctx-cli-and-home` и `context-pack`
+- **WHEN** агент запускает `ctx agent start my-pack-fix --why "Fix pack" --capability context-pack`
+- **THEN** создается файл `openspec/changes/my-pack-fix/specs/context-pack/spec.md`
+- **AND** лишняя заглушка `specs/ctx-cli-and-home/spec.md` не создается
 
-### Requirement: Consistent `maintainers list` default output and `--task`/`--task-id` flag aliases
-`ctx agent maintainers list` SHALL output compact human/agent-readable text by default and clean JSON without `$schema` when `--json` is passed. `ctx agent` subcommands accepting a task identifier (`page create`, `mail`, `close`, `lease register`, `handoff`, `maintainers resolve`) SHALL accept both `--task` and `--task-id`.
+### Requirement: Согласованный вывод по умолчанию в `maintainers list` и алиасы флагов `--task`/`--task-id`
+Команда `ctx agent maintainers list` SHALL выводить компактный текст, удобный для человека и агента, по умолчанию и чистый JSON без `$schema` при передаче `--json`. Подкоманды `ctx agent`, принимающие идентификатор задачи (`page create`, `mail`, `close`, `lease register`, `handoff`, `maintainers resolve`), SHALL принимать как `--task`, так и `--task-id`.
 
-#### Scenario: Maintainers list defaults to compact text and strips schema in JSON
-- **GIVEN** a configured capability maintainer in CTX Hub
-- **WHEN** an agent runs `ctx agent maintainers list` without `--json`
-- **THEN** compact text listing `capability -> reviewer` is printed
-- **AND** with `--json`, valid JSON without `$schema` is printed
+#### Scenario: Команда maintainers list по умолчанию выводит компактный текст и удаляет схему в JSON
+- **GIVEN** настроенный мейнтейнер возможности в CTX Hub
+- **WHEN** агент запускает `ctx agent maintainers list` без флага `--json`
+- **THEN** выводится компактный текст со списком `capability -> reviewer`
+- **AND** с флагом `--json` выводится валидный JSON без `$schema`
 
-#### Scenario: Task flag aliases accepted across agent commands
-- **GIVEN** an agent invoking `ctx agent page create --task <uuid>` or `ctx agent close --task-id <uuid>`
-- **WHEN** the CLI parses arguments
-- **THEN** both `--task` and `--task-id` bind to the task identifier without unknown-flag errors
+#### Scenario: Алиасы флага задачи принимаются во всех агентских командах
+- **GIVEN** агент вызывает `ctx agent page create --task <uuid>` или `ctx agent close --task-id <uuid>`
+- **WHEN** CLI разбирает аргументы
+- **THEN** оба флага `--task` и `--task-id` привязываются к идентификатору задачи без ошибок неизвестного флага

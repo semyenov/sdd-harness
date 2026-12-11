@@ -1,45 +1,45 @@
-# Erosion Budgets Specification
+# Спецификация бюджетов эрозии кода
 
 ## ADDED Requirements
 
-### Requirement: Go AST function LOC budget
+### Requirement: Бюджет числа строк функции по Go AST
 
-`CheckErosionBudgets` SHALL inspect all non-test `.go` files under `cmd/` and `internal/` using `go/parser` and `go/ast`, and report any function whose line count exceeds `MaxFunctionLOC` (default `120`) in `OversizedFunctions` with a corresponding warning.
+`CheckErosionBudgets` SHALL проверять все нетестовые `.go`-файлы в каталогах `cmd/` и `internal/` с помощью `go/parser` и `go/ast` и сообщать о любой функции, число строк которой превышает `MaxFunctionLOC` (по умолчанию `120`), в `OversizedFunctions` с соответствующим предупреждением.
 
-#### Scenario: Functions within LOC budget pass without warnings
-- GIVEN a Go repository under `cmd/` and `internal/` where all non-test functions have at most 120 lines
-- AND there are no duplicate code blocks exceeding `MaxCloneRatio`
-- WHEN `CheckErosionBudgets` runs with default configuration
-- THEN `Passed` is `true`
-- AND `OversizedFunctions` is empty
-- AND `Warnings` is empty
+#### Scenario: Функции в пределах бюджета LOC проходят проверку без предупреждений
+- **GIVEN** Go-репозиторий с каталогами `cmd/` и `internal/`, где все нетестовые функции содержат не более 120 строк
+- **AND** отсутствуют дублирующиеся блоки кода, превышающие `MaxCloneRatio`
+- **WHEN** запускается `CheckErosionBudgets` с конфигурацией по умолчанию
+- **THEN** `Passed` равно `true`
+- **AND** `OversizedFunctions` пуст
+- **AND** `Warnings` пуст
 
-#### Scenario: Oversized function fails LOC budget and emits warning
-- GIVEN a Go repository with a non-test function in `internal/` exceeding `MaxFunctionLOC`
-- WHEN `CheckErosionBudgets` runs on the repository
-- THEN `Passed` is `false`
-- AND `OversizedFunctions` contains an entry with the file path, function name, line range, and exact line count
-- AND `Warnings` contains a message referencing the oversized function
+#### Scenario: Слишком большая функция нарушает бюджет LOC и выдает предупреждение
+- **GIVEN** Go-репозиторий с нетестовой функцией в `internal/`, превышающей `MaxFunctionLOC`
+- **WHEN** `CheckErosionBudgets` запускается на репозитории
+- **THEN** `Passed` равно `false`
+- **AND** `OversizedFunctions` содержит запись с путем к файлу, именем функции, диапазоном строк и точным числом строк
+- **AND** `Warnings` содержит сообщение со ссылкой на слишком большую функцию
 
-#### Scenario: Test files are excluded from erosion budgets
-- GIVEN a Go repository where only `*_test.go` files contain functions exceeding `MaxFunctionLOC` or duplicated blocks
-- WHEN `CheckErosionBudgets` runs on the repository
-- THEN `Passed` is `true`
-- AND `OversizedFunctions` and `DuplicateBlocks` are empty
+#### Scenario: Тестовые файлы исключаются из бюджетов эрозии
+- **GIVEN** Go-репозиторий, в котором только файлы `*_test.go` содержат функции, превышающие `MaxFunctionLOC`, или дублирующиеся блоки
+- **WHEN** `CheckErosionBudgets` запускается на репозитории
+- **THEN** `Passed` равно `true`
+- **AND** `OversizedFunctions` и `DuplicateBlocks` пусты
 
-### Requirement: Deterministic sliding-window clone ratio budget
+### Requirement: Детерминированный бюджет доли дублирования со скользящим окном
 
-`CheckErosionBudgets` SHALL compute a deterministic `CloneRatio` across non-test `.go` files under `cmd/` and `internal/` using a sliding-window hash of normalized code lines with window size `MinDuplicateBlockLines` (default `8`), and fail the budget when `CloneRatio` exceeds `MaxCloneRatio` (default `0.15`).
+`CheckErosionBudgets` SHALL вычислять детерминированный показатель `CloneRatio` по нетестовым `.go`-файлам в `cmd/` и `internal/` с использованием хэша скользящего окна нормализованных строк кода с размером окна `MinDuplicateBlockLines` (по умолчанию `8`) и считать бюджет нарушенным, когда `CloneRatio` превышает `MaxCloneRatio` (по умолчанию `0.15`).
 
-#### Scenario: Duplicated code blocks exceeding clone ratio fail budget
-- GIVEN a Go repository with repeated normalized code blocks of at least `MinDuplicateBlockLines` lines across `internal/` files such that `CloneRatio` exceeds `MaxCloneRatio`
-- WHEN `CheckErosionBudgets` runs on the repository
-- THEN `Passed` is `false`
-- AND `CloneRatio` is greater than `MaxCloneRatio`
-- AND `DuplicateBlocks` lists the duplicated block hashes and their file/line locations
-- AND `Warnings` contains a clone ratio budget warning
+#### Scenario: Дублирующиеся блоки кода сверх порога доли дублирования нарушают бюджет
+- **GIVEN** Go-репозиторий с повторяющимися нормализованными блоками кода длиной не менее `MinDuplicateBlockLines` строк в файлах `internal/`, так что `CloneRatio` превышает `MaxCloneRatio`
+- **WHEN** `CheckErosionBudgets` запускается на репозитории
+- **THEN** `Passed` равно `false`
+- **AND** `CloneRatio` больше `MaxCloneRatio`
+- **AND** `DuplicateBlocks` перечисляет хэши дублирующихся блоков и их расположение по файлам и строкам
+- **AND** `Warnings` содержит предупреждение о превышении бюджета доли дублирования
 
-#### Scenario: Repeated runs produce deterministic results
-- GIVEN a Go repository with both oversized functions and duplicate blocks
-- WHEN `CheckErosionBudgets` runs twice with the same configuration
-- THEN both `ErosionReport` results are identical in `CloneRatio`, `OversizedFunctions`, `DuplicateBlocks`, and `Warnings`
+#### Scenario: Повторные запуски дают детерминированные результаты
+- **GIVEN** Go-репозиторий как со слишком большими функциями, так и с дублирующимися блоками
+- **WHEN** `CheckErosionBudgets` запускается дважды с одной и той же конфигурацией
+- **THEN** оба результата `ErosionReport` идентичны по полям `CloneRatio`, `OversizedFunctions`, `DuplicateBlocks` и `Warnings`

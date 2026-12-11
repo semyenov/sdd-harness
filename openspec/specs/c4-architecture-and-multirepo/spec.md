@@ -1,4 +1,4 @@
-# Capability: c4-architecture-and-multirepo
+# Спецификация: c4-architecture-and-multirepo
 
 Декларативная исполняемая C4-архитектура репозиториев (`openspec/architecture.yaml`) объединяет описание системного контекста C1, контейнеров и контрактов C2, границ пакетов C3, автоматических фитнес-функций, мульти-репозиторного реестра зависимостей с контролем дрифта и интерактивного портала `/architecture`. Спецификация определяет единый контракт между CLI (`ctx agent arch`, `ctx repo`), локальным демоном, REST API `ctx-serve` и SSR-диаграммами.
 
@@ -70,7 +70,7 @@ CLI-команды `ctx repo sync`, `ctx repo list` и `ctx repo graph` (с по
 Серверный рендерер `renderArchitectureSVG` и шаблон `views/architecture.templ` MUST:
 - делать клик по C2-контейнеру на диаграмме C1/C2 переходом к отфильтрованному C3-представлению (`?view=c3&container=<container_id>#c3-components`) с сохранением канонического адреса репозитория;
 - при активном фильтре `container=<container_id>` отображать в C3-диаграмме и списке `#c3-components` только компоненты с `ContainerID == container_id` и предоставлять явную ссылку сброса фильтра контейнера;
-- для каждого C3-компонента без `container_id` явно отображать пометку «принадлежность не объявлена» и детерминированный список использующих C2-контейнеров, вычисленный по графу `allowed_imports`;
+- для каждого C3-компонента без `container_id` явно отображать пометку "принадлежность не объявлена" и детерминированный список использующих C2-контейнеров, вычисленный по графу `allowed_imports`;
 - формировать все ссылки на контракты и спецификации (в C2 SVG `exposes[]`, в ребрах Landscape SVG, в карточках C3-компонентов `specs[]` и в карточках зависимостей репозиториев) исключительно как канонические URL `/<project>/<repo>/specs/<slug>` без потери репозитория;
 - строго экранировать все пользовательские тексты и URL (`html.EscapeString`, `url.PathEscape`, `url.QueryEscape`).
 
@@ -81,10 +81,10 @@ CLI-команды `ctx repo sync`, `ctx repo list` и `ctx repo graph` (с по
 - **WHEN** пользователь переходит по ссылке контейнера `payments-api` (`view=c3&container=payments-api`)
 - **THEN** C3-представление отображает компонент `api` со ссылкой на `/acme/payments-core/specs/payments-contract`, скрывает компонент `worker` и показывает кнопку сброса фильтра контейнера.
 
-#### Scenario: Компонент без container_id показывает пометку «принадлежность не объявлена» и использующие контейнеры
+#### Scenario: Компонент без container_id показывает пометку "принадлежность не объявлена" и использующие контейнеры
 - **GIVEN** зарегистрирован репозиторий `acme/payments-core` с контейнерами `payments-api` (компонент `api`, `allowed_imports: [shared-store]`) и `payments-worker` (компонент `worker`, `allowed_imports: [shared-store]`), и общим компонентом `shared-store` с пустым `container_id`
 - **WHEN** авторизованный пользователь открывает `GET /acme/payments-core/architecture`
-- **THEN** карточка компонента `shared-store` явно содержит пометку «принадлежность не объявлена» и список использующих контейнеров `payments-api` и `payments-worker`.
+- **THEN** карточка компонента `shared-store` явно содержит пометку "принадлежность не объявлена" и список использующих контейнеров `payments-api` и `payments-worker`.
 
 #### Scenario: Ошибка батч-загрузки зависимостей на каноническом /<project>/<repo>/architecture возвращает 500
 - **GIVEN** хранилище возвращает ошибку при вызове `ListAllRepoDependencies`
@@ -158,411 +158,411 @@ CLI-команды `ctx repo sync`, `ctx repo list` и `ctx repo graph` (с по
 - **WHEN** выполняются `ListTasks(TaskFilter{RepoID: "service-a"})`, `ListProposalsFiltered(ProposalFilter{RepoName: "service-a"})` и `ListActionPages(ActionPageFilter{RepoName: "service-a"})`
 - **THEN** оба хранилища возвращают совпадающие множества идентификаторов и заполненные поля `RepoName`
 
-### Requirement: Project-Scoped ADR Data Model and Idempotent Sync Key
+### Requirement: Проектная модель данных ADR и идемпотентный ключ синхронизации
 
-The system SHALL store ADRs in a dedicated `adrs` table and their directed relationships in an `adr_links` table in PostgreSQL 17, with mandatory non-empty `project_id` on both `repositories` and `adrs`.
+Система SHALL хранить ADR в отдельной таблице `adrs`, а их направленные связи -- в таблице `adr_links` в PostgreSQL 17, с обязательным непустым полем `project_id` в обеих таблицах `repositories` и `adrs`.
 
-- `adrs` SHALL include: `project_id TEXT NOT NULL CHECK (project_id <> '')`, `scope` (`service` or `platform`), `repo_name`, `source_path`, optional `ticket_key`, `title`, `status` (`draft`, `proposed`, `accepted`, `amended`, `superseded`, `deprecated`, `rejected`), `body_md`, `affects_c4` (JSONB), `evidence_refs` (JSONB), `diagram_refs` (JSONB), `parse_warnings` (JSONB), `source_material_id`, `current_sha256`, `approved_sha256`, and `revision`.
-- `adrs` SHALL enforce `UNIQUE (project_id, repo_name, source_path)` as the idempotent upsert key for `repo_sync`.
-- `adr_links` SHALL store `(from_adr_id, to_adr_id, kind)` where `kind IN ('supersedes', 'parent', 'relates_to')` and `from_adr_id <> to_adr_id`.
+- Таблица `adrs` SHALL включать: `project_id TEXT NOT NULL CHECK (project_id <> '')`, `scope` (`service` или `platform`), `repo_name`, `source_path`, опциональный `ticket_key`, `title`, `status` (`draft`, `proposed`, `accepted`, `amended`, `superseded`, `deprecated`, `rejected`), `body_md`, `affects_c4` (JSONB), `evidence_refs` (JSONB), `diagram_refs` (JSONB), `parse_warnings` (JSONB), `source_material_id`, `current_sha256`, `approved_sha256` и `revision`.
+- Таблица `adrs` SHALL обеспечивать ограничение `UNIQUE (project_id, repo_name, source_path)` в качестве идемпотентного ключа upsert для `repo_sync`.
+- Таблица `adr_links` SHALL хранить `(from_adr_id, to_adr_id, kind)`, где `kind IN ('supersedes', 'parent', 'relates_to')` и `from_adr_id <> to_adr_id`.
 
-#### Scenario: Platform-scoped ADRs are isolated by project_id
-- **GIVEN** a `scope=platform` ADR exists in `project-a` and another `scope=platform` ADR exists in `project-b`
-- **WHEN** a client queries ADRs for `project_id=project-a`
-- **THEN** only the `project-a` platform ADR is returned and the `project-b` platform ADR is excluded
+#### Scenario: Платформенные ADR изолируются по project_id
+- **GIVEN** существует ADR со `scope=platform` в `project-a` и другой ADR со `scope=platform` в `project-b`
+- **WHEN** клиент запрашивает ADR для `project_id=project-a`
+- **THEN** возвращается только платформенный ADR из `project-a`, а платформенный ADR из `project-b` исключается
 
-#### Scenario: Empty project_id is rejected
-- **GIVEN** an attempt to insert an ADR or repository with an empty `project_id`
-- **WHEN** the database insert is executed
-- **THEN** the database rejects the write with a check constraint violation
+#### Scenario: Пустой project_id отклоняется
+- **GIVEN** выполняется попытка вставить ADR или репозиторий с пустым `project_id`
+- **WHEN** выполняется вставка в базу данных
+- **THEN** база данных отклоняет запись с нарушением check-ограничения
 
-#### Scenario: Repo sync upserts idempotently on project_id, repo_name, and source_path
-- **GIVEN** an ADR synced from `(project_id='project-a', repo_name='service-one', source_path='docs/adr/0001-pg17.md')` with `revision=1` and `approved_sha256='abc'`
-- **WHEN** `repo_sync` runs again with identical content
-- **THEN** no duplicate row is created and `revision` remains `1`
-- **WHEN** `repo_sync` runs again with modified content (`current_sha256='def'`)
-- **THEN** the existing row is updated, `revision` increments to `2`, and `approved_sha256` remains `'abc'`
+#### Scenario: Синхронизация репозитория идемпотентно выполняет upsert по project_id, repo_name и source_path
+- **GIVEN** ADR синхронизирован из `(project_id='project-a', repo_name='service-one', source_path='docs/adr/0001-pg17.md')` с `revision=1` и `approved_sha256='abc'`
+- **WHEN** `repo_sync` запускается повторно с идентичным содержимым
+- **THEN** дубликат строки не создается и `revision` остается равным `1`
+- **WHEN** `repo_sync` запускается повторно с измененным содержимым (`current_sha256='def'`)
+- **THEN** существующая строка обновляется, `revision` увеличивается до `2`, а `approved_sha256` остается `'abc'`
 
-#### Scenario: ADR links enforce allowed kinds and prevent self-links
-- **GIVEN** two ADRs `A` and `B` in the same project
-- **WHEN** a link `(A, B, 'supersedes')` is created
-- **THEN** the link is persisted and returned with `A` and `B`
-- **WHEN** a self-link `(A, A, 'relates_to')` or unknown kind is attempted
-- **THEN** the database rejects the write
+#### Scenario: Связи ADR проверяют допустимые типы и запрещают самоссылки
+- **GIVEN** два ADR `A` и `B` в одном проекте
+- **WHEN** создается связь `(A, B, 'supersedes')`
+- **THEN** связь сохраняется и возвращается вместе с `A` и `B`
+- **WHEN** предпринимается попытка создать самоссылку `(A, A, 'relates_to')` или связь неизвестного типа
+- **THEN** база данных отклоняет запись
 
-### Requirement: Universal Brownfield ADR Parser
+### Requirement: Универсальный парсер brownfield ADR
 
-The system SHALL provide a pure-Go `internal/adrparser` package without hardcoded repository names, project names, or `repo_role` assumptions that discovers and parses brownfield ADR Markdown files using universal, configurable rules (for example, via `openspec/config.yaml`).
+Система SHALL предоставлять чистый Go-пакет `internal/adrparser` без захардкоженных имен репозиториев, имен проектов или допущений о `repo_role`, который обнаруживает и разбирает существующие (brownfield) Markdown-файлы ADR по универсальным настраиваемым правилам (например, через `openspec/config.yaml`).
 
-- Discovery SHALL recursively match configurable glob patterns defaulting to `**/adr/**/*.md` and `**/ADR/**/*.md`, and SHALL extract optional `ticket_key` for task-local paths such as `<TICKET-KEY>/ADR/*.md`.
-- Parsing SHALL execute a 3-tier cascade: MADR YAML frontmatter -> Markdown key-value metadata (stripping inline HTML and normalizing Russian and English status names to canonical statuses) -> H1-only fallback.
-- When both filename and H1 heading contain an ADR number and they differ, the parser SHALL record a number drift warning in `parse_warnings`.
-- The parser SHALL extract relative `.puml` and `.mmd` references into `diagram_refs` and external references (chat, email, Jira, Confluence) into `evidence_refs`.
+- Обнаружение SHALL рекурсивно сопоставлять настраиваемые glob-шаблоны со значениями по умолчанию `**/adr/**/*.md` и `**/ADR/**/*.md` и SHALL извлекать опциональный `ticket_key` для локальных путей задач вида `<TICKET-KEY>/ADR/*.md`.
+- Парсинг SHALL выполняться каскадом из 3 уровней: YAML frontmatter в формате MADR -> метаданные ключ-значение в Markdown (с удалением встроенного HTML и нормализацией русских и английских названий статусов к каноническим статусам) -> резервный разбор только по заголовку H1.
+- Когда и имя файла, и заголовок H1 содержат номер ADR, но они различаются, парсер SHALL записывать предупреждение о расхождении номеров в `parse_warnings`.
+- Парсер SHALL извлекать относительные ссылки на `.puml` и `.mmd` в `diagram_refs`, а внешние ссылки (чат, электронная почта, Jira, Confluence) -- в `evidence_refs`.
 
-#### Scenario: Parse MADR YAML frontmatter ADR
-- **GIVEN** a Markdown file with valid MADR YAML frontmatter specifying `status: accepted`, `affects_c4`, and relative `.mmd` diagram links
-- **WHEN** `internal/adrparser` parses the file
-- **THEN** it extracts canonical `status=accepted`, `affects_c4`, and `diagram_refs` with no fallback warnings
+#### Scenario: Парсинг ADR с YAML frontmatter в формате MADR
+- **GIVEN** Markdown-файл с валидным YAML frontmatter в формате MADR, указывающим `status: accepted`, `affects_c4` и относительные ссылки на диаграммы `.mmd`
+- **WHEN** `internal/adrparser` разбирает файл
+- **THEN** он извлекает канонический `status=accepted`, `affects_c4` и `diagram_refs` без предупреждений о резервном разборе
 
-#### Scenario: Parse Markdown key-value ADR with HTML tags and Russian status
-- **GIVEN** a Markdown file without YAML frontmatter containing `| Статус | <span class="badge">Принято</span> |` and a Jira link
-- **WHEN** `internal/adrparser` parses the file
-- **THEN** it strips HTML tags, normalizes `Принято` to `accepted`, and records the Jira link in `evidence_refs`
+#### Scenario: Парсинг Markdown-ADR с метаданными ключ-значение, HTML-тегами и русским статусом
+- **GIVEN** Markdown-файл без YAML frontmatter, содержащий `| Статус | <span class="badge">Принято</span> |` и ссылку на Jira
+- **WHEN** `internal/adrparser` разбирает файл
+- **THEN** он удаляет HTML-теги, нормализует `Принято` в `accepted` и записывает ссылку Jira в `evidence_refs`
 
-#### Scenario: Parse H1-only ADR with filename vs H1 number drift
-- **GIVEN** a file named `PROJ-123/ADR/0005-cache.md` containing only `# ADR-0007: Redis Cache` and no metadata block
-- **WHEN** `internal/adrparser` parses the file
-- **THEN** it extracts `ticket_key='PROJ-123'`, `title='ADR-0007: Redis Cache'`, defaults `status='draft'`, and records a number drift warning (`5` vs `7`) in `parse_warnings`
+#### Scenario: Парсинг ADR только по заголовку H1 при расхождении номера в имени файла и H1
+- **GIVEN** файл с именем `PROJ-123/ADR/0005-cache.md`, содержащий только `# ADR-0007: Redis Cache` без блока метаданных
+- **WHEN** `internal/adrparser` разбирает файл
+- **THEN** парсер извлекает `ticket_key='PROJ-123'`, `title='ADR-0007: Redis Cache'`, выставляет по умолчанию `status='draft'` и записывает предупреждение о расхождении номеров (`5` и `7`) в `parse_warnings`
 
-### Requirement: Huma v2 REST API for ADRs
+### Requirement: Huma v2 REST API для ADR
 
-The system SHALL expose Huma v2 REST endpoints under `/api/v1/adrs` with OpenAPI 3.1 schema validation and strict `project_id` scoping.
+Система SHALL предоставлять REST-эндпоинты Huma v2 по пути `/api/v1/adrs` с валидацией по схеме OpenAPI 3.1 и строгим ограничением скоупа по `project_id`.
 
-#### Scenario: List and filter ADRs via REST API
-- **GIVEN** ADRs exist across multiple projects, scopes, and statuses
-- **WHEN** a client sends `GET /api/v1/adrs?project_id=project-a&status=accepted`
-- **THEN** the API returns HTTP 200 with only `accepted` ADRs belonging to `project-a`
+#### Scenario: Получение списка и фильтрация ADR через REST API
+- **GIVEN** ADR существуют в нескольких проектах, областях видимости и статусах
+- **WHEN** клиент отправляет `GET /api/v1/adrs?project_id=project-a&status=accepted`
+- **THEN** API возвращает HTTP 200 только с ADR в статусе `accepted`, принадлежащими `project-a`
 
-#### Scenario: Retrieve ADR details with links and approve current SHA-256
-- **GIVEN** an ADR with outgoing `supersedes` link and unapproved `current_sha256`
-- **WHEN** a client sends `GET /api/v1/adrs/{id}`
-- **THEN** the response includes the ADR metadata, `parse_warnings`, `diagram_refs`, `evidence_refs`, and linked ADRs
-- **WHEN** a client sends `POST /api/v1/adrs/{id}/approve`
-- **THEN** `approved_sha256` is set to `current_sha256`
+#### Scenario: Получение деталей ADR со связями и утверждение текущего SHA-256
+- **GIVEN** ADR с исходящей связью `supersedes` и неутвержденным `current_sha256`
+- **WHEN** клиент отправляет `GET /api/v1/adrs/{id}`
+- **THEN** ответ включает метаданные ADR, `parse_warnings`, `diagram_refs`, `evidence_refs` и связанные ADR
+- **WHEN** клиент отправляет `POST /api/v1/adrs/{id}/approve`
+- **THEN** полю `approved_sha256` присваивается значение `current_sha256`
 
-### Requirement: SSR Web UI for ADRs and Architecture Integration
+### Requirement: SSR-веб-интерфейс для ADR и интеграция с /architecture
 
-The system SHALL render pure-Go SSR pages at `/adrs` and `/adrs/{id}`, provide the `g d` keyboard shortcut, and display active ADR badges on `/architecture`.
+Система SHALL рендерить SSR-страницы на чистом Go по маршрутам `/adrs` и `/adrs/{id}`, предоставлять клавиатурное сочетание `g d` и отображать бейджи активных ADR на `/architecture`.
 
-#### Scenario: Browse ADRs and open detail view
-- **GIVEN** ADRs exist in the database
-- **WHEN** a user requests `GET /adrs`
-- **THEN** the server returns HTTP 200 with a filterable ADR list and registers the `g d` navigation shortcut
-- **WHEN** a user requests `GET /adrs/{id}`
-- **THEN** the server returns HTTP 200 displaying the ADR body, status, links, `diagram_refs`, `evidence_refs`, and `parse_warnings`
+#### Scenario: Просмотр списка ADR и открытие детальной карточки
+- **GIVEN** ADR существуют в базе данных
+- **WHEN** пользователь запрашивает `GET /adrs`
+- **THEN** сервер возвращает HTTP 200 с фильтруемым списком ADR и регистрирует клавиатурное сочетание навигации `g d`
+- **WHEN** пользователь запрашивает `GET /adrs/{id}`
+- **THEN** сервер возвращает HTTP 200 с отображением тела ADR, статуса, связей, `diagram_refs`, `evidence_refs` и `parse_warnings`
 
-#### Scenario: Active ADR badges appear on /architecture
-- **GIVEN** an `accepted` ADR whose `affects_c4` references C4 container `billing-api`
-- **WHEN** a user views `/architecture`
-- **THEN** the `billing-api` element displays an active ADR badge linking to `/adrs/{id}`
+#### Scenario: Бейджи активных ADR отображаются на /architecture
+- **GIVEN** ADR в статусе `accepted`, в `affects_c4` которого указан C4-контейнер `billing-api`
+- **WHEN** пользователь просматривает `/architecture`
+- **THEN** элемент `billing-api` отображает бейдж активного ADR со ссылкой на `/adrs/{id}`
 
-### Requirement: MCP Read Tools and Harness Policy Whitelist
+### Requirement: MCP-инструменты чтения ADR и белый список политики harness
 
-The system SHALL expose `sdd_list_adrs` and `sdd_get_adr` MCP tools, whitelist both as read-only tools in `internal/harness/policy.go`, and retain `sdd_list_decisions` as a legacy tool.
+Система SHALL предоставлять MCP-инструменты `sdd_list_adrs` и `sdd_get_adr`, добавлять оба инструмента в белый список read-only операций в `internal/harness/policy.go` и сохранять `sdd_list_decisions` как legacy-инструмент.
 
-#### Scenario: Agent queries ADRs via MCP read-only tools
-- **GIVEN** an agent running under harness policy calls `sdd_list_adrs` or `sdd_get_adr`
-- **WHEN** `internal/harness/policy.go` evaluates the tool call
-- **THEN** both tools are permitted as read-only operations and return project-scoped ADR data
-- **AND** `sdd_list_decisions` remains registered and callable for backward compatibility
+#### Scenario: Агент запрашивает ADR через read-only MCP-инструменты
+- **GIVEN** агент, работающий под политикой harness, вызывает `sdd_list_adrs` или `sdd_get_adr`
+- **WHEN** `internal/harness/policy.go` оценивает вызов инструмента
+- **THEN** оба инструмента разрешаются как операции только для чтения и возвращают данные ADR в скоупе проекта
+- **AND** `sdd_list_decisions` остается зарегистрированным и доступным для обратной совместимости
 
-### Requirement: No-orphan package coverage policy
+### Requirement: Политика полного покрытия пакетов без сиротских пакетов
 
-`CheckArchitecture` SHALL verify that every Go package under `cmd/` and `internal/` belongs to ровно одному C3-компоненту в `openspec/architecture.yaml`, respecting the configured `fitness.orphan_mode` (`error`, `warning`, or `off`, defaulting to `error`).
+`CheckArchitecture` SHALL проверять, что каждый Go-пакет под `cmd/` и `internal/` принадлежит ровно одному C3-компоненту в `openspec/architecture.yaml`, с учетом настроенного режима `fitness.orphan_mode` (`error`, `warning` или `off`, по умолчанию `error`).
 
-#### Scenario: Orphan package reported as violation by default
-- GIVEN a Go repository with a package `internal/orphan` not matched by any C3 component in `openspec/architecture.yaml`
-- AND `fitness.orphan_mode` is not set
-- WHEN `CheckArchitecture` runs on the repository
-- THEN `C3Status` is `failed` and `Violations` contains an `uncovered_package` entry for `internal/orphan`
+#### Scenario: Сиротский пакет по умолчанию фиксируется как нарушение
+- **GIVEN** Go-репозиторий с пакетом `internal/orphan`, не покрытым ни одним C3-компонентом в `openspec/architecture.yaml`
+- **AND** параметр `fitness.orphan_mode` не задан
+- **WHEN** для репозитория запускается `CheckArchitecture`
+- **THEN** `C3Status` равен `failed`, а `Violations` содержит запись `uncovered_package` для `internal/orphan`
 
-#### Scenario: Orphan package reported as warning when configured
-- GIVEN a Go repository with a package `internal/orphan` not matched by any C3 component in `openspec/architecture.yaml`
-- AND `fitness.orphan_mode` is set to `warning`
-- WHEN `CheckArchitecture` runs on the repository
-- THEN `C3Status` is `passed`
-- AND `Warnings` contains an `uncovered_package` entry for `internal/orphan`
+#### Scenario: Сиротский пакет фиксируется как предупреждение при соответствующей настройке
+- **GIVEN** Go-репозиторий с пакетом `internal/orphan`, не покрытым ни одним C3-компонентом в `openspec/architecture.yaml`
+- **AND** `fitness.orphan_mode` установлен в `warning`
+- **WHEN** для репозитория запускается `CheckArchitecture`
+- **THEN** `C3Status` равен `passed`
+- **AND** `Warnings` содержит запись `uncovered_package` для `internal/orphan`
 
-### Requirement: Agent Legibility Go AST file line budget
+### Requirement: Бюджет строк Go-файлов по AST для читаемости агентами
 
-`CheckArchitecture` SHALL deterministically count lines of `.go` files under `cmd/` and `internal/` using `go/parser` and `go/token`, and emit a `file_line_budget` warning when a file exceeds `fitness.max_file_lines` (default `1200`).
+`CheckArchitecture` SHALL детерминированно подсчитывать количество строк `.go`-файлов под `cmd/` и `internal/` с помощью `go/parser` и `go/token` и выдавать предупреждение `file_line_budget`, если файл превышает `fitness.max_file_lines` (по умолчанию `1200`).
 
-#### Scenario: Oversized Go file emits file_line_budget warning
-- GIVEN a Go repository with a `.go` file under `internal/` whose AST line count exceeds `fitness.max_file_lines`
-- WHEN `CheckArchitecture` runs on the repository
-- THEN `Legibility.OversizedFiles` includes that file with its exact line count
-- AND `Warnings` contains a `file_line_budget` warning referencing the file path
-- AND `C3Status` remains `passed` when there are no C3 import violations
+#### Scenario: Слишком большой Go-файл вызывает предупреждение file_line_budget
+- **GIVEN** Go-репозиторий с файлом `.go` под `internal/`, число строк которого по AST превышает `fitness.max_file_lines`
+- **WHEN** для репозитория запускается `CheckArchitecture`
+- **THEN** `Legibility.OversizedFiles` включает этот файл с его точным количеством строк
+- **AND** `Warnings` содержит предупреждение `file_line_budget` со ссылкой на путь к файлу
+- **AND** `C3Status` остается `passed` при отсутствии нарушений импортов C3
 
-### Requirement: AGENTS.md diet lint
+### Requirement: Контроль компактности AGENTS.md
 
-`CheckArchitecture` SHALL inspect `AGENTS.md` in the repository root and emit warnings when its line count exceeds `fitness.agents_md_max_lines` (default `150`) or its estimated token count exceeds `fitness.agents_md_max_tokens` (default `1500`).
+`CheckArchitecture` SHALL проверять `AGENTS.md` в корне репозитория и выдавать предупреждения, если количество строк превышает `fitness.agents_md_max_lines` (по умолчанию `150`) или оценочное количество токенов превышает `fitness.agents_md_max_tokens` (по умолчанию `1500`).
 
-#### Scenario: Compact AGENTS.md passes diet lint without warnings
-- GIVEN a repository with `AGENTS.md` containing at most 150 lines and at most 1500 estimated tokens
-- WHEN `CheckArchitecture` runs on the repository
-- THEN `AgentsMD.Present` is `true` and `AgentsMD.WithinBudget` is `true`
-- AND `Warnings` contains no `agents_md_line_budget` or `agents_md_token_budget` entries
+#### Scenario: Компактный AGENTS.md проходит проверку без предупреждений
+- **GIVEN** репозиторий с `AGENTS.md`, содержащим не более 150 строк и не более 1500 оценочных токенов
+- **WHEN** для репозитория запускается `CheckArchitecture`
+- **THEN** `AgentsMD.Present` равно `true`, а `AgentsMD.WithinBudget` равно `true`
+- **AND** `Warnings` не содержит записей `agents_md_line_budget` или `agents_md_token_budget`
 
-#### Scenario: Oversized AGENTS.md emits line and token budget warnings
-- GIVEN a repository with `AGENTS.md` exceeding the configured line and token budgets
-- WHEN `CheckArchitecture` runs on the repository
-- THEN `AgentsMD.Present` is `true` and `AgentsMD.WithinBudget` is `false`
-- AND `Warnings` contains `agents_md_line_budget` and `agents_md_token_budget` warnings
+#### Scenario: Слишком объемный AGENTS.md вызывает предупреждения о бюджете строк и токенов
+- **GIVEN** репозиторий с `AGENTS.md`, превышающим настроенные бюджеты по строкам и токенам
+- **WHEN** для репозитория запускается `CheckArchitecture`
+- **THEN** `AgentsMD.Present` равно `true`, а `AgentsMD.WithinBudget` равно `false`
+- **AND** `Warnings` содержит предупреждения `agents_md_line_budget` и `agents_md_token_budget`
 
 ### Requirement: Совместимость при пустом AllowedWritePaths
 
 Система MUST не блокировать операции записи по правилу write-scope, если `AllowedWritePaths` не задан (пуст) и `FreezeContracts` равен `false`.
 
 #### Scenario: Запись разрешена при пустом AllowedWritePaths
-- GIVEN `PolicyEngine` в фазе `implement` с пустым `AllowedWritePaths` и `FreezeContracts: false`
-- WHEN агент вызывает `write_file` для `internal/harness/example.go`
-- THEN `PolicyEngine.Evaluate` возвращает `DecisionAllow`
+- **GIVEN** `PolicyEngine` в фазе `implement` с пустым `AllowedWritePaths` и `FreezeContracts: false`
+- **WHEN** агент вызывает `write_file` для `internal/harness/example.go`
+- **THEN** `PolicyEngine.Evaluate` возвращает `DecisionAllow`
 
 ### Requirement: Ограничение записи разрешёнными префиксами
 
 Когда `AllowedWritePaths` задан, система MUST разрешать запись и удаление только для файлов внутри указанных префиксов (с учётом границ сегментов пути) и блокировать остальные пути с `DecisionDeny`, статусом `c3_write_scope_violation` и понятной причиной на русском.
 
 #### Scenario: Запись внутри разрешённого префикса разрешена
-- GIVEN `PolicyEngine` в фазе `implement` с `AllowedWritePaths: ["internal/harness/"]`
-- WHEN агент вызывает `edit_file` для `internal/harness/c3_write_scope.go`
-- THEN `PolicyEngine.Evaluate` возвращает `DecisionAllow`
+- **GIVEN** `PolicyEngine` в фазе `implement` с `AllowedWritePaths: ["internal/harness/"]`
+- **WHEN** агент вызывает `edit_file` для `internal/harness/c3_write_scope.go`
+- **THEN** `PolicyEngine.Evaluate` возвращает `DecisionAllow`
 
 #### Scenario: Запись или удаление за пределами разрешённых префиксов запрещены
-- GIVEN `PolicyEngine` в фазе `implement` с `AllowedWritePaths: ["internal/harness"]`
-- WHEN агент вызывает `write_file` для `internal/store/db.go` или `delete_file` для `internal/harness2/other.go`
-- THEN `PolicyEngine.Evaluate` возвращает `DecisionDeny` со статусом `c3_write_scope_violation` и причиной на русском языке
+- **GIVEN** `PolicyEngine` в фазе `implement` с `AllowedWritePaths: ["internal/harness"]`
+- **WHEN** агент вызывает `write_file` для `internal/store/db.go` или `delete_file` для `internal/harness2/other.go`
+- **THEN** `PolicyEngine.Evaluate` возвращает `DecisionDeny` со статусом `c3_write_scope_violation` и причиной на русском языке
 
 ### Requirement: Заморозка контрактов в openspec/specs
 
 Когда `FreezeContracts: true`, система MUST блокировать любую запись или удаление файлов внутри `openspec/specs/` со статусом `c3_write_scope_violation` и причиной на русском языке, даже если путь попадает в `AllowedWritePaths` или `AllowedWritePaths` пуст.
 
 #### Scenario: Запись в openspec/specs заблокирована при FreezeContracts
-- GIVEN `PolicyEngine` в фазе `spec` с `FreezeContracts: true` и `AllowedWritePaths: ["openspec/"]`
-- WHEN агент вызывает `write_file` для `openspec/specs/auth/spec.md`
-- THEN `PolicyEngine.Evaluate` возвращает `DecisionDeny` со статусом `c3_write_scope_violation` и причиной на русском языке
+- **GIVEN** `PolicyEngine` в фазе `spec` с `FreezeContracts: true` и `AllowedWritePaths: ["openspec/"]`
+- **WHEN** агент вызывает `write_file` для `openspec/specs/auth/spec.md`
+- **THEN** `PolicyEngine.Evaluate` возвращает `DecisionDeny` со статусом `c3_write_scope_violation` и причиной на русском языке
 
 ### Requirement: Чтение вне AllowedWritePaths остаётся разрешённым
 
 Ограничение `AllowedWritePaths` и `FreezeContracts` MUST применяться только к операциям записи/удаления и не блокировать чтение файлов за пределами `AllowedWritePaths`.
 
 #### Scenario: Чтение файла вне AllowedWritePaths разрешено
-- GIVEN `PolicyEngine` в фазе `implement` с `AllowedWritePaths: ["internal/harness/"]` и `FreezeContracts: true`
-- WHEN агент вызывает `read_file` для `internal/store/db.go` или `openspec/specs/auth/spec.md`
-- THEN `PolicyEngine.Evaluate` возвращает `DecisionAllow`
+- **GIVEN** `PolicyEngine` в фазе `implement` с `AllowedWritePaths: ["internal/harness/"]` и `FreezeContracts: true`
+- **WHEN** агент вызывает `read_file` для `internal/store/db.go` или `openspec/specs/auth/spec.md`
+- **THEN** `PolicyEngine.Evaluate` возвращает `DecisionAllow`
 
-### Requirement: Deterministic Structurizr DSL Export
-The system SHALL export a valid `ArchitectureManifest` into a deterministic Structurizr DSL workspace string covering C1 external actors and external systems, C2 containers, C3 components, `allowed_imports` and `depends_on` relationships, and `systemContext`/`container`/`component` views.
+### Requirement: Детерминированный экспорт в Structurizr DSL
+Система SHALL экспортировать валидный `ArchitectureManifest` в детерминированную строку workspace формата Structurizr DSL, охватывающую внешних акторов и внешние системы C1, контейнеры C2, компоненты C3, связи `allowed_imports` и `depends_on`, а также представления `systemContext`/`container`/`component`.
 
-#### Scenario: Export manifest to Structurizr DSL
-- **WHEN** `ExportArchitectureStructurizr` is called with a valid `ArchitectureManifest` containing C1 actors/systems, C2 containers, and C3 components
-- **THEN** it returns a valid Structurizr DSL workspace containing `workspace`, `model`, `person`, `softwareSystem`, `container`, `component`, relationship arrows (`->`), and `views` blocks
+#### Scenario: Экспорт манифеста в Structurizr DSL
+- **WHEN** вызывается `ExportArchitectureStructurizr` с валидным `ArchitectureManifest`, содержащим акторов/системы C1, контейнеры C2 и компоненты C3
+- **THEN** возвращается валидный workspace Structurizr DSL, содержащий блоки `workspace`, `model`, `person`, `softwareSystem`, `container`, `component`, стрелки связей (`->`) и `views`
 
-#### Scenario: Structurizr DSL export is deterministic regardless of input ordering
-- **WHEN** `ExportArchitectureStructurizr` is called twice on equivalent manifests whose `external_actors`, `external_systems`, `containers`, `components`, and `allowed_imports` slices are in different orders
-- **THEN** both calls produce byte-for-byte identical output
+#### Scenario: Экспорт в Structurizr DSL детерминирован независимо от порядка входных данных
+- **WHEN** `ExportArchitectureStructurizr` вызывается дважды для эквивалентных манифестов, у которых срезы `external_actors`, `external_systems`, `containers`, `components` и `allowed_imports` расположены в разном порядке
+- **THEN** оба вызова возвращают побайтово идентичный вывод
 
-#### Scenario: Nil manifest returns an error
-- **WHEN** `ExportArchitectureStructurizr` is called with a `nil` manifest
-- **THEN** it returns a non-nil error
+#### Scenario: Пустой (nil) манифест возвращает ошибку
+- **WHEN** `ExportArchitectureStructurizr` вызывается с `nil`-манифестом
+- **THEN** функция возвращает непустую ошибку
 
-### Requirement: Deterministic Mermaid C4 Export
-The system SHALL export a valid `ArchitectureManifest` into a deterministic Mermaid `C4Container` diagram string covering C1 external actors, C1 external systems, C2 containers inside a `System_Boundary`, and `Rel` edges.
+### Requirement: Детерминированный экспорт в Mermaid C4
+Система SHALL экспортировать валидный `ArchitectureManifest` в детерминированную строку диаграммы Mermaid `C4Container`, охватывающую внешних акторов C1, внешние системы C1, контейнеры C2 внутри `System_Boundary` и ребра `Rel`.
 
-#### Scenario: Export manifest to Mermaid C4
-- **WHEN** `ExportArchitectureMermaid` is called with a valid `ArchitectureManifest`
-- **THEN** it returns a Mermaid `C4Container` diagram containing `Person`, `System_Ext`, `System_Boundary`, `Container`, and `Rel` directives with properly escaped labels
+#### Scenario: Экспорт манифеста в Mermaid C4
+- **WHEN** вызывается `ExportArchitectureMermaid` с валидным `ArchitectureManifest`
+- **THEN** возвращается диаграмма Mermaid `C4Container`, содержащая директивы `Person`, `System_Ext`, `System_Boundary`, `Container` и `Rel` с корректно экранированными подписями
 
-#### Scenario: Mermaid C4 export is deterministic regardless of input ordering
-- **WHEN** `ExportArchitectureMermaid` is called twice on equivalent manifests with reordered slices
-- **THEN** both calls produce byte-for-byte identical output
+#### Scenario: Экспорт в Mermaid C4 детерминирован независимо от порядка входных данных
+- **WHEN** `ExportArchitectureMermaid` вызывается дважды для эквивалентных манифестов с переставленным порядком срезов
+- **THEN** оба вызова возвращают побайтово идентичный вывод
 
-#### Scenario: Unsupported export format is rejected
-- **WHEN** `ExportArchitecture` is called with an unsupported format such as `graphviz`
-- **THEN** it returns a non-nil error naming the unsupported format
+#### Scenario: Неподдерживаемый формат экспорта отклоняется
+- **WHEN** `ExportArchitecture` вызывается с неподдерживаемым форматом, например `graphviz`
+- **THEN** функция возвращает непустую ошибку с указанием неподдерживаемого формата
 
-### Requirement: C1/C2 Architecture Drift Detection
-The system SHALL detect C1/C2 drift between the repository filesystem and `openspec/architecture.yaml` by verifying actual `cmd/*` `package main` entrypoints and declared `exposes` contract slugs.
+### Requirement: Детекция архитектурного дрифта C1/C2
+Система SHALL обнаруживать дрифт C1/C2 между файловой системой репозитория и `openspec/architecture.yaml`, проверяя фактические точки входа `cmd/*` с `package main` и объявленные slug контрактов `exposes`.
 
-#### Scenario: Clean repository passes C1/C2 drift check
-- **WHEN** every `cmd/<name>` directory containing `package main` is covered by a C2 container or C3 component package in `openspec/architecture.yaml` and every exposed `slug` has an existing `openspec/specs/<slug>/spec.md`
-- **THEN** `CheckC4Drift` returns `status: "passed"` with zero error findings
+#### Scenario: Чистый репозиторий проходит проверку дрифта C1/C2
+- **WHEN** каждая директория `cmd/<name>`, содержащая `package main`, покрыта контейнером C2 или пакетом компонента C3 в `openspec/architecture.yaml`, и для каждого объявленного `slug` существует файл `openspec/specs/<slug>/spec.md`
+- **THEN** `CheckC4Drift` возвращает `status: "passed"` с нулевым количеством ошибок
 
-#### Scenario: Undeclared cmd entrypoint triggers drift error
-- **WHEN** the repository contains a `cmd/new-tool/main.go` with `package main` that is not mapped to any C2 container or C3 component in `openspec/architecture.yaml`
-- **THEN** `CheckC4Drift` returns `status: "drift_detected"` with a finding having `rule: "undeclared_entrypoint"`, `severity: "error"`, and `subject: "cmd/new-tool"`
+#### Scenario: Необъявленная точка входа cmd вызывает ошибку дрифта
+- **WHEN** репозиторий содержит файл `cmd/new-tool/main.go` с `package main`, не сопоставленный ни с одним контейнером C2 или компонентом C3 в `openspec/architecture.yaml`
+- **THEN** `CheckC4Drift` возвращает `status: "drift_detected"` с находкой `rule: "undeclared_entrypoint"`, `severity: "error"` и `subject: "cmd/new-tool"`
 
-#### Scenario: Missing exposed contract spec triggers drift error
-- **WHEN** `openspec/architecture.yaml` declares an exposed contract `slug: "billing-api"` (at repo or container level) and `openspec/specs/billing-api/spec.md` does not exist
-- **THEN** `CheckC4Drift` returns `status: "drift_detected"` with a finding having `rule: "missing_exposed_spec"`, `severity: "error"`, and `subject: "billing-api"`
+#### Scenario: Отсутствующая спецификация объявленного контракта вызывает ошибку дрифта
+- **WHEN** `openspec/architecture.yaml` объявляет публичный контракт `slug: "billing-api"` (на уровне репозитория или контейнера), а файл `openspec/specs/billing-api/spec.md` отсутствует
+- **THEN** `CheckC4Drift` возвращает `status: "drift_detected"` с находкой `rule: "missing_exposed_spec"`, `severity: "error"` и `subject: "billing-api"`
 
-#### Scenario: Missing C1 system name emits warning without blocking
-- **WHEN** `openspec/architecture.yaml` declares containers but leaves `c1.system` empty, and all entrypoints and exposed specs are valid
-- **THEN** `CheckC4Drift` returns `status: "warning"` with a finding having `rule: "missing_c1_system"` and `severity: "warning"`
+#### Scenario: Отсутствующее имя системы C1 выдает предупреждение без блокировки
+- **WHEN** `openspec/architecture.yaml` объявляет контейнеры, но оставляет `c1.system` пустым, а все точки входа и спецификации контрактов валидны
+- **THEN** `CheckC4Drift` возвращает `status: "warning"` с находкой `rule: "missing_c1_system"` и `severity: "warning"`
 
-### Requirement: CLI Export Command and CHECKPOINT 2 Drift Reporting
-The `ctx` CLI SHALL provide `ctx arch export --format structurizr|mermaid [--dir .] [--out <file>]` and SHALL surface C1/C2 drift findings in `arch check` so CHECKPOINT 2 blocks unaddressed C1/C2 drift.
+### Requirement: CLI-команда экспорта и отчет о дрифте на CHECKPOINT 2
+CLI `ctx` SHALL предоставлять команду `ctx arch export --format structurizr|mermaid [--dir .] [--out <file>]` и SHALL отображать находки дрифта C1/C2 в `arch check`, чтобы CHECKPOINT 2 блокировал неустраненный дрифт C1/C2.
 
-#### Scenario: Export to stdout via CLI
-- **WHEN** a user runs `ctx arch export --format mermaid --dir <repo>`
-- **THEN** the command writes the deterministic Mermaid C4 diagram to stdout and exits with code 0
+#### Scenario: Экспорт в stdout через CLI
+- **WHEN** пользователь запускает `ctx arch export --format mermaid --dir <repo>`
+- **THEN** команда записывает детерминированную диаграмму Mermaid C4 в stdout и завершается с кодом 0
 
-#### Scenario: Export to file via --out flag
-- **WHEN** a user runs `ctx arch export --format structurizr --dir <repo> --out <path>/arch.dsl`
-- **THEN** the command creates parent directories if needed, writes the Structurizr DSL to `<path>/arch.dsl`, and exits with code 0
+#### Scenario: Экспорт в файл через флаг --out
+- **WHEN** пользователь запускает `ctx arch export --format structurizr --dir <repo> --out <path>/arch.dsl`
+- **THEN** команда при необходимости создает родительские директории, записывает Structurizr DSL в `<path>/arch.dsl` и завершается с кодом 0
 
-#### Scenario: Drift check fails on error-severity C1/C2 drift
-- **WHEN** `arch check` runs on a repository with an `undeclared_entrypoint` or `missing_exposed_spec` finding
-- **THEN** the output reports the C1/C2 drift findings and exits with a non-zero status code
+#### Scenario: Проверка дрифта завершается ошибкой при дрифте C1/C2 уровня error
+- **WHEN** `arch check` запускается для репозитория с находкой `undeclared_entrypoint` или `missing_exposed_spec`
+- **THEN** вывод содержит отчет о находках дрифта C1/C2, а команда завершается с ненулевым кодом возврата
 
-### Requirement: Preserve imports for symbol-less files in Tree-sitter collection
+### Requirement: Сохранение импортов для файлов без символов при сборе через Tree-sitter
 
-`treeSitterCollector` SHALL retain extracted imports for supported non-Go source files even when the file declares zero public symbols (`len(syms) == 0`), so that entrypoint and glue files participate in C3 import boundary analysis.
+`treeSitterCollector` SHALL сохранять извлеченные импорты для поддерживаемых не-Go исходных файлов даже тогда, когда файл не объявляет публичных символов (`len(syms) == 0`), чтобы файлы точек входа и связующего кода участвовали в анализе границ импортов C3.
 
-#### Scenario: Import-only file is retained for C3 boundary checking
-- GIVEN a TypeScript or Python repository containing a file with zero exported public symbols that imports from a forbidden C3 component
-- WHEN `CheckArchitecture` runs on the repository
-- THEN the file's imports are extracted and evaluated against `openspec/architecture.yaml`
-- AND `Violations` contains a `forbidden_import` entry for that package
+#### Scenario: Файл только с импортами сохраняется для проверки границ C3
+- **GIVEN** репозиторий на TypeScript или Python, содержащий файл без экспортируемых публичных символов, который импортирует код из запрещенного C3-компонента
+- **WHEN** для репозитория запускается `CheckArchitecture`
+- **THEN** импорты файла извлекаются и проверяются по правилам `openspec/architecture.yaml`
+- **AND** `Violations` содержит запись `forbidden_import` для этого пакета
 
-### Requirement: Multi-language C3 import boundary enforcement
+### Requirement: Многоязыковая проверка границ импортов C3
 
-`CheckArchitecture` SHALL enforce C3 component import boundaries (`allowed_imports`) for repositories with `stack` set to `jvm`, `ts`, `python`, or `rust` using pure-Go `gotreesitter` parsing and language-specific intra-repository import resolution, returning `c3_status: passed` or `c3_status: failed` instead of `skipped_non_go`.
+`CheckArchitecture` SHALL обеспечивать соблюдение границ импортов C3-компонентов (`allowed_imports`) для репозиториев со `stack`, установленным в `jvm`, `ts`, `python` или `rust`, используя парсинг на чистом Go через `gotreesitter` и специфичное для языка разрешение внутрирепозиторных импортов, возвращая `c3_status: passed` или `c3_status: failed` вместо `skipped_non_go`.
 
-#### Scenario: JVM (Java and Kotlin) forbidden cross-component import is detected
-- GIVEN a repository with `stack: jvm` and C3 components `api` (`src/main/java/com/acme/api/...`, `allowed_imports: [domain]`), `domain` (`src/main/java/com/acme/domain/...`), and `storage` (`src/main/java/com/acme/storage/...`)
-- AND a Java or Kotlin file in `src/main/java/com/acme/api` imports a class or package from `com.acme.storage`
-- WHEN `CheckArchitecture` runs on the repository
-- THEN `C3Status` is `failed`
-- AND `Violations` contains a `forbidden_import` entry from `src/main/java/com/acme/api` to `src/main/java/com/acme/storage`
+#### Scenario: Обнаружение запрещенного межкомпонентного импорта в JVM (Java и Kotlin)
+- **GIVEN** репозиторий со `stack: jvm` и C3-компонентами `api` (`src/main/java/com/acme/api/...`, `allowed_imports: [domain]`), `domain` (`src/main/java/com/acme/domain/...`) и `storage` (`src/main/java/com/acme/storage/...`)
+- **AND** файл Java или Kotlin в `src/main/java/com/acme/api` импортирует класс или пакет из `com.acme.storage`
+- **WHEN** для репозитория запускается `CheckArchitecture`
+- **THEN** `C3Status` равен `failed`
+- **AND** `Violations` содержит запись `forbidden_import` от `src/main/java/com/acme/api` к `src/main/java/com/acme/storage`
 
-#### Scenario: TypeScript/JavaScript relative import boundary check
-- GIVEN a repository with `stack: ts` and C3 components `ui` (`src/ui/...`, `allowed_imports: [shared]`), `shared` (`src/shared/...`), and `server` (`src/server/...`)
-- AND a file in `src/ui` imports `../server/db` while also importing an external package `react`
-- WHEN `CheckArchitecture` runs on the repository
-- THEN `C3Status` is `failed`
-- AND `Violations` contains a `forbidden_import` entry from `src/ui` to `src/server`
-- AND the external `react` import does not produce a violation
+#### Scenario: Проверка границ относительных импортов в TypeScript/JavaScript
+- **GIVEN** репозиторий со `stack: ts` и C3-компонентами `ui` (`src/ui/...`, `allowed_imports: [shared]`), `shared` (`src/shared/...`) и `server` (`src/server/...`)
+- **AND** файл в `src/ui` импортирует `../server/db` и одновременно импортирует внешний пакет `react`
+- **WHEN** для репозитория запускается `CheckArchitecture`
+- **THEN** `C3Status` равен `failed`
+- **AND** `Violations` содержит запись `forbidden_import` от `src/ui` к `src/server`
+- **AND** внешний импорт `react` не вызывает нарушения
 
-#### Scenario: Python relative and absolute import boundary check
-- GIVEN a repository with `stack: python` and C3 components `web` (`app/web/...`, `allowed_imports: [core]`), `core` (`app/core/...`), and `db` (`app/db/...`)
-- AND a file in `app/web` imports `from app.db import repo` or `from ..db import repo` while also importing stdlib `os`
-- WHEN `CheckArchitecture` runs on the repository
-- THEN `C3Status` is `failed`
-- AND `Violations` contains a `forbidden_import` entry from `app/web` to `app/db`
-- AND stdlib `os` does not produce a violation
+#### Scenario: Проверка границ относительных и абсолютных импортов в Python
+- **GIVEN** репозиторий со `stack: python` и C3-компонентами `web` (`app/web/...`, `allowed_imports: [core]`), `core` (`app/core/...`) и `db` (`app/db/...`)
+- **AND** файл в `app/web` содержит `from app.db import repo` или `from ..db import repo` и одновременно импортирует стандартный модуль `os`
+- **WHEN** для репозитория запускается `CheckArchitecture`
+- **THEN** `C3Status` равен `failed`
+- **AND** `Violations` содержит запись `forbidden_import` от `app/web` к `app/db`
+- **AND** импорт `os` из стандартной библиотеки не вызывает нарушения
 
-#### Scenario: Rust crate and relative import boundary check
-- GIVEN a repository with `stack: rust` and C3 components `api` (`src/api/...`, `allowed_imports: [domain]`), `domain` (`src/domain/...`), and `store` (`src/store/...`)
-- AND a file in `src/api` contains `use crate::store::Repo;` or `use super::store::Repo;`
-- WHEN `CheckArchitecture` runs on the repository
-- THEN `C3Status` is `failed`
-- AND `Violations` contains a `forbidden_import` entry from `src/api` to `src/store`
+#### Scenario: Проверка границ импортов crate и относительных импортов в Rust
+- **GIVEN** репозиторий со `stack: rust` и C3-компонентами `api` (`src/api/...`, `allowed_imports: [domain]`), `domain` (`src/domain/...`) и `store` (`src/store/...`)
+- **AND** файл в `src/api` содержит `use crate::store::Repo;` или `use super::store::Repo;`
+- **WHEN** для репозитория запускается `CheckArchitecture`
+- **THEN** `C3Status` равен `failed`
+- **AND** `Violations` содержит запись `forbidden_import` от `src/api` к `src/store`
 
-#### Scenario: Allowed cross-component imports pass C3 check
-- GIVEN a repository with `stack` in `jvm`, `ts`, `python`, or `rust` where all intra-repository imports stay within each component's `allowed_imports`
-- WHEN `CheckArchitecture` runs on the repository
-- THEN `C3Status` is `passed`
-- AND `Violations` is empty
-- AND `CheckedPackages` reflects the number of scanned language packages
+#### Scenario: Разрешенные межкомпонентные импорты проходят проверку C3
+- **GIVEN** репозиторий со `stack` из множества `jvm`, `ts`, `python` или `rust`, где все внутрирепозиторные импорты остаются в пределах `allowed_imports` каждого компонента
+- **WHEN** для репозитория запускается `CheckArchitecture`
+- **THEN** `C3Status` равен `passed`
+- **AND** `Violations` пуст
+- **AND** `CheckedPackages` отражает количество просканированных языковых пакетов
 
-### Requirement: Multi-language orphan and overlapping component detection
+### Requirement: Многоязыковое обнаружение сиротских и пересекающихся компонентов
 
-`CheckArchitecture` SHALL enforce `uncovered_package` and `overlapping_component` rules for `jvm`, `ts`, `python`, and `rust` repositories according to `fitness.orphan_mode` (`error`, `warning`, or `off`, defaulting to `error`).
+`CheckArchitecture` SHALL применять правила `uncovered_package` и `overlapping_component` для репозиториев со стеками `jvm`, `ts`, `python` и `rust` в соответствии с `fitness.orphan_mode` (`error`, `warning` или `off`, по умолчанию `error`).
 
-#### Scenario: Uncovered package in non-Go repository reported according to orphan_mode
-- GIVEN a `ts` repository with a source directory `src/orphan` not matched by any C3 component in `openspec/architecture.yaml`
-- WHEN `CheckArchitecture` runs with default `orphan_mode` (`error`)
-- THEN `C3Status` is `failed` and `Violations` contains an `uncovered_package` entry for `src/orphan`
-- WHEN `CheckArchitecture` runs with `fitness.orphan_mode: warning`
-- THEN `C3Status` is `passed` and `Warnings` contains an `uncovered_package` entry for `src/orphan`
+#### Scenario: Непокрытый пакет в не-Go репозитории отражается согласно orphan_mode
+- **GIVEN** репозиторий со стеком `ts` и директорией исходников `src/orphan`, не покрытой ни одним C3-компонентом в `openspec/architecture.yaml`
+- **WHEN** `CheckArchitecture` запускается с `orphan_mode` по умолчанию (`error`)
+- **THEN** `C3Status` равен `failed`, а `Violations` содержит запись `uncovered_package` для `src/orphan`
+- **WHEN** `CheckArchitecture` запускается с `fitness.orphan_mode: warning`
+- **THEN** `C3Status` равен `passed`, а `Warnings` содержит запись `uncovered_package` для `src/orphan`
 
-#### Scenario: Overlapping C3 components in non-Go repository are detected
-- GIVEN a `python` repository where directory `app/shared` matches two C3 components in `openspec/architecture.yaml`
-- WHEN `CheckArchitecture` runs with default `orphan_mode`
-- THEN `C3Status` is `failed`
-- AND `Violations` contains an `overlapping_component` entry for `app/shared`
+#### Scenario: Пересекающиеся C3-компоненты в не-Go репозитории обнаруживаются
+- **GIVEN** репозиторий со стеком `python`, где директория `app/shared` попадает под два C3-компонента в `openspec/architecture.yaml`
+- **WHEN** `CheckArchitecture` запускается с `orphan_mode` по умолчанию
+- **THEN** `C3Status` равен `failed`
+- **AND** `Violations` содержит запись `overlapping_component` для `app/shared`
 
-### Requirement: Multi-language file line budget and non-code stack fallback
+### Requirement: Многоязыковый бюджет строк файлов и резервный режим для некодовых стеков
 
-`CheckArchitecture` SHALL count lines of non-test source files for `jvm`, `ts`, `python`, and `rust` repositories against `fitness.max_file_lines` (default `1200`), emitting `file_line_budget` warnings without failing `C3Status`, and SHALL continue to return `c3_status: skipped_non_go` for non-code stacks (`infra`, `docs`).
+`CheckArchitecture` SHALL подсчитывать строки нетестовых исходных файлов для репозиториев `jvm`, `ts`, `python` и `rust` относительно `fitness.max_file_lines` (по умолчанию `1200`), выдавая предупреждения `file_line_budget` без перевода `C3Status` в ошибку, и SHALL по-прежнему возвращать `c3_status: skipped_non_go` для некодовых стеков (`infra`, `docs`).
 
-#### Scenario: Oversized non-Go source file emits file_line_budget warning
-- GIVEN a `ts` or `jvm` repository with a source file exceeding `fitness.max_file_lines` and no C3 import violations
-- WHEN `CheckArchitecture` runs on the repository
-- THEN `Legibility.OversizedFiles` includes that file with its line count
-- AND `Warnings` contains a `file_line_budget` warning referencing the file path
-- AND `C3Status` is `passed`
+#### Scenario: Слишком большой не-Go исходный файл вызывает предупреждение file_line_budget
+- **GIVEN** репозиторий со стеком `ts` или `jvm`, содержащий исходный файл, превышающий `fitness.max_file_lines`, при отсутствии нарушений импортов C3
+- **WHEN** для репозитория запускается `CheckArchitecture`
+- **THEN** `Legibility.OversizedFiles` включает этот файл с его количеством строк
+- **AND** `Warnings` содержит предупреждение `file_line_budget` со ссылкой на путь к файлу
+- **AND** `C3Status` равен `passed`
 
-#### Scenario: Non-code stacks remain skipped_non_go
-- GIVEN a repository with `stack: docs` or `stack: infra` in `openspec/architecture.yaml`
-- WHEN `CheckArchitecture` runs on the repository
-- THEN `C3Status` is `skipped_non_go`
+#### Scenario: Некодовые стеки продолжают возвращать skipped_non_go
+- **GIVEN** репозиторий со `stack: docs` или `stack: infra` в `openspec/architecture.yaml`
+- **WHEN** для репозитория запускается `CheckArchitecture`
+- **THEN** `C3Status` равен `skipped_non_go`
 
 ### Requirement: Связка C3Component с C2Container и спецификациями OpenSpec
 
 Структура `C3Component` в `openspec/architecture.yaml` MUST поддерживать опциональные поля `container_id` (строка) и `specs` (список slug спецификаций OpenSpec). При валидации манифеста система MUST проверять, что непустой `container_id` ссылается на объявленный `C2Container.ID` того же манифеста, а `specs` нормализуются (обрезка пробелов, дедупликация) и не содержат пробелов или `..`.
 
 #### Scenario: Валидный манифест с container_id и specs проходит валидацию
-- GIVEN манифест `openspec/architecture.yaml` с контейнером `id: ctx-cli` и компонентом `id: harness` с `container_id: ctx-cli` и `specs: [c3-write-scope]`
-- WHEN вызывается `openspec.ParseArchitecture`
-- THEN манифест успешно парсится и валидируется без ошибок, а `C3Component.ContainerID` и `C3Component.Specs` сохраняются
+- **GIVEN** манифест `openspec/architecture.yaml` с контейнером `id: ctx-cli` и компонентом `id: harness` с `container_id: ctx-cli` и `specs: [c3-write-scope]`
+- **WHEN** вызывается `openspec.ParseArchitecture`
+- **THEN** манифест успешно парсится и валидируется без ошибок, а `C3Component.ContainerID` и `C3Component.Specs` сохраняются
 
 #### Scenario: Несуществующий container_id отклоняется при валидации
-- GIVEN манифест `openspec/architecture.yaml` с компонентом `id: harness`, у которого `container_id: missing-container`
-- WHEN вызывается `openspec.ValidateArchitecture`
-- THEN возвращается ошибка валидации, указывающая на неизвестный `container_id`
+- **GIVEN** манифест `openspec/architecture.yaml` с компонентом `id: harness`, у которого `container_id: missing-container`
+- **WHEN** вызывается `openspec.ValidateArchitecture`
+- **THEN** возвращается ошибка валидации, указывающая на неизвестный `container_id`
 
 #### Scenario: Обратная совместимость для манифестов без container_id и specs
-- GIVEN существующий манифест `openspec/architecture.yaml`, в котором у `C3Component` не заданы `container_id` и `specs`
-- WHEN вызывается `openspec.ParseArchitecture`
-- THEN валидация завершается успешно
+- **GIVEN** существующий манифест `openspec/architecture.yaml`, в котором у `C3Component` не заданы `container_id` и `specs`
+- **WHEN** вызывается `openspec.ParseArchitecture`
+- **THEN** валидация завершается успешно
 
 ### Requirement: Поддержка стека rust в ArchitectureManifest
 
 `validStacks` в `internal/openspec/architecture.go` MUST включать значение `rust`, а `detectRepoStack` MUST определять стек `rust` при наличии файла `Cargo.toml` в корне репозитория.
 
 #### Scenario: Манифест со стеком rust проходит валидацию
-- GIVEN манифест `openspec/architecture.yaml` с `stack: rust` (или контейнер C2 с `stack: rust`)
-- WHEN вызывается `openspec.ParseArchitecture`
-- THEN валидация завершается успешно
+- **GIVEN** манифест `openspec/architecture.yaml` с `stack: rust` (или контейнер C2 с `stack: rust`)
+- **WHEN** вызывается `openspec.ParseArchitecture`
+- **THEN** валидация завершается успешно
 
 #### Scenario: Автодетекция стека rust по Cargo.toml
-- GIVEN директория репозитория с файлом `Cargo.toml` и без `go.mod`
-- WHEN вызывается `GenerateArchitectureManifest`
-- THEN сгенерированный манифест получает `Stack: "rust"`
+- **GIVEN** директория репозитория с файлом `Cargo.toml` и без `go.mod`
+- **WHEN** вызывается `GenerateArchitectureManifest`
+- **THEN** сгенерированный манифест получает `Stack: "rust"`
 
 ### Requirement: Поддержка шаблонов /... в C3 write-scope
 
 `normalizeScopePath` и `checkC3WriteScope` в `internal/harness/c3_write_scope.go` MUST поддерживать Go-шаблоны пакетов с суффиксом `/...` (например, `internal/harness/...`, `./internal/harness/...`) и шаблон `...`, трактуя `dir/...` как префикс `dir`, разрешающий запись в саму директорию и все ее поддиректории, но не в соседние директории с общим текстовым префиксом.
 
 #### Scenario: Шаблон с /... разрешает запись в поддиректории и блокирует соседние пакеты
-- GIVEN `PolicyEngine` в фазе `implement` с `AllowedWritePaths: ["internal/harness/..."]`
-- WHEN агент вызывает `write_file` для `internal/harness/sub/file.go` и `write_file` для `internal/harness2/file.go`
-- THEN запись в `internal/harness/sub/file.go` получает `DecisionAllow`, а запись в `internal/harness2/file.go` получает `DecisionDeny` со статусом `c3_write_scope_violation`
+- **GIVEN** `PolicyEngine` в фазе `implement` с `AllowedWritePaths: ["internal/harness/..."]`
+- **WHEN** агент вызывает `write_file` для `internal/harness/sub/file.go` и `write_file` для `internal/harness2/file.go`
+- **THEN** запись в `internal/harness/sub/file.go` получает `DecisionAllow`, а запись в `internal/harness2/file.go` получает `DecisionDeny` со статусом `c3_write_scope_violation`
 
 ### Requirement: Автоматическое заполнение AllowedWritePaths из C3Component.Packages
 
 `internal/harness` MUST предоставлять резолв `AllowedWritePaths` из `openspec/architecture.yaml` на основе `C3Component.Packages` для компонентов, сопоставленных по `PinnedSpecPath` (через `C3Component.Specs`) или явному списку ID компонентов. `PolicyEngine.Evaluate` в фазе `implement` MUST автоматически применять вычисленный C3 write-scope, если `AllowedWritePaths` не задан явно, и сохранять приоритет явно переданного `AllowedWritePaths`.
 
 #### Scenario: Автоматический C3 write-scope по PinnedSpecPath в фазе implement
-- GIVEN worktree с `openspec/architecture.yaml`, где компонент `harness` имеет `specs: ["c3-write-scope"]` и `packages: ["internal/harness/..."]`
-- WHEN `PolicyEngine.Evaluate` вызывается в фазе `implement` с `PinnedSpecPath: "openspec/specs/c3-write-scope/spec.md"` и пустым `AllowedWritePaths`
-- THEN запись в `internal/harness/policy.go` получает `DecisionAllow`, а запись в `internal/store/db.go` получает `DecisionDeny` со статусом `c3_write_scope_violation`
+- **GIVEN** worktree с `openspec/architecture.yaml`, где компонент `harness` имеет `specs: ["c3-write-scope"]` и `packages: ["internal/harness/..."]`
+- **WHEN** `PolicyEngine.Evaluate` вызывается в фазе `implement` с `PinnedSpecPath: "openspec/specs/c3-write-scope/spec.md"` и пустым `AllowedWritePaths`
+- **THEN** запись в `internal/harness/policy.go` получает `DecisionAllow`, а запись в `internal/store/db.go` получает `DecisionDeny` со статусом `c3_write_scope_violation`
 
 #### Scenario: Явный AllowedWritePaths имеет приоритет над автоматическим резолвом
-- GIVEN worktree с `openspec/architecture.yaml`, где компонент `harness` покрывает `internal/harness/...`, и `ToolCheckInput` с явным `AllowedWritePaths: ["internal/contextpack/..."]`
-- WHEN агент вызывает `write_file` для `internal/contextpack/pack.go` и `internal/harness/policy.go`
-- THEN запись в `internal/contextpack/pack.go` разрешена, а в `internal/harness/policy.go` заблокирована со статусом `c3_write_scope_violation`
+- **GIVEN** worktree с `openspec/architecture.yaml`, где компонент `harness` покрывает `internal/harness/...`, и `ToolCheckInput` с явным `AllowedWritePaths: ["internal/contextpack/..."]`
+- **WHEN** агент вызывает `write_file` для `internal/contextpack/pack.go` и `internal/harness/policy.go`
+- **THEN** запись в `internal/contextpack/pack.go` разрешена, а в `internal/harness/policy.go` заблокирована со статусом `c3_write_scope_violation`
 
 #### Scenario: Обратная совместимость при отсутствии openspec/architecture.yaml
-- GIVEN worktree без файла `openspec/architecture.yaml` и `ToolCheckInput` с пустым `AllowedWritePaths` и `FreezeContracts: false`
-- WHEN агент вызывает `write_file` для `internal/store/db.go` в фазе `implement`
-- THEN `PolicyEngine.Evaluate` возвращает `DecisionAllow`
+- **GIVEN** worktree без файла `openspec/architecture.yaml` и `ToolCheckInput` с пустым `AllowedWritePaths` и `FreezeContracts: false`
+- **WHEN** агент вызывает `write_file` для `internal/store/db.go` в фазе `implement`
+- **THEN** `PolicyEngine.Evaluate` возвращает `DecisionAllow`
 
 ### Requirement: Включение контекста C1 и описаний C2/C3 в ContextPack ArchitectureOverview
 
 Функция `buildC4L1ArchitectureOverview` в `internal/contextpack/pack.go` MUST включать в `Response.ArchitectureOverview` детерминированную секцию `C1 Context` (`system`, `external_actors`, `external_systems`) при наличии хотя бы одного заполненного поля `c1` в `ArchitectureJSON`, а также включать `description` для C2-контейнеров и C3-компонентов при его наличии.
 
 #### Scenario: Вывод C1 Context и описаний C2/C3 в ArchitectureOverview
-- GIVEN репозиторий в store с `ArchitectureJSON`, содержащим `c1` (`system`, `external_actors`, `external_systems`), C2-контейнер с `description` и C3-компонент с `description`
-- WHEN вызывается `contextpack.Assemble` для этого репозитория
-- THEN `Response.ArchitectureOverview` содержит строку `C1 Context:` с отсортированными `actors` и `external_systems`, а также описания C2-контейнера и C3-компонента
+- **GIVEN** репозиторий в store с `ArchitectureJSON`, содержащим `c1` (`system`, `external_actors`, `external_systems`), C2-контейнер с `description` и C3-компонент с `description`
+- **WHEN** вызывается `contextpack.Assemble` для этого репозитория
+- **THEN** `Response.ArchitectureOverview` содержит строку `C1 Context:` с отсортированными `actors` и `external_systems`, а также описания C2-контейнера и C3-компонента
 
 #### Scenario: Пустой C1 не добавляет лишнюю секцию
-- GIVEN репозиторий в store с `ArchitectureJSON`, в котором блок `c1` пуст
-- WHEN вызывается `contextpack.Assemble`
-- THEN `Response.ArchitectureOverview` не содержит строку `C1 Context:`
+- **GIVEN** репозиторий в store с `ArchitectureJSON`, в котором блок `c1` пуст
+- **WHEN** вызывается `contextpack.Assemble`
+- **THEN** `Response.ArchitectureOverview` не содержит строку `C1 Context:`
 
 ### Requirement: Изоляция и фильтрация спецификаций по репозиторию на /specs и /specs/{slug}
 Веб-интерфейс `/specs` MUST поддерживать отображение спецификаций всех репозиториев и фильтрацию по query-параметру `repo`, а `/specs/{slug}` MUST разрешать спецификацию по паре `(repo_name, slug)` при наличии `repo`.
@@ -664,119 +664,119 @@ CLI `ctx pack`, HTTP API (`/api/v1/context/pack`, `/api/v1/context/search`) и M
 - **THEN** `Response.ArchitectureOverview` в секции `C3 Components:` содержит `container=ctx-hub` и отсортированный список `specs=[action-pages, web-ui-and-design-system]` для компонента `api`
 - **AND** для компонента `store` не выводит пустой атрибут `container=` и выводит `specs=[team-hub-and-auth]`.
 
-### Requirement: Zero-Collision Reserved Segment Registries and Slug Validation
-The leaf package `internal/contracts` MUST define immutable reserved segment registries and strict validators for hierarchical project and repository URL segments so project and repository names can never shadow platform routes:
-- **Level-1 reserved project segments (33 exact lowercase names):** `api`, `mcp`, `assets`, `inbox`, `tasks`, `specs`, `adrs`, `architecture`, `proposals`, `pages`, `reviews`, `review`, `agents`, `leases`, `handoffs`, `events`, `timeline`, `team`, `ui`, `docs`, `schemas`, `downloads`, `health`, `projects`, `login`, `logout`, `static`, `search`, `settings`, `install.sh`, `install.ps1`, `openapi.json`, `openapi.yaml`.
-- **Level-2 reserved repository segments (16 exact lowercase names):** `tasks`, `specs`, `adrs`, `architecture`, `proposals`, `pages`, `reviews`, `review`, `agents`, `leases`, `handoffs`, `events`, `timeline`, `search`, `settings`, `overview`.
-- `ValidateProjectSegment` and `ValidateRepoSlug` MUST require lowercase ASCII slugs matching `^[a-z0-9][a-z0-9._-]{0,63}$`, MUST reject empty strings, uppercase characters, `/`, `\`, `..`, `%`, and whitespace, and MUST reject membership in the corresponding reserved segment registry with typed errors (`ErrReservedProjectSegment`, `ErrReservedRepoSegment`, wrapping `ErrInvalidURLSegment`).
-- `DeriveRepoSlug` SHALL derive the default repository slug as the lowercased last path segment of `repo_id` after `/` without silently rewriting collisions.
+### Requirement: Реестры зарезервированных сегментов без коллизий и валидация slug
+Листовой пакет `internal/contracts` MUST определять неизменяемые реестры зарезервированных сегментов и строгие валидаторы для иерархических URL-сегментов проектов и репозиториев, чтобы имена проектов и репозиториев никогда не могли перекрывать системные маршруты платформы:
+- **Зарезервированные сегменты проектов уровня 1 (ровно 33 имени в нижнем регистре):** `api`, `mcp`, `assets`, `inbox`, `tasks`, `specs`, `adrs`, `architecture`, `proposals`, `pages`, `reviews`, `review`, `agents`, `leases`, `handoffs`, `events`, `timeline`, `team`, `ui`, `docs`, `schemas`, `downloads`, `health`, `projects`, `login`, `logout`, `static`, `search`, `settings`, `install.sh`, `install.ps1`, `openapi.json`, `openapi.yaml`.
+- **Зарезервированные сегменты репозиториев уровня 2 (ровно 16 имен в нижнем регистре):** `tasks`, `specs`, `adrs`, `architecture`, `proposals`, `pages`, `reviews`, `review`, `agents`, `leases`, `handoffs`, `events`, `timeline`, `search`, `settings`, `overview`.
+- `ValidateProjectSegment` и `ValidateRepoSlug` MUST требовать ASCII-slug в нижнем регистре, соответствующий `^[a-z0-9][a-z0-9._-]{0,63}$`, MUST отклонять пустые строки, заглавные символы, `/`, `\`, `..`, `%` и пробельные символы, а также MUST отклонять совпадения с соответствующим реестром зарезервированных сегментов с типизированными ошибками (`ErrReservedProjectSegment`, `ErrReservedRepoSegment`, оборачивающими `ErrInvalidURLSegment`).
+- `DeriveRepoSlug` SHALL выводить slug репозитория по умолчанию как последний сегмент пути `repo_id` после `/` в нижнем регистре без молчаливого переписывания коллизий.
 
-#### Scenario: Valid project_id and repo_slug pass validation and derive default slug
-- **GIVEN** a project identifier `payments-core` and a repository identifier `Acme/Billing.API`
-- **WHEN** the system executes `ValidateProjectSegment("payments-core")`, `DeriveRepoSlug("Acme/Billing.API")`, and `ValidateRepoSlug` on the derived value
-- **THEN** `ValidateProjectSegment` succeeds, `DeriveRepoSlug` returns `"billing.api"`, and `ValidateRepoSlug("billing.api")` succeeds.
+#### Scenario: Валидные project_id и repo_slug проходят проверку, а slug по умолчанию выводится корректно
+- **GIVEN** идентификатор проекта `payments-core` и идентификатор репозитория `Acme/Billing.API`
+- **WHEN** система выполняет `ValidateProjectSegment("payments-core")`, `DeriveRepoSlug("Acme/Billing.API")` и `ValidateRepoSlug` для выведенного значения
+- **THEN** `ValidateProjectSegment` завершается успешно, `DeriveRepoSlug` возвращает `"billing.api"`, а `ValidateRepoSlug("billing.api")` завершается успешно.
 
-#### Scenario: Reserved Level-1 project segment and Level-2 repo segment are rejected
-- **GIVEN** candidate project segments `api`, `inbox`, `install.sh`, `openapi.json` and candidate repository slugs `tasks`, `specs`, `architecture`, `overview`
-- **WHEN** the system executes `ValidateProjectSegment` on each candidate project segment and `ValidateRepoSlug` on each candidate repository slug
-- **THEN** every Level-1 candidate fails with `ErrReservedProjectSegment` (matching `ErrInvalidURLSegment`), every Level-2 candidate fails with `ErrReservedRepoSegment` (matching `ErrInvalidURLSegment`), while `ValidateRepoSlug("api")` succeeds because `api` is reserved only at Level 1.
+#### Scenario: Зарезервированные сегменты проекта уровня 1 и репозитория уровня 2 отклоняются
+- **GIVEN** кандидаты сегментов проекта `api`, `inbox`, `install.sh`, `openapi.json` и кандидаты slug репозитория `tasks`, `specs`, `architecture`, `overview`
+- **WHEN** система выполняет `ValidateProjectSegment` для каждого кандидата сегмента проекта и `ValidateRepoSlug` для каждого кандидата slug репозитория
+- **THEN** каждый кандидат уровня 1 отклоняется с `ErrReservedProjectSegment` (совпадающим с `ErrInvalidURLSegment`), каждый кандидат уровня 2 отклоняется с `ErrReservedRepoSegment` (совпадающим с `ErrInvalidURLSegment`), тогда как `ValidateRepoSlug("api")` проходит успешно, поскольку `api` зарезервирован только на уровне 1.
 
-#### Scenario: Malformed segments with traversal, slashes, encoding, whitespace, or uppercase are rejected
-- **GIVEN** candidate segments `foo..bar`, `org/repo`, `bad%2fname`, `has space`, `UpperCase`, `.leading-dot`, and a 65-character string
-- **WHEN** the system executes `ValidateProjectSegment` and `ValidateRepoSlug` on each candidate
-- **THEN** every candidate is rejected with `ErrInvalidURLSegment`.
+#### Scenario: Некорректные сегменты с обходом каталогов, слешами, URL-кодированием, пробелами или заглавными буквами отклоняются
+- **GIVEN** кандидаты сегментов `foo..bar`, `org/repo`, `bad%2fname`, `has space`, `UpperCase`, `.leading-dot` и строка длиной 65 символов
+- **WHEN** система выполняет `ValidateProjectSegment` и `ValidateRepoSlug` для каждого кандидата
+- **THEN** каждый кандидат отклоняется с ошибкой `ErrInvalidURLSegment`.
 
-### Requirement: Repository project_id and repo_slug Persistence, Uniqueness, and Lookup Queries
-The PostgreSQL 17 schema (`repositories`), `sqlc` queries (`internal/store/queries/multirepo.sql`), `PGStore`, and `MemoryStore` MUST persist and return both `project_id` and `repo_slug` on `RepositoryRecord`:
-- The `repositories` table MUST include `repo_slug TEXT NOT NULL CHECK (repo_slug <> '')` and enforce `UNIQUE (project_id, repo_slug)` via index `uq_repositories_project_slug`.
-- `UpsertRepository`, `GetRepository`, `ResolveRepositoryByRemote`, and `ListRepositories` MUST read and write both `project_id` and `repo_slug` using `sqlc`-generated `dbgen` queries in `multirepo_postgres.go`.
-- `RepositoryRegistryStore` MUST expose `GetRepositoryByProjectSlug(ctx, projectID, repoSlug)` and `ListRepositoriesByProject(ctx, projectID)` with identical behavior in `PGStore` and `MemoryStore`.
-- When `repo_slug` is omitted on `UpsertRepository`, the store MUST derive it via `DeriveRepoSlug(repo_id)` and validate both `project_id` and `repo_slug`.
-- If a derived or explicit `repo_slug` collides with a Level-2 reserved segment or is already occupied by a different `repo_id` in the same `project_id`, `UpsertRepository` MUST NOT create a silent collision or auto-suffix; it MUST reject the write deterministically (`ErrReservedRepoSegment` / `ErrInvalidURLSegment` or `ErrConflict`).
+### Requirement: Персистентность project_id и repo_slug репозитория, уникальность и запросы поиска
+Схема PostgreSQL 17 (`repositories`), запросы `sqlc` (`internal/store/queries/multirepo.sql`), `PGStore` и `MemoryStore` MUST сохранять и возвращать оба поля `project_id` и `repo_slug` в `RepositoryRecord`:
+- Таблица `repositories` MUST включать столбец `repo_slug TEXT NOT NULL CHECK (repo_slug <> '')` и обеспечивать `UNIQUE (project_id, repo_slug)` через индекс `uq_repositories_project_slug`.
+- `UpsertRepository`, `GetRepository`, `ResolveRepositoryByRemote` и `ListRepositories` MUST читать и записывать оба поля `project_id` и `repo_slug` с помощью сгенерированных `sqlc` запросов `dbgen` в `multirepo_postgres.go`.
+- `RepositoryRegistryStore` MUST предоставлять `GetRepositoryByProjectSlug(ctx, projectID, repoSlug)` и `ListRepositoriesByProject(ctx, projectID)` с идентичным поведением в `PGStore` и `MemoryStore`.
+- Когда `repo_slug` не задан при вызове `UpsertRepository`, хранилище MUST выводить его через `DeriveRepoSlug(repo_id)` и валидировать оба значения `project_id` и `repo_slug`.
+- Если выведенный или явно переданный `repo_slug` совпадает с зарезервированным сегментом уровня 2 или уже занят другим `repo_id` в том же `project_id`, `UpsertRepository` MUST NOT создавать молчаливую коллизию или добавлять суффикс автоматически; операция MUST детерминированно отклонять запись (`ErrReservedRepoSegment` / `ErrInvalidURLSegment` или `ErrConflict`).
 
-#### Scenario: UpsertRepository persists project_id and derived repo_slug and supports project lookups
-- **GIVEN** an empty repository registry in `PGStore` and `MemoryStore`
-- **WHEN** the caller executes `UpsertRepository` with `repo_id = "org-a/ledger"`, `project_id = "payments"`, and empty `repo_slug`
-- **THEN** the stored record returns `project_id == "payments"` and `repo_slug == "ledger"` across `UpsertRepository`, `GetRepository`, `ResolveRepositoryByRemote`, `ListRepositories`, `GetRepositoryByProjectSlug("payments", "ledger")`, and `ListRepositoriesByProject("payments")`.
+#### Scenario: UpsertRepository сохраняет project_id и выведенный repo_slug и поддерживает проектный поиск
+- **GIVEN** пустой реестр репозиториев в `PGStore` и `MemoryStore`
+- **WHEN** вызывающая сторона выполняет `UpsertRepository` с `repo_id = "org-a/ledger"`, `project_id = "payments"` и пустым `repo_slug`
+- **THEN** сохраненная запись возвращает `project_id == "payments"` и `repo_slug == "ledger"` во всех методах `UpsertRepository`, `GetRepository`, `ResolveRepositoryByRemote`, `ListRepositories`, `GetRepositoryByProjectSlug("payments", "ledger")` и `ListRepositoriesByProject("payments")`.
 
-#### Scenario: Duplicate repo_slug within same project fails deterministically while explicit override succeeds
-- **GIVEN** repository `org-a/api` is already registered in `project_id = "payments"` with `repo_slug = "api"`
-- **WHEN** the caller attempts to register `org-b/api` in `project_id = "payments"` without an explicit `repo_slug` (or with `repo_slug = "api"`)
-- **THEN** `UpsertRepository` rejects the write with `ErrConflict` and leaves `org-a/api` unchanged
-- **WHEN** the caller registers `org-b/api` in `project_id = "payments"` with explicit `repo_slug = "partner-api"`
-- **THEN** registration succeeds and `GetRepositoryByProjectSlug("payments", "partner-api")` returns `org-b/api`.
+#### Scenario: Дубликат repo_slug в одном проекте детерминированно отклоняется, а явное переопределение проходит успешно
+- **GIVEN** репозиторий `org-a/api` уже зарегистрирован в `project_id = "payments"` с `repo_slug = "api"`
+- **WHEN** вызывающая сторона пытается зарегистрировать `org-b/api` в `project_id = "payments"` без явного `repo_slug` (или с `repo_slug = "api"`)
+- **THEN** `UpsertRepository` отклоняет запись с ошибкой `ErrConflict` и оставляет `org-a/api` без изменений
+- **WHEN** вызывающая сторона регистрирует `org-b/api` в `project_id = "payments"` с явным `repo_slug = "partner-api"`
+- **THEN** регистрация проходит успешно, а `GetRepositoryByProjectSlug("payments", "partner-api")` возвращает `org-b/api`.
 
-#### Scenario: Derived repo_slug matching Level-2 reserved segment is rejected unless explicit slug is supplied
-- **GIVEN** a repository with `repo_id = "org-a/tasks"` and `project_id = "payments"`
-- **WHEN** the caller invokes `UpsertRepository` with empty `repo_slug`
-- **THEN** `UpsertRepository` rejects the write with `ErrReservedRepoSegment`
-- **WHEN** the caller retries with explicit `repo_slug = "tasks-svc"`
-- **THEN** registration succeeds with `repo_slug == "tasks-svc"`.
+#### Scenario: Выведенный repo_slug, совпадающий с зарезервированным сегментом уровня 2, отклоняется без явного переопределения
+- **GIVEN** репозиторий с `repo_id = "org-a/tasks"` и `project_id = "payments"`
+- **WHEN** вызывающая сторона вызывает `UpsertRepository` с пустым `repo_slug`
+- **THEN** `UpsertRepository` отклоняет запись с ошибкой `ErrReservedRepoSegment`
+- **WHEN** вызывающая сторона повторяет вызов с явным `repo_slug = "tasks-svc"`
+- **THEN** регистрация проходит успешно с `repo_slug == "tasks-svc"`.
 
-#### Scenario: Same repo_slug is permitted across distinct projects
-- **GIVEN** `org-a/api` is registered in `project_id = "proj-a"` with `repo_slug = "api"`
-- **WHEN** `org-b/api` is registered in `project_id = "proj-b"` with `repo_slug = "api"`
-- **THEN** both repositories are stored without conflict and `GetRepositoryByProjectSlug` resolves each within its own project.
+#### Scenario: Одинаковый repo_slug допускается в разных проектах
+- **GIVEN** `org-a/api` зарегистрирован в `project_id = "proj-a"` с `repo_slug = "api"`
+- **WHEN** `org-b/api` регистрируется в `project_id = "proj-b"` с `repo_slug = "api"`
+- **THEN** оба репозитория сохраняются без конфликта, а `GetRepositoryByProjectSlug` разрешает каждый из них в рамках его собственного проекта.
 
-### Requirement: Immutable spec_revisions Snapshots and specs Project/Repository Scoping
-The PostgreSQL 17 schema, `sqlc` queries (`internal/store/queries/specs.sql`), `PGStore`, and `MemoryStore` MUST maintain immutable historical snapshots in `spec_revisions` and persist `project_id` and `repo_id` on `specs`:
-- Table `spec_revisions` MUST store `(id, spec_id REFERENCES specs(id) ON DELETE CASCADE, revision BIGINT NOT NULL CHECK (revision >= 1), status TEXT NOT NULL, content_sha256 TEXT NOT NULL, material_version_id TEXT, body_markdown TEXT NOT NULL, approved_at TIMESTAMPTZ, approved_by TEXT, created_at TIMESTAMPTZ)` with `UNIQUE (spec_id, revision)`.
-- Goose migration MUST idempotently backfill an initial `spec_revisions` snapshot for every pre-existing row in `specs`.
-- `UpsertSpecForRepo` (on insert and on content/metadata update) and `ApproveSpecForRepo` MUST atomically record a new immutable `spec_revisions` row matching the updated `specs.revision` inside the same database transaction (and under lock in `MemoryStore`).
-- `SpecRecord` and `queries/specs.sql` MUST read and write `project_id` and `repo_id` (derived from `repositories.project_id` when the repository is registered, else leading `repo_id` namespace, else `"default"`).
-- `SpecProposalStore` MUST expose `GetSpecRevision(ctx, specID, revision)` and `ListSpecRevisions(ctx, specID)` returning exact frozen revision snapshots with identical parity in `PGStore` and `MemoryStore`.
+### Requirement: Неизменяемые снимки spec_revisions и проектно-репозиторный скоупинг specs
+Схема PostgreSQL 17, запросы `sqlc` (`internal/store/queries/specs.sql`), `PGStore` и `MemoryStore` MUST вести неизменяемые исторические снимки в `spec_revisions` и сохранять `project_id` и `repo_id` в `specs`:
+- Таблица `spec_revisions` MUST хранить `(id, spec_id REFERENCES specs(id) ON DELETE CASCADE, revision BIGINT NOT NULL CHECK (revision >= 1), status TEXT NOT NULL, content_sha256 TEXT NOT NULL, material_version_id TEXT, body_markdown TEXT NOT NULL, approved_at TIMESTAMPTZ, approved_by TEXT, created_at TIMESTAMPTZ)` с ограничением `UNIQUE (spec_id, revision)`.
+- Миграция Goose MUST идемпотентно заполнять начальный снимок `spec_revisions` для каждой ранее существовавшей строки в `specs`.
+- `UpsertSpecForRepo` (при вставке и при обновлении содержимого/метаданных) и `ApproveSpecForRepo` MUST атомарно записывать новую неизменяемую строку `spec_revisions`, соответствующую обновленному `specs.revision`, внутри той же транзакции БД (и под блокировкой в `MemoryStore`).
+- `SpecRecord` и `queries/specs.sql` MUST читать и записывать `project_id` и `repo_id` (выводимый из `repositories.project_id`, если репозиторий зарегистрирован, иначе из ведущего namespace `repo_id`, иначе `"default"`).
+- `SpecProposalStore` MUST предоставлять `GetSpecRevision(ctx, specID, revision)` и `ListSpecRevisions(ctx, specID)`, возвращающие точные замороженные снимки ревизий с полным паритетом между `PGStore` и `MemoryStore`.
 
-#### Scenario: Spec create, update, and approve record immutable spec_revisions snapshots
-- **GIVEN** a registered repository `acme/payments` in `project_id = "core"` and an active admin actor `admin-1`
-- **WHEN** a specification `checkout` is created with body `"v1"` (revision 1), updated to `"v2"` (revision 2), approved by `admin-1` (revision 3), and later updated to `"v3"` (revision 4)
-- **THEN** `ListSpecRevisions` returns revisions `4, 3, 2, 1` in descending order, `GetSpecRevision(specID, 1)` returns `"v1"` with status `draft`, `GetSpecRevision(specID, 3)` returns `"v2"` with status `approved`, `approved_by == "admin-1"`, and non-nil `approved_at`, and revision 3 remains unmodified after revision 4 is written.
+#### Scenario: Создание, обновление и утверждение спецификации записывают неизменяемые снимки spec_revisions
+- **GIVEN** зарегистрированный репозиторий `acme/payments` в `project_id = "core"` и активный администратор `admin-1`
+- **WHEN** спецификация `checkout` создается с телом `"v1"` (ревизия 1), обновляется до `"v2"` (ревизия 2), утверждается актором `admin-1` (ревизия 3), а затем обновляется до `"v3"` (ревизия 4)
+- **THEN** `ListSpecRevisions` возвращает ревизии `4, 3, 2, 1` в порядке убывания, `GetSpecRevision(specID, 1)` возвращает `"v1"` со статусом `draft`, `GetSpecRevision(specID, 3)` возвращает `"v2"` со статусом `approved`, `approved_by == "admin-1"` и непустым `approved_at`, а ревизия 3 остается неизменной после записи ревизии 4.
 
-#### Scenario: Specs persist and return project_id and repo_id from repository registry
-- **GIVEN** repository `org-a/ledger` is registered with explicit `project_id = "finance"`
-- **WHEN** `UpsertSpecForRepo` saves specification `ledger-api` for `repo_name = "org-a/ledger"`
-- **THEN** `GetSpecByRepoSlug`, `ListSpecsByRepo`, and `ListAllSpecs` return `SpecRecord` with `RepoID == "org-a/ledger"` and `ProjectID == "finance"`.
+#### Scenario: Спецификации сохраняют и возвращают project_id и repo_id из реестра репозиториев
+- **GIVEN** репозиторий `org-a/ledger` зарегистрирован с явным `project_id = "finance"`
+- **WHEN** `UpsertSpecForRepo` сохраняет спецификацию `ledger-api` для `repo_name = "org-a/ledger"`
+- **THEN** `GetSpecByRepoSlug`, `ListSpecsByRepo` и `ListAllSpecs` возвращают `SpecRecord` с `RepoID == "org-a/ledger"` и `ProjectID == "finance"`.
 
-#### Scenario: Migration backfills spec_revisions for pre-existing specs without losing data
-- **GIVEN** a PostgreSQL 17 database containing a pre-existing approved `specs` row at `revision = 2` linked to a material version with body `"approved body"` before the Wave 1 migration runs
-- **WHEN** Goose migration `20261211120000_sdd_101_unified_urls_wave1` is applied
-- **THEN** `spec_revisions` contains a backfilled row for `(spec_id, revision = 2)` with `status == "approved"`, matching `content_sha256`, `material_version_id`, and `body_markdown == "approved body"`.
+#### Scenario: Миграция заполняет spec_revisions для ранее существовавших спецификаций без потери данных
+- **GIVEN** база данных PostgreSQL 17, содержащая ранее существовавшую утвержденную строку `specs` с `revision = 2`, связанную с версией материала с телом `"approved body"`, до запуска миграции Wave 1
+- **WHEN** применяется миграция Goose `20261211120000_sdd_101_unified_urls_wave1`
+- **THEN** таблица `spec_revisions` содержит заполненную строку для `(spec_id, revision = 2)` со `status == "approved"`, совпадающими `content_sha256`, `material_version_id` и `body_markdown == "approved body"`.
 
-### Requirement: Task project_key Inheritance and Case-Insensitive ticket_key Uniqueness
-`contracts.Task`, `CreateTask`, `SetTaskRepositories`, `LookupProjectTask`, `ResolveProjectTask`, and `GetTaskByProjectTicket` MUST maintain consistent project scoping and case-insensitive ticket uniqueness across `PGStore` and `MemoryStore`:
-- `CreateTask` MUST populate `tasks.project_key` from explicit `CreateTaskInput.ProjectKey` (lowercased) or, when empty, from `CreateTaskInput.PrimaryRepoID -> repositories.project_id`, and MUST validate any non-empty `project_key` with `ValidateProjectSegment`.
-- `SetTaskRepositories` MUST backfill `tasks.project_key` from the `primary` repository's `project_id` when the task's `project_key` is empty.
-- Uniqueness index `uq_tasks_project_ticket_key` MUST enforce `UNIQUE (LOWER(project_key), LOWER(ticket_key)) WHERE ticket_key <> ''`, and `MemoryStore` MUST enforce identical case-insensitive uniqueness.
-- `TaskMailStore` MUST expose `GetTaskByProjectTicket(ctx, projectKey, ticketKey)` performing case-insensitive resolution on both `project_key` and `ticket_key`.
+### Requirement: Наследование project_key у задач и регистронезависимая уникальность ticket_key
+`contracts.Task`, `CreateTask`, `SetTaskRepositories`, `LookupProjectTask`, `ResolveProjectTask` и `GetTaskByProjectTicket` MUST обеспечивать согласованный проектный скоупинг и регистронезависимую уникальность тикетов в `PGStore` и `MemoryStore`:
+- `CreateTask` MUST заполнять `tasks.project_key` из явного `CreateTaskInput.ProjectKey` (в нижнем регистре) или, если оно пусто, из `CreateTaskInput.PrimaryRepoID -> repositories.project_id`, а также MUST валидировать любое непустое `project_key` через `ValidateProjectSegment`.
+- `SetTaskRepositories` MUST заполнять `tasks.project_key` из `project_id` репозитория с ролью `primary`, если `project_key` задачи пуст.
+- Уникальный индекс `uq_tasks_project_ticket_key` MUST обеспечивать `UNIQUE (LOWER(project_key), LOWER(ticket_key)) WHERE ticket_key <> ''`, а `MemoryStore` MUST обеспечивать идентичную регистронезависимую уникальность.
+- `TaskMailStore` MUST предоставлять `GetTaskByProjectTicket(ctx, projectKey, ticketKey)`, выполняющий регистронезависимый поиск по обоим полям `project_key` и `ticket_key`.
 
-#### Scenario: CreateTask inherits project_key from explicit input or primary repository
-- **GIVEN** repository `acme/ledger` is registered with `project_id = "finance"`
-- **WHEN** a task is created with `PrimaryRepoID = "acme/ledger"` and empty `ProjectKey`, and another task is created with explicit `ProjectKey = "Payments"`
-- **THEN** the first task is stored with `ProjectKey == "finance"`, the second task is stored with `ProjectKey == "payments"`, and `GetTask` and `ListTasks` return the populated `ProjectKey`.
+#### Scenario: CreateTask наследует project_key из явного параметра или основного репозитория
+- **GIVEN** репозиторий `acme/ledger` зарегистрирован с `project_id = "finance"`
+- **WHEN** создается задача с `PrimaryRepoID = "acme/ledger"` и пустым `ProjectKey`, а также другая задача с явным `ProjectKey = "Payments"`
+- **THEN** первая задача сохраняется с `ProjectKey == "finance"`, вторая задача сохраняется с `ProjectKey == "payments"`, а `GetTask` и `ListTasks` возвращают заполненное поле `ProjectKey`.
 
-#### Scenario: Case-insensitive ticket_key collision within same project_key is rejected
-- **GIVEN** a task already exists with `project_key = "finance"` and `ticket_key = "SDD-101"`
-- **WHEN** a caller invokes `CreateTask` with `project_key = "finance"` and `ticket_key = "sdd-101"`
-- **THEN** both `PGStore` and `MemoryStore` reject the creation with `ErrConflict` and no duplicate task row is created.
+#### Scenario: Регистронезависимая коллизия ticket_key в пределах одного project_key отклоняется
+- **GIVEN** уже существует задача с `project_key = "finance"` и `ticket_key = "SDD-101"`
+- **WHEN** вызывающая сторона вызывает `CreateTask` с `project_key = "finance"` и `ticket_key = "sdd-101"`
+- **THEN** и `PGStore`, и `MemoryStore` отклоняют создание с ошибкой `ErrConflict`, и дубликат строки задачи не создается.
 
-#### Scenario: Identical ticket_key is permitted in different projects and resolvable case-insensitively
-- **GIVEN** task T1 exists in `project_key = "proj-a"` with `ticket_key = "SDD-101"`
-- **WHEN** task T2 is created in `project_key = "proj-b"` with `ticket_key = "SDD-101"`, and callers invoke `GetTaskByProjectTicket("PROJ-A", "sdd-101")` and `GetTaskByProjectTicket("proj-b", "SDD-101")`
-- **THEN** task T2 creation succeeds and `GetTaskByProjectTicket` returns T1 for `proj-a` and T2 for `proj-b`.
+#### Scenario: Одинаковый ticket_key допускается в разных проектах и находится без учета регистра
+- **GIVEN** задача T1 существует в `project_key = "proj-a"` с `ticket_key = "SDD-101"`
+- **WHEN** создается задача T2 в `project_key = "proj-b"` с `ticket_key = "SDD-101"`, и вызываются `GetTaskByProjectTicket("PROJ-A", "sdd-101")` и `GetTaskByProjectTicket("proj-b", "SDD-101")`
+- **THEN** создание задачи T2 проходит успешно, а `GetTaskByProjectTicket` возвращает T1 для `proj-a` и T2 для `proj-b`.
 
-### Requirement: Pre-Migration URL Collision Audit Across repositories, tasks, specs, and adrs
-The system MUST provide a deterministic, PII-free pre-migration collision audit (`contracts.AuditURLCollisions` and `Repository.AuditURLCollisions(ctx)`) inspecting `repositories`, `tasks`, `specs`, and `adrs` before route cutover:
-- The audit MUST detect and report: Level-1 reserved or invalid `project_id`/`project_key`, Level-2 reserved or invalid `repo_slug`, duplicate `(project_id, repo_slug)` across distinct `repo_id`s, case-insensitive duplicate `(LOWER(project_key), LOWER(ticket_key))`, invalid spec `slug` values, missing task `project_key` on repo-bound tasks, and orphan repository references in repo-scoped `specs` or service-scoped `adrs`.
-- Findings MUST be deterministically sorted and MUST NOT include raw PII, credentials, or document body content.
+### Requirement: Предмиграционный аудит URL-коллизий по repositories, tasks, specs и adrs
+Система MUST предоставлять детерминированный аудит коллизий перед переключением маршрутов без утечки PII (`contracts.AuditURLCollisions` и `Repository.AuditURLCollisions(ctx)`), проверяющий `repositories`, `tasks`, `specs` и `adrs`:
+- Аудит MUST обнаруживать и сообщать: зарезервированные на уровне 1 или некорректные `project_id`/`project_key`, зарезервированные на уровне 2 или некорректные `repo_slug`, дубликаты `(project_id, repo_slug)` среди разных `repo_id`, регистронезависимые дубликаты `(LOWER(project_key), LOWER(ticket_key))`, некорректные значения `slug` спецификаций, отсутствующий `project_key` у привязанных к репозиторию задач и сиротские ссылки на репозитории в repo-scoped `specs` или service-scoped `adrs`.
+- Находки MUST быть детерминированно отсортированы и MUST NOT включать сырые PII, учетные данные или текст тела документов.
 
-#### Scenario: Pre-migration collision audit reports all blocking collisions across repositories, tasks, specs, and adrs
-- **GIVEN** a dataset containing a repository with `project_id = "inbox"`, two repositories `org-a/api` and `org-b/api` sharing `(project_id = "pay", repo_slug = "api")`, a repository `org-c/tasks` colliding with a Level-2 reserved segment, two tasks in `pay` with `ticket_key = "SDD-1"` and `"sdd-1"`, a spec with `slug = "bad..slug"`, and a service ADR referencing an unregistered repository
-- **WHEN** `AuditURLCollisions` runs on the dataset
-- **THEN** `report.HasBlocking` is `true`, `report.Findings` includes deterministic structured findings for every collision code (`reserved_project_segment`, `duplicate_project_repo_slug`, `reserved_repo_slug`, `duplicate_project_ticket_key_ci`, `invalid_spec_slug`, `orphan_repo_reference`), and no finding contains document body text or credentials.
+#### Scenario: Предмиграционный аудит коллизий выявляет все блокирующие коллизии по repositories, tasks, specs и adrs
+- **GIVEN** набор данных, содержащий репозиторий с `project_id = "inbox"`, два репозитория `org-a/api` и `org-b/api` с общим `(project_id = "pay", repo_slug = "api")`, репозиторий `org-c/tasks` с коллизией на зарезервированном сегменте уровня 2, две задачи в `pay` с `ticket_key = "SDD-1"` и `"sdd-1"`, спецификацию со `slug = "bad..slug"` и сервисный ADR со ссылкой на незарегистрированный репозиторий
+- **WHEN** для набора данных запускается `AuditURLCollisions`
+- **THEN** `report.HasBlocking` равно `true`, `report.Findings` содержит детерминированные структурированные находки для каждого кода коллизии (`reserved_project_segment`, `duplicate_project_repo_slug`, `reserved_repo_slug`, `duplicate_project_ticket_key_ci`, `invalid_spec_slug`, `orphan_repo_reference`), и ни одна находка не содержит текста тела документов или учетных данных.
 
-#### Scenario: Clean dataset passes pre-migration collision audit with zero blocking findings
-- **GIVEN** a dataset where all repositories, tasks, specs, and ADRs have valid non-reserved project and repository segments, unique `(project_id, repo_slug)`, unique case-insensitive `(project_key, ticket_key)`, valid spec slugs, and valid repository references
-- **WHEN** `AuditURLCollisions` runs on the dataset
-- **THEN** `report.HasBlocking` is `false` and `report.Findings` is empty.
+#### Scenario: Чистый набор данных проходит предмиграционный аудит коллизий без блокирующих находок
+- **GIVEN** набор данных, в котором все репозитории, задачи, спецификации и ADR имеют валидные незарезервированные сегменты проекта и репозитория, уникальные `(project_id, repo_slug)`, уникальные без учета регистра `(project_key, ticket_key)`, валидные slug спецификаций и корректные ссылки на репозитории
+- **WHEN** для набора данных запускается `AuditURLCollisions`
+- **THEN** `report.HasBlocking` равно `false`, а `report.Findings` пуст.
 
 ### Requirement: Сквозная трассировка C1-C4 с разделением четырех типов свидетельств на ребрах
 Система MUST предоставлять pure-Go трассировщик C1-C4 (`internal/openspec/c4_trace.go`), строящий детерминированный граф вертикальных переходов (C1 система -> C2 контейнер -> C3 компонент -> C4 файл, строка и Go-символ в конкретной Git-ревизии) и горизонтальных взаимодействий с глаголом и направлением. Каждое ребро графа MUST явно указывать источник, Git-ревизию и строго один из четырех типов свидетельства (`EdgeEvidenceKind`): `manifest_declaration` (декларация в `openspec/architecture.yaml@<rev>`), `allowed_import` (разрешенный импорт C3 -> C3 из `allowed_imports`, помеченный отдельно как статическое разрешение, не доказывающее вызов при конкретном запросе), `code_symbol` (факт из Go AST через `go/parser` + `go/ast` поверх `git show <rev>:<path>` или рабочей копии с точными `file`, `line`, `symbol` и `git_rev`) и `di_wiring` (явная привязка реализации интерфейса в точке сборки при запуске). Для первого выпуска трассировщик SHALL ограничиваться режимом чтения одного Go-сценария (`stack: go`), не добавляя многоязыковый граф вызовов и отдельный блокирующий C4-гейт.
@@ -854,40 +854,40 @@ The system MUST provide a deterministic, PII-free pre-migration collision audit 
 - **WHEN** неавторизованный клиент запрашивает `GET /api/v1/architecture/trace?route=GET+/specs/{slug}`, а авторизованный клиент запрашивает `GET /api/v1/architecture/trace` без `route` и `symbol` или `GET /api/v1/architecture/reverse?file=../secret.go`
 - **THEN** неавторизованный запрос получает `401 Unauthorized`, а некорректные запросы получают `422 Unprocessable Entity`
 
-### Requirement: PGStore ADR UUID Validation and Cross-Project Link Enforcement
+### Requirement: Валидация UUID ADR и запрет межпроектных связей в PGStore
 
-`PGStore` (`internal/store/adrs_postgres.go`) MUST match `MemoryStore` (`internal/store/adrs_memory.go`) for ADR UUID validation, existence checks, and cross-project link isolation:
-- When `PGStore.CreateADRLink` is called, it MUST validate that both `fromID` and `toID` are valid UUIDs (returning `store.ErrNotFound` if either is malformed), verify that both source and target ADR records exist in `adrs` (returning `store.ErrNotFound` if either is missing or triggers FK violation `23503`), and verify that `from.ProjectID == to.ProjectID`, rejecting cross-project links with `"cannot link ADRs across different projects"` without inserting into `adr_links`.
-- When `PGStore.GetADR`, `PGStore.ApproveADR`, or `PGStore.SupersedeADR` is called with a malformed UUID, it MUST return `store.ErrNotFound` instead of leaking a raw `pgconn.PgError` (`22P02`), while `SupersedeADR` MUST continue rejecting self-superseding (`oldID == newID`) with an error before UUID lookup.
+`PGStore` (`internal/store/adrs_postgres.go`) MUST совпадать по поведению с `MemoryStore` (`internal/store/adrs_memory.go`) в части валидации UUID ADR, проверки существования записей и изоляции межпроектных связей:
+- При вызове `PGStore.CreateADRLink` метод MUST проверять, что оба идентификатора `fromID` и `toID` являются валидными UUID (возвращая `store.ErrNotFound`, если любой из них некорректен), проверять существование обеих записей ADR в таблице `adrs` (возвращая `store.ErrNotFound`, если хотя бы одна отсутствует или возникает нарушение внешнего ключа `23503`), и проверять `from.ProjectID == to.ProjectID`, отклоняя межпроектные связи ошибкой `"cannot link ADRs across different projects"` без вставки в `adr_links`.
+- При вызове `PGStore.GetADR`, `PGStore.ApproveADR` или `PGStore.SupersedeADR` с некорректным UUID метод MUST возвращать `store.ErrNotFound` вместо утечки сырой ошибки `pgconn.PgError` (`22P02`), при этом `SupersedeADR` MUST по-прежнему отклонять замену записи самой на себя (`oldID == newID`) с ошибкой до поиска по UUID.
 
-#### Scenario: PGStore.CreateADRLink rejects cross-project links matching MemoryStore
-- **GIVEN** ADR `adrA` in `project-a` and ADR `adrB` in `project-b` stored in both `PGStore` (PostgreSQL 17) and `MemoryStore`
-- **WHEN** `CreateADRLink(ctx, adrA.ID, adrB.ID, contracts.ADRLinkRelatesTo)` is called on both stores
-- **THEN** both stores reject the link with an error matching `"cannot link ADRs across different projects"` and persist no row in `adr_links`
+#### Scenario: PGStore.CreateADRLink отклоняет межпроектные связи аналогично MemoryStore
+- **GIVEN** ADR `adrA` в `project-a` и ADR `adrB` в `project-b`, сохраненные в `PGStore` (PostgreSQL 17) и `MemoryStore`
+- **WHEN** для обоих хранилищ вызывается `CreateADRLink(ctx, adrA.ID, adrB.ID, contracts.ADRLinkRelatesTo)`
+- **THEN** оба хранилища отклоняют связь с ошибкой, содержащей `"cannot link ADRs across different projects"`, и не вставляют строку в `adr_links`
 
-#### Scenario: PGStore.CreateADRLink returns ErrNotFound for missing ADR or malformed UUID
-- **GIVEN** an existing ADR `adrA` in `project-a` stored in `PGStore`
-- **WHEN** `CreateADRLink` is called with a nonexistent target UUID or with a malformed UUID such as `"not-a-uuid"`
-- **THEN** `CreateADRLink` returns an error matching `errors.Is(err, store.ErrNotFound)` and does not leak a raw `pgconn.PgError`
+#### Scenario: PGStore.CreateADRLink возвращает ErrNotFound для отсутствующего ADR или некорректного UUID
+- **GIVEN** существующий ADR `adrA` в `project-a`, сохраненный в `PGStore`
+- **WHEN** `CreateADRLink` вызывается с несуществующим целевым UUID или с некорректным UUID, например `"not-a-uuid"`
+- **THEN** `CreateADRLink` возвращает ошибку, удовлетворяющую `errors.Is(err, store.ErrNotFound)`, и не допускает утечки сырой `pgconn.PgError`
 
-#### Scenario: PGStore.GetADR, ApproveADR, and SupersedeADR return ErrNotFound for malformed UUIDs
-- **GIVEN** an initialized `PGStore` (PostgreSQL 17)
-- **WHEN** `GetADR(ctx, "bad-uuid")`, `ApproveADR(ctx, "bad-uuid")`, `SupersedeADR(ctx, "bad-uuid", validUUID, ts)`, and `SupersedeADR(ctx, validUUID, "bad-uuid", ts)` are called
-- **THEN** every call returns `errors.Is(err, store.ErrNotFound)` without leaking a raw PostgreSQL `22P02` error
+#### Scenario: PGStore.GetADR, ApproveADR и SupersedeADR возвращают ErrNotFound для некорректных UUID
+- **GIVEN** инициализированный `PGStore` (PostgreSQL 17)
+- **WHEN** вызываются `GetADR(ctx, "bad-uuid")`, `ApproveADR(ctx, "bad-uuid")`, `SupersedeADR(ctx, "bad-uuid", validUUID, ts)` и `SupersedeADR(ctx, validUUID, "bad-uuid", ts)`
+- **THEN** каждый вызов возвращает `errors.Is(err, store.ErrNotFound)` без утечки сырой ошибки PostgreSQL `22P02`
 
-### Requirement: PGStore ListADRs ILIKE Wildcard Escaping and TicketKey Search Parity
+### Requirement: Экранирование спецсимволов ILIKE и паритет поиска по TicketKey в PGStore.ListADRs
 
-When `filter.Query` is non-empty, `PGStore.ListADRs` (`internal/store/adrs_postgres.go`) MUST escape SQL LIKE metacharacters (`\`, `%`, `_`) via `escapeLikePattern` with `ESCAPE '\'` on every `ILIKE` predicate and MUST search `COALESCE(ticket_key, '')` alongside `title`, `body_md`, and `source_path` so its search behavior matches `MemoryStore.ListADRs`.
+Когда `filter.Query` не пуст, `PGStore.ListADRs` (`internal/store/adrs_postgres.go`) MUST экранировать метасимволы SQL LIKE (`\`, `%`, `_`) через `escapeLikePattern` с `ESCAPE '\'` в каждом предикате `ILIKE` и MUST искать по `COALESCE(ticket_key, '')` наряду с `title`, `body_md` и `source_path`, чтобы поведение поиска совпадало с `MemoryStore.ListADRs`.
 
-#### Scenario: PGStore.ListADRs treats % and _ in query as literal characters
-- **GIVEN** two ADRs in `project-a`: one titled `"100% coverage for a_b"` and another titled `"1000 coverage for axb"`
-- **WHEN** `PGStore.ListADRs` is called with `Query: "100%"` and separately with `Query: "a_b"`
-- **THEN** each query returns only the ADR containing the literal `"100%"` or `"a_b"` substring and excludes `"1000 coverage for axb"`
+#### Scenario: PGStore.ListADRs обрабатывает % и _ в запросе как буквальные символы
+- **GIVEN** два ADR в `project-a`: один с заголовком `"100% coverage for a_b"` и другой с заголовком `"1000 coverage for axb"`
+- **WHEN** `PGStore.ListADRs` вызывается с `Query: "100%"` и отдельно с `Query: "a_b"`
+- **THEN** каждый запрос возвращает только ADR, содержащий буквальную подстроку `"100%"` или `"a_b"`, и исключает `"1000 coverage for axb"`
 
-#### Scenario: PGStore.ListADRs matches ADRs by ticket_key with MemoryStore parity
-- **GIVEN** an ADR in `project-a` with `TicketKey: "SDD-777"` whose title, body, and source path do not contain `"SDD-777"`, stored in both `PGStore` and `MemoryStore`
-- **WHEN** `ListADRs` is called with `ProjectID: "project-a"` and `Query: "sdd-777"` on both stores
-- **THEN** both `PGStore` and `MemoryStore` return the ADR matching `ticket_key`
+#### Scenario: PGStore.ListADRs находит ADR по ticket_key с паритетом относительно MemoryStore
+- **GIVEN** ADR в `project-a` с `TicketKey: "SDD-777"`, заголовок, тело и путь к файлу которого не содержат `"SDD-777"`, сохраненный в `PGStore` и `MemoryStore`
+- **WHEN** `ListADRs` вызывается с `ProjectID: "project-a"` и `Query: "sdd-777"` для обоих хранилищ
+- **THEN** и `PGStore`, и `MemoryStore` возвращают ADR, совпавший по `ticket_key`
 
 ### Requirement: Стандартизованный парсинг и резолв `adrs.affects_c4` и `adrs.ticket_key` с обратной совместимостью
 

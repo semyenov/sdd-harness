@@ -1,26 +1,26 @@
-# Delta Specification: Bi-Temporal Memory Metadata in OpenViking
+# Дельта-спецификация: битемпоральные метаданные памяти в OpenViking
 
 ## ADDED Requirements
 
-### Requirement: Bi-Temporal Memory Record and Thread-Safe Store
-`internal/openviking` SHALL provide a `TemporalRecord` type (`URI`, `Title`, `Summary`, `ValidFrom`, `ValidUntil`, `SupersededBy`) and a thread-safe `TemporalStore` supporting `Upsert`, `Supersede`, and `ActiveAt`.
+### Requirement: Битемпоральная запись памяти и потокобезопасное хранилище
+`internal/openviking` SHALL предоставлять тип `TemporalRecord` (`URI`, `Title`, `Summary`, `ValidFrom`, `ValidUntil`, `SupersededBy`) и потокобезопасное хранилище `TemporalStore`, поддерживающее методы `Upsert`, `Supersede` и `ActiveAt`.
 
-#### Scenario: Upsert and point-in-time ActiveAt filtering
-- GIVEN a `TemporalStore` populated via `Upsert` with records having distinct `ValidFrom` timestamps and optional `ValidUntil` timestamps
-- WHEN `ActiveAt(at)` is called for a specific point in time `at`
-- THEN only records satisfying `ValidFrom <= at` and (`ValidUntil == nil` or `at < *ValidUntil`) are returned in deterministic order by `URI`.
+#### Scenario: Upsert и точечная фильтрация по времени через ActiveAt
+- **GIVEN** хранилище `TemporalStore`, заполненное через `Upsert` записями с различными метками времени `ValidFrom` и опциональными метками `ValidUntil`
+- **WHEN** вызывается `ActiveAt(at)` для конкретного момента времени `at`
+- **THEN** возвращаются только записи, удовлетворяющие условию `ValidFrom <= at` и (`ValidUntil == nil` или `at < *ValidUntil`), в детерминированном порядке по `URI`.
 
-#### Scenario: Supersede closes old record validity and links replacement
-- GIVEN a `TemporalStore` containing an active record `oldURI` valid from `t0`
-- WHEN `Supersede(oldURI, newURI, t1)` is called
-- THEN the old record has `ValidUntil` set to `t1` and `SupersededBy` set to `newURI`, `ActiveAt(t)` includes `oldURI` for `t0 <= t < t1`, and `ActiveAt(t1)` excludes `oldURI`.
+#### Scenario: Supersede закрывает интервал действия старой записи и связывает ее с заменой
+- **GIVEN** хранилище `TemporalStore`, содержащее активную запись `oldURI`, действительную с `t0`
+- **WHEN** вызывается `Supersede(oldURI, newURI, t1)`
+- **THEN** у старой записи устанавливается `ValidUntil` равным `t1` и `SupersededBy` равным `newURI`, `ActiveAt(t)` включает `oldURI` при `t0 <= t < t1`, а `ActiveAt(t1)` исключает `oldURI`.
 
-#### Scenario: Supersede rejects missing or invalid URIs
-- GIVEN a `TemporalStore` without `missingURI`
-- WHEN `Supersede("missingURI", "newURI", t1)` or `Supersede` with an empty `oldURI` or `newURI` is called
-- THEN `Supersede` returns a non-nil error without mutating existing records.
+#### Scenario: Supersede отклоняет отсутствующие или невалидные URI
+- **GIVEN** хранилище `TemporalStore` без `missingURI`
+- **WHEN** вызывается `Supersede("missingURI", "newURI", t1)` либо `Supersede` с пустым `oldURI` или `newURI`
+- **THEN** `Supersede` возвращает ненулевую ошибку без изменения существующих записей.
 
-#### Scenario: Concurrent reads and writes remain race-free
-- GIVEN a shared `TemporalStore`
-- WHEN multiple goroutines concurrently invoke `Upsert`, `Supersede`, and `ActiveAt`
-- THEN all operations complete without data races or panics and returned records are isolated from subsequent store mutations.
+#### Scenario: Конкурентные чтения и записи остаются свободными от гонок данных
+- **GIVEN** общее хранилище `TemporalStore`
+- **WHEN** несколько горутин конкурентно вызывают `Upsert`, `Supersede` и `ActiveAt`
+- **THEN** все операции завершаются без гонок данных и паник, а возвращенные записи изолированы от последующих изменений хранилища.

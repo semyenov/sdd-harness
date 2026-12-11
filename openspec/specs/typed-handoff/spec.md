@@ -1,43 +1,43 @@
-# Capability: typed-handoff
+# Возможность: typed-handoff
 
-Typed inter-agent handoff payloads in `internal/contracts` require verifiable evidence references and enforce cycle and hop-count limits to prevent MAST failure cascades.
+Типизированные полезные нагрузки межагентной передачи управления (handoff) в `internal/contracts` требуют проверяемых ссылок на доказательства и обеспечивают соблюдение ограничений на циклы и число переходов (hops) для предотвращения каскадных сбоев MAST.
 
 ## ADDED Requirements
 
-### Requirement: Typed handoff payload requires verifiable evidence references
+### Requirement: Типизированная полезная нагрузка передачи управления требует проверяемых ссылок на доказательства
 
-`ValidateTypedHandoff` MUST reject any `TypedHandoffPayload` that has no `Evidence` entries (`ErrMissingEvidence`) or contains an `EvidenceRef` with an unrecognized `Kind` (outside `commit`, `test_run`, `file_diff`, `spec_sha`), an empty `Ref`, or a malformed `SHA256` digest (`ErrInvalidEvidenceRef`).
+`ValidateTypedHandoff` MUST отклонять любую структуру `TypedHandoffPayload`, которая не содержит записей `Evidence` (`ErrMissingEvidence`) или содержит `EvidenceRef` с нераспознанным `Kind` (вне `commit`, `test_run`, `file_diff`, `spec_sha`), пустым `Ref` или некорректным дайджестом `SHA256` (`ErrInvalidEvidenceRef`).
 
-#### Scenario: Handoff with valid evidence passes validation
-- **GIVEN** a `TypedHandoffPayload` with non-empty `FromAddress`, `ToAddress`, `TaskID`, `Summary`, `HopCount` within limit, acyclic `Chain`, and at least one valid `EvidenceRef` (e.g. `Kind: "commit"`, `Ref: "a1b2c3d"`)
-- **WHEN** `ValidateTypedHandoff(payload, 4)` is called
-- **THEN** it returns `nil`
+#### Scenario: Передача управления с валидными доказательствами проходит валидацию
+- **GIVEN** структура `TypedHandoffPayload` с непустыми `FromAddress`, `ToAddress`, `TaskID`, `Summary`, значением `HopCount` в пределах лимита, ациклической цепочкой `Chain` и хотя бы одной валидной ссылкой `EvidenceRef` (например, `Kind: "commit"`, `Ref: "a1b2c3d"`)
+- **WHEN** вызывается `ValidateTypedHandoff(payload, 4)`
+- **THEN** функция возвращает `nil`
 
-#### Scenario: Handoff without evidence is rejected
-- **GIVEN** a `TypedHandoffPayload` with an empty `Evidence` slice
-- **WHEN** `ValidateTypedHandoff(payload, 4)` is called
-- **THEN** it returns an error wrapping `ErrMissingEvidence`
+#### Scenario: Передача управления без доказательств отклоняется
+- **GIVEN** структура `TypedHandoffPayload` с пустым срезом `Evidence`
+- **WHEN** вызывается `ValidateTypedHandoff(payload, 4)`
+- **THEN** функция возвращает ошибку, оборачивающую `ErrMissingEvidence`
 
-#### Scenario: Handoff with invalid evidence kind or malformed SHA256 is rejected
-- **GIVEN** a `TypedHandoffPayload` containing an `EvidenceRef` with an unsupported `Kind` or a non-64-hex `SHA256`
-- **WHEN** `ValidateTypedHandoff(payload, 4)` is called
-- **THEN** it returns an error wrapping `ErrInvalidEvidenceRef`
+#### Scenario: Передача управления с недопустимым типом доказательства или некорректным SHA256 отклоняется
+- **GIVEN** структура `TypedHandoffPayload`, содержащая `EvidenceRef` с неподдерживаемым `Kind` или `SHA256`, не являющимся 64-символьной шестнадцатеричной строкой
+- **WHEN** вызывается `ValidateTypedHandoff(payload, 4)`
+- **THEN** функция возвращает ошибку, оборачивающую `ErrInvalidEvidenceRef`
 
-### Requirement: Anti-cascade cycle detection and hop limit enforcement
+### Requirement: Антикаскадное обнаружение циклов и контроль лимита переходов
 
-`ValidateTypedHandoff` MUST prevent MAST ping-pong loops and unbounded handoff cascades by rejecting payloads where `ToAddress` already appears in `Chain` (case-insensitively) or equals `FromAddress` (`ErrHandoffCycle`), and by rejecting payloads where `HopCount` or `len(Chain)` exceeds `maxHops` (defaulting to `4` when `maxHops <= 0`) (`ErrHandoffMaxHopsExceeded`).
+`ValidateTypedHandoff` MUST предотвращать пинг-понг циклы MAST и неограниченные каскады передачи управления, отклоняя полезные нагрузки, в которых `ToAddress` уже присутствует в `Chain` (без учета регистра) или равен `FromAddress` (`ErrHandoffCycle`), а также отклоняя полезные нагрузки, в которых `HopCount` или `len(Chain)` превышает `maxHops` (по умолчанию `4`, если `maxHops <= 0`) (`ErrHandoffMaxHopsExceeded`).
 
-#### Scenario: Cycle in handoff chain is rejected
-- **GIVEN** a `TypedHandoffPayload` where `ToAddress` (`codex@wt-1`) is already present in `Chain` (`["codex@wt-1", "agy@wt-2"]`)
-- **WHEN** `ValidateTypedHandoff(payload, 4)` is called
-- **THEN** it returns an error wrapping `ErrHandoffCycle`
+#### Scenario: Цикл в цепочке передачи управления отклоняется
+- **GIVEN** структура `TypedHandoffPayload`, в которой `ToAddress` (`codex@wt-1`) уже присутствует в `Chain` (`["codex@wt-1", "agy@wt-2"]`)
+- **WHEN** вызывается `ValidateTypedHandoff(payload, 4)`
+- **THEN** функция возвращает ошибку, оборачивающую `ErrHandoffCycle`
 
-#### Scenario: Self-handoff is rejected as a cycle
-- **GIVEN** a `TypedHandoffPayload` where `FromAddress` and `ToAddress` are the same address
-- **WHEN** `ValidateTypedHandoff(payload, 4)` is called
-- **THEN** it returns an error wrapping `ErrHandoffCycle`
+#### Scenario: Передача управления самому себе отклоняется как цикл
+- **GIVEN** структура `TypedHandoffPayload`, в которой `FromAddress` и `ToAddress` совпадают
+- **WHEN** вызывается `ValidateTypedHandoff(payload, 4)`
+- **THEN** функция возвращает ошибку, оборачивающую `ErrHandoffCycle`
 
-#### Scenario: Handoff exceeding default or explicit max hops is rejected
-- **GIVEN** a `TypedHandoffPayload` with `HopCount: 5` and `maxHops: 0` (defaulting to `4`)
-- **WHEN** `ValidateTypedHandoff(payload, 0)` is called
-- **THEN** it returns an error wrapping `ErrHandoffMaxHopsExceeded`
+#### Scenario: Передача управления, превышающая лимит переходов по умолчанию или явный лимит, отклоняется
+- **GIVEN** структура `TypedHandoffPayload` с `HopCount: 5` и `maxHops: 0` (значение по умолчанию `4`)
+- **WHEN** вызывается `ValidateTypedHandoff(payload, 0)`
+- **THEN** функция возвращает ошибку, оборачивающую `ErrHandoffMaxHopsExceeded`

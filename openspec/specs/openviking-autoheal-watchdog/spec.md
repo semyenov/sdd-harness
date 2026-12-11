@@ -1,4 +1,4 @@
-# Spec: openviking-autoheal-watchdog
+# Спецификация: openviking-autoheal-watchdog
 
 ## Requirements
 
@@ -14,17 +14,17 @@
 - **THEN** watchdog вычисляет список отсутствующих материалов (`missing_materials > 0`) и инициирует процедуру автоматического самовосстановления
 
 ### Requirement: Автоматическое самовосстановление индекса из PostgreSQL
-Система SHALL автоматически восстанавливать отсутствующие или рассинхронизированные материалы из PostgreSQL в OpenViking батчами через `BatchPublisher` (или `Publisher`), обновлять directory overviews и соблюдать интервал охлаждения (`HealCooldown`) и single-flight защиту.
+Система SHALL автоматически восстанавливать отсутствующие или рассинхронизированные материалы из PostgreSQL в OpenViking батчами через `BatchPublisher` (или `Publisher`), обновлять обзоры директорий (directory overviews) и соблюдать интервал охлаждения (`HealCooldown`) и защиту single-flight.
 
 #### Scenario: Успешное самовосстановление отсутствующих материалов
 - **WHEN** watchdog обнаруживает отсутствующие в OpenViking материалы и интервал `HealCooldown` не активен
-- **THEN** watchdog публикует отсутствующие материалы батчами в `viking://resources/`, обновляет directory overviews, обновляет `last_heal_at` и переводит статус в `ok`
+- **THEN** watchdog публикует отсутствующие материалы батчами в `viking://resources/`, обновляет обзоры директорий (directory overviews), обновляет `last_heal_at` и переводит статус в `ok`
 
 #### Scenario: Соблюдение интервала охлаждения при повторных расхождениях
 - **WHEN** расхождение обнаруживается повторно раньше истечения `HealCooldown` с момента последнего восстановления
 - **THEN** watchdog не запускает повторную запись в OpenViking и переводит статус в `degraded` до истечения `HealCooldown`
 
-### Requirement: Fail-closed безопасность при самовосстановлении
+### Requirement: Отказобезопасная защита (fail-closed) при самовосстановлении
 Система SHALL пропускать каждый восстанавливаемый материал через сканер секретов и маскирование PII перед публикацией в OpenViking в режиме fail-closed и никогда не записывать сырые секреты или PII в логи и `last_error`.
 
 #### Scenario: Материал с обнаруженным секретом блокируется при восстановлении
@@ -46,7 +46,7 @@
 - **WHEN** watchdog включен, последняя успешная проверка была выполнена раньше, чем `now - StaleThreshold`
 - **THEN** `Status()` возвращает `state: "stale"`
 
-### Requirement: Наблюдаемость Auto-Heal Watchdog в `GET /health`
+### Requirement: Наблюдаемость watchdog автовосстановления в `GET /health`
 Сервер `ctx-serve` SHALL при включенном watchdog публиковать его текущее состояние в опциональном поле `openviking_watchdog` ответа `GET /health`.
 
 #### Scenario: Эндпоинт `/health` включает статус watchdog

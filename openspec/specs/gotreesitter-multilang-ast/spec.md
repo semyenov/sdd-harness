@@ -1,36 +1,36 @@
-# Specification: Pure-Go Tree-sitter (gotreesitter) Multi-Language AST
+# Спецификация: многоязычный AST на чистом Go через Tree-sitter (gotreesitter)
 
 ## Requirements
 
-### Requirement: Pure-Go multi-language AST symbol extraction
-`DiscoverRepository` SHALL extract public symbols and normalized imports for supported non-Go languages (Java, TypeScript/TSX, JavaScript/JSX, Python, Kotlin, Rust) using pure-Go `gotreesitter` without CGO, while continuing to use `go/ast` for Go files.
+### Requirement: Многоязычное извлечение символов AST на чистом Go
+`DiscoverRepository` SHALL извлекать публичные символы и нормализованные импорты для поддерживаемых языков, отличных от Go (Java, TypeScript/TSX, JavaScript/JSX, Python, Kotlin, Rust), используя `gotreesitter` на чистом Go без CGO, продолжая при этом использовать `go/ast` для файлов Go.
 
-#### Scenario: Polyglot repository produces unified SymbolGraph
-- **WHEN** `DiscoverRepository` scans a repository containing Go, Java, TypeScript, Python, Kotlin, and Rust source files
-- **THEN** `DiscoverReport.SymbolGraph` contains deterministic `PackageSymbolIndex` entries for each language directory with `Language`, `Dir`, `Package`, sorted `Symbols`, and deduplicated `Imports`
-- **AND** Go packages continue to be parsed via `go/ast` with identical symbol classification
+#### Scenario: Полиглотный репозиторий формирует единый SymbolGraph
+- **WHEN** `DiscoverRepository` сканирует репозиторий, содержащий исходные файлы на Go, Java, TypeScript, Python, Kotlin и Rust
+- **THEN** `DiscoverReport.SymbolGraph` содержит детерминированные записи `PackageSymbolIndex` для каждого каталога языка с полями `Language`, `Dir`, `Package`, отсортированным списком `Symbols` и дедуплицированным списком `Imports`
+- **AND** пакеты Go продолжают разбираться через `go/ast` с идентичной классификацией символов
 
-#### Scenario: Private and test symbols are excluded
-- **WHEN** a repository contains test files (`*Test.java`, `*.test.ts`, `test_*.py`, `*_test.rs`) and private declarations (`private` in Java/Kotlin, non-exported in TS/JS, `_`-prefixed in Python, non-`pub` in Rust)
-- **THEN** test files and private declarations are excluded from `DiscoverReport.SymbolGraph`
+#### Scenario: Приватные и тестовые символы исключаются
+- **WHEN** репозиторий содержит тестовые файлы (`*Test.java`, `*.test.ts`, `test_*.py`, `*_test.rs`) и приватные объявления (`private` в Java/Kotlin, неэкспортируемые в TS/JS, с префиксом `_` в Python, без `pub` в Rust)
+- **THEN** тестовые файлы и приватные объявления исключаются из `DiscoverReport.SymbolGraph`
 
-### Requirement: Strict MIT-only grammar profile and CGO-free build
-The Tree-sitter integration SHALL only register grammars with permissive licenses (MIT / Apache-2.0 / BSD) and SHALL compile with `CGO_ENABLED=0` into `cmd/ctx`.
+### Requirement: Строгий профиль грамматик с пермиссивными лицензиями и сборка без CGO
+Интеграция Tree-sitter SHALL регистрировать только грамматики с пермиссивными лицензиями (MIT / Apache-2.0 / BSD) и SHALL компилироваться с `CGO_ENABLED=0` в составе `cmd/ctx`.
 
-#### Scenario: Grammar registry enforces permissive allowlist
-- **WHEN** the supported grammar registry is inspected
-- **THEN** every registered language belongs to the explicit permissive-license allowlist (no GPL/LGPL/AGPL grammars)
-- **AND** `CGO_ENABLED=0 go build ./cmd/ctx` succeeds without a C toolchain
+#### Scenario: Реестр грамматик обеспечивает соблюдение списка разрешенных пермиссивных лицензий
+- **WHEN** проверяется реестр поддерживаемых грамматик
+- **THEN** каждый зарегистрированный язык принадлежит явному списку разрешенных пермиссивных лицензий (без грамматик под GPL/LGPL/AGPL)
+- **AND** команда `CGO_ENABLED=0 go build ./cmd/ctx` выполняется успешно без C-инструментария
 
-### Requirement: Performance bounds and graceful degradation
-The multi-language AST extractor SHALL enforce file size and report cardinality limits, lazily initialize grammars, and gracefully skip malformed files without failing discovery.
+### Requirement: Ограничения производительности и плавная деградация
+Многоязычный экстрактор AST SHALL соблюдать ограничения на размер файлов и мощность отчета, лениво инициализировать грамматики и корректно пропускать поврежденные файлы без сбоя исследования репозитория.
 
-#### Scenario: Oversized or malformed files do not break discovery
-- **WHEN** `DiscoverRepository` encounters a source file exceeding `maxASTFileBytes` (512 KiB) or containing invalid syntax
-- **THEN** the file is skipped without error or panic
-- **AND** valid files in the same repository are still indexed in `SymbolGraph`
+#### Scenario: Слишком большие или некорректные файлы не нарушают исследование репозитория
+- **WHEN** `DiscoverRepository` встречает исходный файл, превышающий `maxASTFileBytes` (512 КиБ) или содержащий синтаксические ошибки
+- **THEN** файл пропускается без ошибки и паники
+- **AND** корректные файлы в том же репозитории продолжают индексироваться в `SymbolGraph`
 
-#### Scenario: Report limits and ctxignore are respected
-- **WHEN** a repository has more than `maxASTPackagesInReport` directories, more than `maxASTSymbolsPerPackage` symbols per directory, or files matched by `.ctxignore`
-- **THEN** `.ctxignore` paths are excluded from AST parsing
-- **AND** `SymbolGraph` is deterministically sorted by symbol priority and capped to configured limits
+#### Scenario: Соблюдаются лимиты отчета и правила ctxignore
+- **WHEN** репозиторий содержит больше `maxASTPackagesInReport` каталогов, больше `maxASTSymbolsPerPackage` символов на каталог или файлы, подпадающие под `.ctxignore`
+- **THEN** пути из `.ctxignore` исключаются из разбора AST
+- **AND** `SymbolGraph` детерминированно сортируется по приоритету символов и ограничивается заданными лимитами

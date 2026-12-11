@@ -1,41 +1,41 @@
-# Test Guard Specification
+# Спецификация защиты тестов
 
 ## ADDED Requirements
 
-### Requirement: Detect newly skipped Go tests
+### Requirement: Обнаружение вновь пропущенных Go-тестов
 
-`CheckTestWeakening` SHALL compare Go AST of a `*_test.go` file before and after edits and emit a `test_skipped` finding when an existing `Test*` function gains new `Skip`, `Skipf`, or `SkipNow` calls.
+`CheckTestWeakening` SHALL сравнивать Go AST файла `*_test.go` до и после правок и формировать замечание `test_skipped`, когда существующая функция `Test*` получает новые вызовы `Skip`, `Skipf` или `SkipNow`.
 
-#### Scenario: Adding t.Skip to an existing test emits test_skipped
-- GIVEN a `*_test.go` file with an existing `TestParse` function containing no `Skip` calls
-- WHEN `t.Skip("flaky")` is added to `TestParse` and `CheckTestWeakening` is called
-- THEN the returned findings include `test_skipped` for `TestParse`
+#### Scenario: Добавление t.Skip в существующий тест вызывает test_skipped
+- **GIVEN** файл `*_test.go` с существующей функцией `TestParse`, не содержащей вызовов `Skip`
+- **WHEN** в `TestParse` добавляется `t.Skip("flaky")` и вызывается `CheckTestWeakening`
+- **THEN** возвращенные замечания включают `test_skipped` для `TestParse`
 
-#### Scenario: Preserving an existing t.Skip does not emit test_skipped
-- GIVEN a `*_test.go` file with an existing `TestIntegration` function that already contains `t.Skip("requires docker")`
-- WHEN unrelated lines in `TestIntegration` are refactored without adding new `Skip` calls
-- THEN `CheckTestWeakening` does not emit `test_skipped` for `TestIntegration`
+#### Scenario: Сохранение существующего t.Skip не вызывает test_skipped
+- **GIVEN** файл `*_test.go` с существующей функцией `TestIntegration`, уже содержащей `t.Skip("requires docker")`
+- **WHEN** выполняется рефакторинг несвязанных строк в `TestIntegration` без добавления новых вызовов `Skip`
+- **THEN** `CheckTestWeakening` не формирует `test_skipped` для `TestIntegration`
 
-### Requirement: Detect deleted Go tests
+### Requirement: Обнаружение удаленных Go-тестов
 
-`CheckTestWeakening` SHALL emit a `test_deleted` finding for every top-level `Test*` function present in `beforeSrc` that is absent in `afterSrc`.
+`CheckTestWeakening` SHALL формировать замечание `test_deleted` для каждой функции верхнего уровня `Test*`, присутствующей в `beforeSrc` и отсутствующей в `afterSrc`.
 
-#### Scenario: Removing an existing Test function emits test_deleted
-- GIVEN a `*_test.go` file containing `TestAlpha` and `TestBeta`
-- WHEN `TestBeta` is removed from `afterSrc` and `CheckTestWeakening` is called
-- THEN the returned findings include `test_deleted` for `TestBeta`
-- AND no finding is emitted for `TestAlpha`
+#### Scenario: Удаление существующей функции Test вызывает test_deleted
+- **GIVEN** файл `*_test.go`, содержащий `TestAlpha` и `TestBeta`
+- **WHEN** `TestBeta` удаляется из `afterSrc` и вызывается `CheckTestWeakening`
+- **THEN** возвращенные замечания включают `test_deleted` для `TestBeta`
+- **AND** для `TestAlpha` замечание не формируется
 
-### Requirement: Detect sharp assertion reduction in existing Go tests
+### Requirement: Обнаружение резкого сокращения проверок в существующих Go-тестах
 
-`CheckTestWeakening` SHALL count assertion calls (`Fatal`, `Fatalf`, `Error`, `Errorf`, `Fail`, `FailNow`, `assert.*`, `require.*`) in each existing `Test*` function and emit `assertions_reduced` when assertions drop to zero or decrease by at least 50 percent.
+`CheckTestWeakening` SHALL подсчитывать вызовы проверок (`Fatal`, `Fatalf`, `Error`, `Errorf`, `Fail`, `FailNow`, `assert.*`, `require.*`) в каждой существующей функции `Test*` и формировать замечание `assertions_reduced`, когда число проверок падает до нуля или уменьшается как минимум на 50 процентов.
 
-#### Scenario: Sharp reduction of assertions emits assertions_reduced
-- GIVEN a `*_test.go` file with `TestValidate` containing 4 assertion calls
-- WHEN `TestValidate` is edited to keep only 1 assertion call and `CheckTestWeakening` is called
-- THEN the returned findings include `assertions_reduced` for `TestValidate` with `BeforeAssertions` equal to 4 and `AfterAssertions` equal to 1
+#### Scenario: Резкое сокращение проверок вызывает assertions_reduced
+- **GIVEN** файл `*_test.go` с функцией `TestValidate`, содержащей 4 вызова проверок
+- **WHEN** `TestValidate` редактируется так, что остается только 1 вызов проверки, и вызывается `CheckTestWeakening`
+- **THEN** возвращенные замечания включают `assertions_reduced` для `TestValidate` со значениями `BeforeAssertions` равным 4 и `AfterAssertions` равным 1
 
-#### Scenario: Non-weakening refactoring produces no findings
-- GIVEN a `*_test.go` file with `TestValidate` containing 3 assertion calls
-- WHEN `TestValidate` is refactored while preserving all 3 assertions and adding a new test `TestExtra`
-- THEN `CheckTestWeakening` returns no findings
+#### Scenario: Рефакторинг без ослабления тестов не формирует замечаний
+- **GIVEN** файл `*_test.go` с функцией `TestValidate`, содержащей 3 вызова проверок
+- **WHEN** `TestValidate` подвергается рефакторингу с сохранением всех 3 проверок и добавлением нового теста `TestExtra`
+- **THEN** `CheckTestWeakening` не возвращает замечаний

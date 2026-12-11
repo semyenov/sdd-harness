@@ -1,38 +1,38 @@
-# Specification: God-Files Decomposition and Harness Modularization
+# Спецификация: декомпозиция god-файлов и модульная организация harness
 
 ## Requirements
 
-### Requirement: Pure-Go Embedded JS Bundle Assembly
-The web UI enhancement script MUST be authored as modular vanilla JavaScript files under `internal/api/templates/ui/` and assembled deterministically into the `/assets/ui_enhance.<hash>.js` asset in pure Go using `go:embed`, without Node.js, external bundlers, or SPA frameworks.
+### Requirement: Сборка встроенного JS-бандла на чистом Go
+Скрипт улучшения веб-интерфейса MUST разрабатываться в виде модульных файлов на чистом JavaScript в каталоге `internal/api/templates/ui/` и детерминированно собираться в ресурс `/assets/ui_enhance.<hash>.js` на чистом Go с использованием `go:embed`, без Node.js, внешних сборщиков или SPA-фреймворков.
 
-#### Scenario: Deterministic bundle assembly and content-addressed serving
-- **WHEN** the server initializes UI assets via `go:embed`
-- **THEN** all modules in `internal/api/templates/ui/` are concatenated in deterministic order into a single `ui_enhance` JavaScript asset
-- **AND** the asset is served at `/assets/ui_enhance.<sha256-prefix>.js` with `Content-Type: application/javascript; charset=utf-8`
-- **AND** the assembled bundle contains no `innerHTML` assignments and preserves all existing DOM, SSE, Command Palette, Inbox Triage, Inline Annotation, and Notification Center behaviors.
+#### Scenario: Детерминированная сборка бандла и раздача с адресацией по содержимому
+- **WHEN** сервер инициализирует ресурсы веб-интерфейса через `go:embed`
+- **THEN** все модули в `internal/api/templates/ui/` объединяются в детерминированном порядке в единый JavaScript-ресурс `ui_enhance`
+- **AND** ресурс отдается по пути `/assets/ui_enhance.<sha256-prefix>.js` с заголовком `Content-Type: application/javascript; charset=utf-8`
+- **AND** собранный бандл не содержит присваиваний `innerHTML` и сохраняет все существующие поведения DOM, SSE, командной палитры (Command Palette), разбора входящих (Inbox Triage), встроенных аннотаций (Inline Annotation) и центра уведомлений (Notification Center).
 
-#### Scenario: Each JS module remains bounded in size
-- **WHEN** line counts of files under `internal/api/templates/ui/` are measured
-- **THEN** every `.js` module file contains strictly fewer than 1000 lines.
+#### Scenario: Каждый JS-модуль остается ограниченным по размеру
+- **WHEN** измеряется количество строк в файлах каталога `internal/api/templates/ui/`
+- **THEN** каждый `.js`-модуль содержит строго менее 1000 строк.
 
-### Requirement: Decomposition of Oversized Go Production Files
-Hand-written Go production files in `internal/api/`, `internal/contextpack/`, and `internal/harness/` that previously exceeded 1000 lines (`thread_page.go`, `decision_actions.go`, `server.go`, `pack.go`, `recovery_cursor.go`) MUST be split into cohesive, single-responsibility files within their respective packages without altering external HTTP, CLI, or Go API contracts.
+### Requirement: Декомпозиция перегруженных production-файлов Go
+Написанные вручную production-файлы Go в пакетах `internal/api/`, `internal/contextpack/` и `internal/harness/`, ранее превышавшие 1000 строк (`thread_page.go`, `decision_actions.go`, `server.go`, `pack.go`, `recovery_cursor.go`), MUST быть разделены на связные файлы с единой ответственностью внутри соответствующих пакетов без изменения внешних контрактов HTTP, CLI или Go API.
 
-#### Scenario: No hand-written production file exceeds 1000 lines
-- **WHEN** line counts are measured across non-generated, non-test `.go` and `.js` files in `cmd/` and `internal/`
-- **THEN** none of the decomposed files (`thread_page*.go`, `decision_*.go`, `proposals_page.go`, `server.go`, `routes_*.go`, `pack*.go`, `recovery_*.go`, `templates/ui/*.js`) exceeds 1000 lines.
+#### Scenario: Ни один написанный вручную production-файл не превышает 1000 строк
+- **WHEN** измеряется количество строк в негенерируемых нетестовых файлах `.go` и `.js` в `cmd/` и `internal/`
+- **THEN** ни один из декомпозированных файлов (`thread_page*.go`, `decision_*.go`, `proposals_page.go`, `server.go`, `routes_*.go`, `pack*.go`, `recovery_*.go`, `templates/ui/*.js`) не превышает 1000 строк.
 
-#### Scenario: Full behavioral parity across decomposed packages
-- **WHEN** `go test -race ./internal/api/... ./internal/contextpack/... ./internal/harness/...` is executed
-- **THEN** all existing unit and integration tests pass without weakening assertions or modifying external API contracts.
+#### Scenario: Полный поведенческий паритет по всем декомпозированным пакетам
+- **WHEN** выполняется `go test -race ./internal/api/... ./internal/contextpack/... ./internal/harness/...`
+- **THEN** все существующие модульные и интеграционные тесты проходят без ослабления проверок и без изменения внешних контрактов API.
 
-### Requirement: Modular Subpackages in internal/harness
-Pure, self-contained concerns within `internal/harness` (event notice formatting/sanitization and recovery cursor/snapshot persistence) MUST be extracted into dedicated internal subpackages (`internal/harness/notice` and `internal/harness/cursor`) while preserving full backward compatibility of the `internal/harness` package API.
+### Requirement: Модульные подпакеты в internal/harness
+Чистые самодостаточные компоненты внутри `internal/harness` (форматирование и санитизация уведомлений о событиях, а также сохранение курсора восстановления и снимков состояния) MUST быть выделены в отдельные внутренние подпакеты (`internal/harness/notice` и `internal/harness/cursor`) с сохранением полной обратной совместимости API пакета `internal/harness`.
 
-#### Scenario: Notice formatting and cursor persistence are independently testable
-- **WHEN** `go test -race ./internal/harness/notice/... ./internal/harness/cursor/...` is executed
-- **THEN** notice formatting/sanitization and atomic cursor checkpoint persistence pass unit tests without requiring a running `Daemon` instance.
+#### Scenario: Форматирование уведомлений и сохранение курсора тестируются независимо
+- **WHEN** выполняется `go test -race ./internal/harness/notice/... ./internal/harness/cursor/...`
+- **THEN** модульные тесты форматирования/санитизации уведомлений и атомарного сохранения контрольных точек курсора проходят без необходимости запуска экземпляра `Daemon`.
 
-#### Scenario: Architecture boundaries remain valid
-- **WHEN** `ctx agent arch check --dir .` is executed after modularization
-- **THEN** the architecture check completes with zero errors and no cyclic imports.
+#### Scenario: Архитектурные границы остаются валидными
+- **WHEN** после модуляризации выполняется `ctx agent arch check --dir .`
+- **THEN** архитектурная проверка завершается с нулем ошибок и без циклических импортов.

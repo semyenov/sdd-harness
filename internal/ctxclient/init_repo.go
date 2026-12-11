@@ -40,6 +40,7 @@ type InitStepResult struct {
 type InitRepoOptions struct {
 	RepoDir       string
 	BaseBranch    string
+	Language      string
 	WithArch      bool
 	SkipArch      bool
 	SkipGitignore bool
@@ -57,6 +58,7 @@ type InitRepoOptions struct {
 type InitRepoResult struct {
 	RepoRoot           string                   `json:"repo_root"`
 	BaseBranch         string                   `json:"base_branch,omitempty"`
+	Language           string                   `json:"language,omitempty"`
 	DryRun             bool                     `json:"dry_run,omitempty"`
 	OpenSpecConfigPath string                   `json:"openspec_config_path,omitempty"`
 	AgyHooksPath       string                   `json:"agy_hooks_path"`
@@ -84,6 +86,12 @@ func InitRepoHooks(ctx context.Context, opts InitRepoOptions) (*InitRepoResult, 
 		dir = "."
 	}
 
+	// 0. Валидация языка спецификаций до любых операций на диске.
+	lang, err := openspec.NormalizeLanguage(opts.Language)
+	if err != nil {
+		return nil, err
+	}
+
 	// 1. Проверка корня Git-репозитория.
 	repoRoot, err := resolveGitRepoRoot(ctx, dir)
 	if err != nil {
@@ -104,6 +112,7 @@ func InitRepoHooks(ctx context.Context, opts InitRepoOptions) (*InitRepoResult, 
 	res := &InitRepoResult{
 		RepoRoot:       repoRoot,
 		BaseBranch:     baseBranch,
+		Language:       lang,
 		DryRun:         opts.DryRun,
 		AgyHooksPath:   filepath.Join(repoRoot, ".agents", "hooks.json"),
 		CodexHooksPath: filepath.Join(repoRoot, ".codex", "hooks.json"),
@@ -111,11 +120,16 @@ func InitRepoHooks(ctx context.Context, opts InitRepoOptions) (*InitRepoResult, 
 	}
 
 	// 3. Bootstrap OpenSpec (openspec/config.yaml + specs/ + changes/).
-	openSpecStep, cfgPath, err := runInitOpenSpecStep(repoRoot, baseBranch, opts.Force, opts.DryRun)
+	openSpecStep, cfgPath, err := runInitOpenSpecStep(repoRoot, baseBranch, lang, opts.Force, opts.DryRun)
 	if err != nil {
 		return nil, err
 	}
 	res.OpenSpecConfigPath = cfgPath
+	if res.Language == "" {
+		if cfg, cfgErr := openspec.LoadConfig(repoRoot); cfgErr == nil && cfg != nil {
+			res.Language = cfg.Language
+		}
+	}
 	res.Steps = append(res.Steps, openSpecStep)
 
 	// 4. Манифест архитектуры C4 (openspec/architecture.yaml).
@@ -217,12 +231,17 @@ func resolveInitBaseBranch(ctx context.Context, repoRoot, explicit string) (stri
 	return "main", nil
 }
 
-func runInitOpenSpecStep(repoRoot, baseBranch string, force, dryRun bool) (InitStepResult, string, error) {
+func runInitOpenSpecStep(repoRoot, baseBranch, lang string, force, dryRun bool) (InitStepResult, string, error) {
 	cfgPath := filepath.Join(repoRoot, "openspec", "config.yaml")
 	specsDir := filepath.Join(repoRoot, "openspec", "specs")
 	changesDir := filepath.Join(repoRoot, "openspec", "changes")
 
 	desired := fmt.Sprintf("schema: spec-driven\nbase_branch: %s\n", baseBranch)
+	detail := "base_branch=" + baseBranch
+	if lang != "" {
+		desired = fmt.Sprintf("schema: spec-driven\nlanguage: %s\nbase_branch: %s\n", lang, baseBranch)
+		detail += ", language=" + lang
+	}
 	existingRaw, statErr := os.ReadFile(cfgPath)
 	exists := statErr == nil
 
@@ -231,6 +250,34 @@ func runInitOpenSpecStep(repoRoot, baseBranch string, force, dryRun bool) (InitS
 		if !dryRun {
 			_ = os.MkdirAll(specsDir, 0o755)
 			_ = os.MkdirAll(changesDir, 0o755)
+		}
+		if lang != "" {
+			cfg, cfgErr := openspec.LoadConfig(repoRoot)
+			if cfgErr == nil && cfg != nil && cfg.Language == lang {
+				return InitStepResult{
+					Name:   "openspec_config",
+					Status: InitStepUnchanged,
+					Path:   cfgPath,
+					Detail: "language=" + lang + " (существующий openspec/config.yaml сохранен)",
+				}, cfgPath, nil
+			}
+			if dryRun {
+				return InitStepResult{
+					Name:   "openspec_config",
+					Status: InitStepPlanned,
+					Path:   cfgPath,
+					Detail: "обновить language=" + lang,
+				}, cfgPath, nil
+			}
+			if err := openspec.SetConfigLanguage(repoRoot, lang); err != nil {
+				return InitStepResult{}, "", fmt.Errorf("обновление language в %s: %w", cfgPath, err)
+			}
+			return InitStepResult{
+				Name:   "openspec_config",
+				Status: InitStepUpdated,
+				Path:   cfgPath,
+				Detail: "обновлен language=" + lang,
+			}, cfgPath, nil
 		}
 		return InitStepResult{
 			Name:   "openspec_config",
@@ -253,7 +300,7 @@ func runInitOpenSpecStep(repoRoot, baseBranch string, force, dryRun bool) (InitS
 			Name:   "openspec_config",
 			Status: InitStepPlanned,
 			Path:   cfgPath,
-			Detail: "base_branch=" + baseBranch,
+			Detail: detail,
 		}, cfgPath, nil
 	}
 
@@ -273,7 +320,7 @@ func runInitOpenSpecStep(repoRoot, baseBranch string, force, dryRun bool) (InitS
 		Name:   "openspec_config",
 		Status: status,
 		Path:   cfgPath,
-		Detail: "base_branch=" + baseBranch,
+		Detail: detail,
 	}, cfgPath, nil
 }
 

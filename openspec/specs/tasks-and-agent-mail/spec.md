@@ -141,12 +141,12 @@
 - **THEN** `sess-busy` получает L0-уведомление в `PendingNotices` (доступное в `BeforeTurn`), `sess-idle` пробуждается через `WakeRouter.Dispatch`, и ни одно уведомление не содержит сырого текста сообщения
 
 ### Requirement: Отображение почтовых заголовков `From` -> `To` и выбор агента-получателя в Web UI
-Страница треда задачи (`/tasks/{id}`) SHALL отображать для каждого сообщения явные почтовые заголовки `From` (`from_address` с различимым бейджем человека или агента) и `To` (`to_address` или `Всей команде`). Выпадающий список «Кому» в форме ответа (`#reply-box`) SHALL включать активных агентов задачи (`<agent_kind>@<worktree_key>`) наряду с участниками-людьми (`<actor_id>@human`) и `Всей команде (team@all)`. Нажатие «Ответить» на реплику агента SHALL подставлять адрес этого агента в форму ответа.
+Страница треда задачи (`/tasks/{id}`) SHALL отображать для каждого сообщения явные почтовые заголовки `From` (`from_address` с различимым бейджем человека или агента) и `To` (`to_address` или `Всей команде`). Выпадающий список "Кому" в форме ответа (`#reply-box`) SHALL включать активных агентов задачи (`<agent_kind>@<worktree_key>`) наряду с участниками-людьми (`<actor_id>@human`) и `Всей команде (team@all)`. Нажатие "Ответить" на реплику агента SHALL подставлять адрес этого агента в форму ответа.
 
-#### Scenario: В треде задачи отображаются `From`/`To` и активный агент доступен в списке «Кому»
+#### Scenario: В треде задачи отображаются `From`/`To` и активный агент доступен в списке "Кому"
 - **GIVEN** в задаче `T` есть активный агент `agy@sdd-harness/feat-mail` и сообщение от него к `admin@human`
 - **WHEN** человек `admin` открывает `GET /tasks/{T}`
-- **THEN** карточка сообщения отображает `agy@sdd-harness/feat-mail` и `admin@human`, а выпадающий список «Кому» содержит опцию `agy@sdd-harness/feat-mail`
+- **THEN** карточка сообщения отображает `agy@sdd-harness/feat-mail` и `admin@human`, а выпадающий список "Кому" содержит опцию `agy@sdd-harness/feat-mail`
 
 ### Requirement: Автоматическое разрешение утверждённого proposal в командную задачу и событие `proposal.approved`
 При утверждении предложения вида `spec_delta` или `decision` (`POST /api/v1/proposals/{id}/approve`) `control-plane` SHALL идемпотентно создавать связанную командную задачу в таблице `tasks` (если `proposal.task_uuid` ещё не заполнен) с заголовком и санитизированным описанием из тела предложения, фиксировать двустороннюю связь (`proposals.task_uuid` <-> `tasks.source_proposal_id`) и автоматически подписывать автора предложения и утвердившего ревьюера на тред этой задачи. Повторный вызов `approve` для уже утверждённого предложения MUST NOT создавать дубликат задачи. После утверждения система MUST публиковать metadata-only событие `proposal.approved` (без сырого тела предложения) в шину `events`, а `CTX Daemon` MUST доставлять L0-уведомление об утверждении и ссылке на задачу `/tasks/{id}` локальным сессиям автора и подписчиков через `PendingNotices` (`BeforeTurn`) и `WakeRouter.Dispatch`.
@@ -162,7 +162,7 @@
 - **THEN** предложение переходит в `approved` и публикуется в OpenViking, но новая запись в `tasks` не создаётся
 
 ### Requirement: Подписки на треды задач (`task_subscriptions`) для людей и агентов
-Хранилище (`PGStore` и `MemoryStore` с полным паритетом) SHALL поддерживать таблицу `task_subscriptions` с первичным ключом `(task_id, subscriber_address)`, где `subscriber_address` -- валидированный канонический почтовый адрес (`<actor_id>@human` или `<agent_kind>@<worktree_key>` из `internal/contracts/mail_address.go`). Система MUST автоматически подписывать участников при: (1) создании задачи или разрешении proposal в задачу (автор и назначенный исполнитель), (2) отправке сообщения в тред (отправитель и явный адресат `human`/`agent`), (3) привязке worktree/сессии агента к задаче (`heartbeat` lease с `task_id`). Для ручного управления система SHALL предоставлять REST API (`GET/POST/DELETE /api/v1/tasks/{task_id}/subscriptions`), кнопку «Подписаться / Отписаться» с CSRF-защитой в сайдбаре `/tasks/{id}` и CLI-команды `ctx agent mail subscribe` / `ctx agent mail unsubscribe` (с автоподхватом `--task-id` из worktree).
+Хранилище (`PGStore` и `MemoryStore` с полным паритетом) SHALL поддерживать таблицу `task_subscriptions` с первичным ключом `(task_id, subscriber_address)`, где `subscriber_address` -- валидированный канонический почтовый адрес (`<actor_id>@human` или `<agent_kind>@<worktree_key>` из `internal/contracts/mail_address.go`). Система MUST автоматически подписывать участников при: (1) создании задачи или разрешении proposal в задачу (автор и назначенный исполнитель), (2) отправке сообщения в тред (отправитель и явный адресат `human`/`agent`), (3) привязке worktree/сессии агента к задаче (`heartbeat` lease с `task_id`). Для ручного управления система SHALL предоставлять REST API (`GET/POST/DELETE /api/v1/tasks/{task_id}/subscriptions`), кнопку "Подписаться / Отписаться" с CSRF-защитой в сайдбаре `/tasks/{id}` и CLI-команды `ctx agent mail subscribe` / `ctx agent mail unsubscribe` (с автоподхватом `--task-id` из worktree).
 
 #### Scenario: Автоподписка при создании задачи, отправке сообщения и lease heartbeat
 - **GIVEN** задача `T` создана человеком `admin`, затем агент `agy@sdd-harness/feat-sub` привязывает lease к `T`, а человек `alice` отправляет сообщение в тред `T`
@@ -171,40 +171,40 @@
 
 #### Scenario: Ручная подписка и отписка через Web UI и CLI
 - **GIVEN** задача `T` и аутентифицированный человек `bob` (Web UI) и агент `codex@sdd-harness/feat-cli` (CLI)
-- **WHEN** `bob` нажимает «Подписаться» и затем «Отписаться» в сайдбаре `/tasks/{T}`, а агент выполняет `ctx agent mail subscribe --task-id <T>` и затем `ctx agent mail unsubscribe --task-id <T>`
+- **WHEN** `bob` нажимает "Подписаться" и затем "Отписаться" в сайдбаре `/tasks/{T}`, а агент выполняет `ctx agent mail subscribe --task-id <T>` и затем `ctx agent mail unsubscribe --task-id <T>`
 - **THEN** подписки `bob@human` и `codex@sdd-harness/feat-cli` идемпотентно добавляются и удаляются из `task_subscriptions`
 
-### Requirement: Modular Unified Inbox Service
+### Requirement: Модульный сервис единых Входящих
 
-Unified inbox aggregation SHALL live in `internal/service` behind a narrow `InboxStore` interface, and `internal/api` MUST delegate inbox assembly to `internal/service` without changing HTTP response semantics.
+Агрегация единых Входящих SHALL располагаться в пакете `internal/service` за узким интерфейсом `InboxStore`, а `internal/api` MUST делегировать сборку Входящих в `internal/service` без изменения семантики HTTP-ответов.
 
-#### Scenario: Inactive or nil actor returns empty inbox without error
-- **GIVEN** a nil or inactive `store.Actor`
-- **WHEN** `InboxService.BuildUnifiedInbox` is called
-- **THEN** it returns an empty slice and nil error without querying tasks or proposals.
+#### Scenario: Неактивный или `nil`-актор возвращает пустые Входящие без ошибки
+- **GIVEN** `nil` или неактивный `store.Actor`
+- **WHEN** вызывается `InboxService.BuildUnifiedInbox`
+- **THEN** возвращается пустой срез и ошибка `nil` без запросов к задачам и предложениям.
 
-#### Scenario: Gate priority filter restricts unified inbox items
-- **GIVEN** inbox items across gate levels L0, L1, L2, and L3
-- **WHEN** `InboxService.BuildUnifiedInbox` is called with `gateFilter="L2"`
-- **THEN** only items with gate priority rank >= L2 are returned, preserving deterministic ordering and limit clamping (`1..200`).
+#### Scenario: Фильтр приоритета гейта ограничивает элементы единых Входящих
+- **GIVEN** элементы Входящих на уровнях гейтов `L0`, `L1`, `L2` и `L3`
+- **WHEN** вызывается `InboxService.BuildUnifiedInbox` с `gateFilter="L2"`
+- **THEN** возвращаются только элементы с рангом приоритета гейта `>= L2` с сохранением детерминированного порядка и ограничения лимита (`1..200`).
 
-### Requirement: Modular Thread Bundle Loading Service
+### Requirement: Модульный сервис загрузки связки треда задачи
 
-Task thread bundle loading SHALL be encapsulated in `internal/service` behind a narrow `ThreadStore` interface, and `internal/api` MUST delegate thread data loading to `internal/service` without changing rendered thread behavior.
+Загрузка связки данных треда задачи SHALL быть инкапсулирована в `internal/service` за узким интерфейсом `ThreadStore`, а `internal/api` MUST делегировать загрузку данных треда в `internal/service` без изменения поведения рендеринга треда.
 
-#### Scenario: Missing task returns ErrNotFound
-- **GIVEN** a `ThreadStore` where `GetTask` returns `store.ErrNotFound`
-- **WHEN** `ThreadService.LoadThreadBundle` is called
-- **THEN** it returns `store.ErrNotFound` without querying dependent thread tables.
+#### Scenario: Отсутствующая задача возвращает `ErrNotFound`
+- **GIVEN** `ThreadStore`, в котором `GetTask` возвращает `store.ErrNotFound`
+- **WHEN** вызывается `ThreadService.LoadThreadBundle`
+- **THEN** возвращается `store.ErrNotFound` без запросов к зависимым таблицам треда.
 
-### Requirement: Modular PostTaskMessage Validation and Parent Resolution
+### Requirement: Модульная валидация `PostTaskMessage` и разрешение родительского сообщения
 
-`internal/api/task_mail_messages.go` SHALL separate input/security validation (`validatePostTaskMessageInput`) and parent message ACL/inheritance resolution (`resolveParentTaskMessageContext`) while preserving identical fail-closed and HTTP status semantics.
+Файл `internal/api/task_mail_messages.go` SHALL разделять валидацию входных данных и безопасности (`validatePostTaskMessageInput`) и разрешение ACL/наследования родительского сообщения (`resolveParentTaskMessageContext`), сохраняя идентичную fail-closed семантику и коды HTTP-ответов.
 
-#### Scenario: Existing TaskMail tests pass unchanged
-- **GIVEN** the decomposed helpers in `internal/api/task_mail_messages.go`
-- **WHEN** `go test -race ./internal/api -run TaskMail` is executed
-- **THEN** all task mail, ACL, secret-scan, and parent-reply tests pass with zero regressions.
+#### Scenario: Существующие тесты `TaskMail` проходят без изменений
+- **GIVEN** декомпозированные хелперы в `internal/api/task_mail_messages.go`
+- **WHEN** выполняется `go test -race ./internal/api -run TaskMail`
+- **THEN** все тесты почты задач, ACL, сканирования секретов и ответов на родительские сообщения проходят без регрессий.
 
 ### Requirement: Многосторонние связи задач со спецификациями (`task_spec_links`) и привязка `admissions.task_id`
 Хранилище (`PGStore` на PostgreSQL 17 и `MemoryStore` с полным паритетом) SHALL поддерживать таблицу `task_spec_links` (`id UUID PK`, `task_id UUID NOT NULL REFERENCES tasks(id) ON DELETE CASCADE`, `spec_id TEXT NOT NULL REFERENCES specs(id) ON DELETE CASCADE`, `spec_revision INT NOT NULL DEFAULT 0`, `spec_sha256 TEXT NOT NULL DEFAULT ''`, `requirement_refs JSONB NOT NULL DEFAULT '[]'::jsonb`, `scenario_ids JSONB NOT NULL DEFAULT '[]'::jsonb`, `link_role TEXT NOT NULL DEFAULT 'implements'` в `implements|verifies|documents|refines`, `created_at`, `updated_at`, `UNIQUE (task_id, spec_id)` и индексы по `task_id` и `spec_id`) и опциональную колонку `admissions.task_id UUID REFERENCES tasks(id) ON DELETE SET NULL` с частичным индексом `idx_admissions_task_id`. Интерфейс `Repository` MUST предоставлять операции `UpsertTaskSpecLink`, `DeleteTaskSpecLink`, `ListTaskSpecLinks`, `ListSpecTaskLinks` и `ListTaskAdmissions`, а `contracts.Admission` MUST включать опциональное поле `task_id`. Файл каталога `internal/store/schema/schema.sql` MUST быть синхронизирован с примененными миграциями (`tasks.source_proposal_id`, `sources`/`materials`/`specs.(project_id, repo_id, trust_level)`, `adrs.(valid_from, valid_until, superseded_by)`, `task_spec_links`, `admissions.task_id`).
