@@ -40,17 +40,19 @@ func registerArchitecturePageRoutes(r chi.Router, deps Dependencies) {
 		totalEdges := 0
 		driftedEdges := 0
 
+		allDeps, err := deps.Repo.ListAllRepoDependencies(ctx)
+		if err != nil {
+			renderErrorPage(w, req, deps, http.StatusInternalServerError, "")
+			return
+		}
 		allDepsByRepo := make(map[string][]store.RepoDependency, len(allRepos))
-		for _, repo := range allRepos {
-			depsList, _ := deps.Repo.ListRepoDependencies(ctx, repo.RepoID)
-			allDepsByRepo[repo.RepoID] = depsList
-			for _, d := range depsList {
-				usedByMap[d.ProviderRepoID] = append(usedByMap[d.ProviderRepoID], views.ArchRepoDep{
-					ProviderRepoID: repo.RepoID,
-					ContractSlug:   d.ContractSlug,
-					Drifted:        d.Drifted,
-				})
-			}
+		for _, d := range allDeps {
+			allDepsByRepo[d.ConsumerRepoID] = append(allDepsByRepo[d.ConsumerRepoID], d)
+			usedByMap[d.ProviderRepoID] = append(usedByMap[d.ProviderRepoID], views.ArchRepoDep{
+				ProviderRepoID: d.ConsumerRepoID,
+				ContractSlug:   d.ContractSlug,
+				Drifted:        d.Drifted,
+			})
 		}
 
 		scopedRepoIDs := map[string]bool{}
@@ -78,11 +80,29 @@ func registerArchitecturePageRoutes(r chi.Router, deps Dependencies) {
 			}
 		}
 
+		buildFilterURL := func(stack string, drifted bool) string {
+			q := url.Values{}
+			if requestedRepo != "" {
+				q.Set("repo", requestedRepo)
+			}
+			if requestedView != "" {
+				q.Set("view", requestedView)
+			}
+			if stack != "" {
+				q.Set("stack", stack)
+			}
+			if drifted {
+				q.Set("drifted", "1")
+			}
+			if len(q) == 0 {
+				return "/architecture"
+			}
+			return "/architecture?" + q.Encode()
+		}
+
+		scopedTotalRepos := 0
 		repoOptions := make([]views.ArchRepoOption, 0, len(allRepos))
 		for _, repo := range allRepos {
-			if repo.Stack != "" {
-				stackCounts[strings.ToLower(repo.Stack)]++
-			}
 			label := repo.DisplayName
 			if label == "" {
 				label = repo.RepoID
@@ -92,10 +112,20 @@ func registerArchitecturePageRoutes(r chi.Router, deps Dependencies) {
 				Label:  label,
 				URL:    "/architecture?repo=" + url.QueryEscape(repo.RepoID),
 			})
+			if requestedRepo != "" && !scopedRepoIDs[repo.RepoID] {
+				continue
+			}
+			scopedTotalRepos++
+			if repo.Stack != "" {
+				stackCounts[strings.ToLower(repo.Stack)]++
+			}
 			depsList := allDepsByRepo[repo.RepoID]
 			repoDrifted := 0
 			var depViews []views.ArchRepoDep
 			for _, d := range depsList {
+				if requestedRepo != "" && (!scopedRepoIDs[d.ConsumerRepoID] || !scopedRepoIDs[d.ProviderRepoID]) {
+					continue
+				}
 				totalEdges++
 				if d.Drifted {
 					driftedEdges++
@@ -111,9 +141,6 @@ func registerArchitecturePageRoutes(r chi.Router, deps Dependencies) {
 					PinnedShort:    pinnedShort,
 					Drifted:        d.Drifted,
 				})
-			}
-			if requestedRepo != "" && !scopedRepoIDs[repo.RepoID] {
-				continue
 			}
 			if stackFilter != "" && strings.ToLower(repo.Stack) != stackFilter {
 				continue
@@ -154,7 +181,11 @@ func registerArchitecturePageRoutes(r chi.Router, deps Dependencies) {
 
 		stacks := make([]views.ArchStackTab, 0, len(stackCounts))
 		for s, cnt := range stackCounts {
-			stacks = append(stacks, views.ArchStackTab{Name: s, Count: cnt})
+			stacks = append(stacks, views.ArchStackTab{
+				Name:  s,
+				Count: cnt,
+				URL:   buildFilterURL(s, false),
+			})
 		}
 		sort.Slice(stacks, func(i, j int) bool {
 			return stacks[i].Name < stacks[j].Name
@@ -264,9 +295,11 @@ func registerArchitecturePageRoutes(r chi.Router, deps Dependencies) {
 			RepoFilter:       requestedRepo,
 			RepoOptions:      repoOptions,
 			SpecsURL:         specsURL,
+			AllFilterURL:     buildFilterURL("", false),
+			DriftedFilterURL: buildFilterURL("", true),
 			StackFilter:      stackFilter,
 			DriftedOnly:      driftedOnly,
-			TotalRepos:       len(allRepos),
+			TotalRepos:       scopedTotalRepos,
 			TotalEdges:       totalEdges,
 			DriftedEdges:     driftedEdges,
 			Stacks:           stacks,

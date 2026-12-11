@@ -65,17 +65,27 @@ CLI-команды `ctx repo sync`, `ctx repo list` и `ctx repo graph` (с по
 - **THEN** сформированный Markdown-документ чекпоинта содержит раздел `## Blast Radius (C2)` со ссылкой на затронутый контракт `payments-contract` и потребителя `acme/checkout-web` с его `pinned_sha256`.
 
 ### Requirement: Интерактивный SSR-портал /architecture с SVG-диаграммами, фильтрами и экспортом Mermaid
-Веб-страница `GET /architecture` MUST требовать аутентификации (отдавая `#login-form` неавторизованным запросам), возвращать строгий `Content-Security-Policy` и `Cache-Control: no-store`, не содержать inline-атрибутов `style=""` и поддерживать HTMX-фильтрацию внутри `#architecture-region` по стеку (`?stack=`), наличию дрифта (`?drifted=1`), фокусному репозиторию (`?repo=`) и виду диаграммы (`?view=c2|c3|landscape`). Серверный рендерер `renderArchitectureSVG` MUST генерировать три интерактивные SVG-диаграммы: `C1/C2` (акторы, границы системы, контейнеры с переносом длинных описаний в `<tspan>` до 2 строк с многоточием и сдвигом нижележащих бейджей контрактов, кликабельные контейнеры на `#c3-components` и кликабельные бейджи контрактов на `/specs/{slug}`), `C3` (топологический DAG компонентов слева направо от входного слоя к leaf-модулям с метками `stdlib`) и `landscape` (граф сервисов с кликабельными узлами `/architecture?view=c2&repo=...` и ребрами `/specs/{slug}`, выделяя дрифт классами `is-drift` и `tg-svg-edge-drift` и подписью `DRIFT:`). Все пользовательские тексты и URL в SVG и HTML MUST строго экранироваться (`html.EscapeString`, `url.PathEscape`, `url.QueryEscape`), а страница SHALL включать карточки репозиториев `.tg-arch-card.tg-ucard` и сворачиваемый блок экспорта Mermaid с кнопкой копирования (`data-copy-text`).
+Веб-страница `GET /architecture` MUST требовать аутентификации (отдавая `#login-form` неавторизованным запросам), возвращать строгий `Content-Security-Policy` и `Cache-Control: no-store`, не содержать inline-атрибутов `style=""` и поддерживать HTMX-фильтрацию внутри `#architecture-region` по стеку (`?stack=`), наличию дрифта (`?drifted=1`), фокусному репозиторию (`?repo=`) и виду диаграммы (`?view=c2|c3|landscape`). Для загрузки межсервисных зависимостей обработчик `GET /architecture` MUST выполнять один батч-запрос `ListAllRepoDependencies` вместо цикла `ListRepoDependencies` по каждому репозиторию (исключая N+1 запросов к БД), а при ошибке батч-запроса MUST завершаться fail-closed со статусом `500 Internal Server Error`. Ссылки вкладок фильтров (`Все`, `Устаревшие контракты`, стеки) MUST сохранять активные query-параметры `repo` и `view` (при их наличии) с корректным URL-кодированием, не сбрасывая выбранный scope и режим диаграммы. Счетчики вкладок (`TotalRepos`, `DriftedEdges`, счетчики стеков) и метрики ребер (`TotalEdges`) MUST вычисляться строго в пределах активного `scopedRepoIDs`, когда задан параметр `repo` (включая `project:`-scope), и по всем репозиториям, когда `repo` не задан. Серверный рендерер `renderArchitectureSVG` MUST генерировать три интерактивные SVG-диаграммы (`C1/C2`, `C3`, `landscape`), а все пользовательские тексты и URL в SVG и HTML MUST строго экранироваться (`html.EscapeString`, `url.PathEscape`, `url.QueryEscape`).
 
-#### Scenario: Портал /architecture рендерит C1/C2 с переносом описаний, C3 DAG, landscape и экспорт Mermaid
-- **GIVEN** зарегистрированный репозиторий с полным C1/C2/C3 манифестом и длинным описанием контейнера (>60 символов), а также зависимый потребитель с устаревшим контрактом
-- **WHEN** авторизованный пользователь открывает `/architecture?view=c2`, `/architecture?view=c3` и `/architecture?view=landscape`
-- **THEN** вид `c2` рендерит `<svg class="tg-arch-svg">` с двумя `<tspan>` для длинного описания, кликабельными ссылками `#c3-components` и `/specs/{slug}` и секцией `id="c3-components"`; вид `c3` строит слои компонентов с бейджами `stdlib`; вид `landscape` выделяет дрифт классом `tg-svg-edge-drift` и текстом `DRIFT:`; страница включает блок `Экспорт диаграммы (Mermaid)` с кнопкой `data-copy-text` и не содержит `style=""`.
+#### Scenario: Загрузка зависимостей на /architecture выполняется одним батч-запросом без N+1
+- **GIVEN** в хранилище зарегистрировано N >= 3 репозиториев с межсервисными зависимостями и подключен оберточный репозиторий, считающий вызовы `ListAllRepoDependencies` и `ListRepoDependencies`
+- **WHEN** авторизованный пользователь запрашивает `GET /architecture`
+- **THEN** обработчик возвращает статус `200 OK`, вызывает `ListAllRepoDependencies` ровно 1 раз и не вызывает `ListRepoDependencies` ни одного раза.
 
-#### Scenario: XSS-полезная нагрузка в метаданных репозитория безопасно экранируется в SVG и HTML
-- **GIVEN** зарегистрированный репозиторий с `display_name`, содержащим `<script>alert(1)</script>`
-- **WHEN** авторизованный пользователь открывает `/architecture?view=landscape`
-- **THEN** ответ содержит экранированный текст `&lt;script&gt;alert(1)&lt;/script&gt;`, не содержит неэкранированного `<script>alert(1)</script>` и отдает строгий заголовок `Content-Security-Policy`.
+#### Scenario: Ошибка батч-загрузки зависимостей возвращает 500 Internal Server Error
+- **GIVEN** хранилище возвращает ошибку при вызове `ListAllRepoDependencies`
+- **WHEN** авторизованный пользователь запрашивает `GET /architecture`
+- **THEN** обработчик завершается fail-closed со статусом `500 Internal Server Error` и не рендерит частично собранную страницу с пустыми зависимостями.
+
+#### Scenario: Ссылки фильтров на /architecture сохраняют активные параметры repo и view
+- **GIVEN** в хранилище зарегистрированы репозитории со стеками `go` и `python`, включая зависимости с `drifted = true`
+- **WHEN** авторизованный пользователь открывает `GET /architecture?repo=acme%2Fpayments&view=c2`
+- **THEN** ссылки вкладок `Все`, `Устаревшие контракты` и стеков содержат параметры `repo=acme%2Fpayments` и `view=c2` (в дополнение к `drifted=1` или `stack=<name>`), не сбрасывая активный scope и режим диаграммы.
+
+#### Scenario: Счетчики вкладок и дрифта на /architecture согласованы с активным scopedRepoIDs
+- **GIVEN** в хранилище есть две несвязанные группы репозиториев: группа A (`acme/pay` на `go` с 1 устаревшей зависимостью от `acme/ledger` на `go`) и группа B (`acme/web` на `ts` с 1 устаревшей зависимостью от `acme/cms` на `python`)
+- **WHEN** авторизованный пользователь открывает `GET /architecture?repo=acme%2Fpay`
+- **THEN** счетчик вкладки `Все` равен `2` (только репозитории внутри `scopedRepoIDs`), счетчик `Устаревшие контракты` равен `1`, а среди вкладок стеков присутствует только `go` со счетчиком `2` (без `ts` и `python` из группы B).
 
 ### Requirement: Персистентность repo_name, backfill-миграция и составные индексы для proposals и action_pages
 Хранилища `PGStore` и `MemoryStore` MUST сохранять и возвращать поле `repo_name` для записей `proposals` и `action_pages`. Миграция PostgreSQL MUST идемпотентно заполнять пустые значения `repo_name` из связанных `specs` и `task_repositories`, а также создавать составные индексы `(repo_name, status, created_at DESC)` на таблицах `proposals` и `action_pages`.

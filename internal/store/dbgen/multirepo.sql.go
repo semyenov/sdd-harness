@@ -96,6 +96,39 @@ func (q *Queries) InsertTaskRepository(ctx context.Context, arg InsertTaskReposi
 	return err
 }
 
+const listAllRepoDependencies = `-- name: ListAllRepoDependencies :many
+SELECT consumer_repo_id, provider_repo_id, contract_slug, pinned_sha256, drifted, updated_at
+FROM repo_dependencies
+ORDER BY consumer_repo_id ASC, provider_repo_id ASC, contract_slug ASC
+`
+
+func (q *Queries) ListAllRepoDependencies(ctx context.Context) ([]RepoDependency, error) {
+	rows, err := q.db.Query(ctx, listAllRepoDependencies)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RepoDependency{}
+	for rows.Next() {
+		var i RepoDependency
+		if err := rows.Scan(
+			&i.ConsumerRepoID,
+			&i.ProviderRepoID,
+			&i.ContractSlug,
+			&i.PinnedSha256,
+			&i.Drifted,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRepoDependencies = `-- name: ListRepoDependencies :many
 SELECT consumer_repo_id, provider_repo_id, contract_slug, pinned_sha256, drifted, updated_at
 FROM repo_dependencies

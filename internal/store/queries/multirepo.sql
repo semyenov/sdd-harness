@@ -49,6 +49,11 @@ FROM repo_dependencies
 WHERE consumer_repo_id = $1
 ORDER BY provider_repo_id ASC, contract_slug ASC;
 
+-- name: ListAllRepoDependencies :many
+SELECT consumer_repo_id, provider_repo_id, contract_slug, pinned_sha256, drifted, updated_at
+FROM repo_dependencies
+ORDER BY consumer_repo_id ASC, provider_repo_id ASC, contract_slug ASC;
+
 -- name: ListRepoDependents :many
 SELECT consumer_repo_id, provider_repo_id, contract_slug, pinned_sha256, drifted, updated_at
 FROM repo_dependencies
