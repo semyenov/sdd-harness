@@ -1,17 +1,20 @@
 package ctxclient
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
@@ -23,6 +26,8 @@ const (
 	DoctorStatusOK   = "ok"
 	DoctorStatusWarn = "warn"
 	DoctorStatusFail = "fail"
+
+	ctxSourceModulePath = "github.com/sdd-harness/sdd-harness"
 )
 
 // DoctorOptions задает параметры read-only диагностики рабочей среды.
@@ -57,7 +62,8 @@ type DoctorReport struct {
 	Checks       []DoctorCheck `json:"checks"`
 }
 
-// RunDoctor выполняет 6 независимых read-only проверок среды разработчика.
+// RunDoctor выполняет независимые read-only проверки среды разработчика параллельно
+// и собирает отчет в строго детерминированном каноническом порядке.
 func RunDoctor(ctx context.Context, opts DoctorOptions) *DoctorReport {
 	if ctx == nil {
 		ctx = context.Background()
@@ -94,55 +100,97 @@ func RunDoctor(ctx context.Context, opts DoctorOptions) *DoctorReport {
 		execKind = contracts.ExecutorHuman
 	}
 
+	var (
+		cpCheck       DoctorCheck
+		backupCheck   DoctorCheck
+		hasBackup     bool
+		authCheck     DoctorCheck
+		tokSource     string
+		actor         *ActorInfo
+		obsCheck      DoctorCheck
+		hasObserver   bool
+		daemonCheck   DoctorCheck
+		binariesCheck DoctorCheck
+		hooksCheck    DoctorCheck
+		hooksIPCCheck DoctorCheck
+		spoolCheck    DoctorCheck
+		mcpCheck      DoctorCheck
+		hasMCP        bool
+	)
+
+	var outerWG sync.WaitGroup
+
+	// Ветка CTX Hub: параллельные control_plane (+ in-memory postgres_backup) и auth,
+	// затем сразу зависимый openviking_observer (не дожидаясь локальных/сокетных/git проверок).
+	outerWG.Go(func() {
+		var (
+			health        *HealthStatus
+			resolvedToken string
+		)
+		var hubWG sync.WaitGroup
+		hubWG.Go(func() {
+			cpCheck, health = checkControlPlaneHealthWithStatus(ctx, baseURL)
+			backupCheck, hasBackup = checkPostgresBackup(health)
+		})
+		hubWG.Go(func() {
+			authCheck, resolvedToken, tokSource, actor = checkControlPlaneAuth(ctx, baseURL, opts.ExplicitToken, dir, execKind)
+		})
+		hubWG.Wait()
+
+		// 2b. openviking_observer: опциональная read-only проверка наблюдателя OpenViking
+		// (запускается и при cpCheck=WARN, когда /health вернул openviking_ok=false, чтобы показать причину деградации).
+		if cpCheck.Status != DoctorStatusFail && authCheck.Status != DoctorStatusFail && actor != nil && resolvedToken != "" {
+			obsCheck, hasObserver = checkOpenVikingObserver(ctx, baseURL, resolvedToken, execKind)
+		}
+	})
+
+	// 3. harnessd: доступность локального Unix-сокета и health RPC.
+	outerWG.Go(func() {
+		daemonCheck = checkHarnessDaemon(ctx, sockPath, opts.CLIVersion)
+	})
+
+	// 4 & 5. binaries и hooks: однократное определение корня git-репозитория.
+	outerWG.Go(func() {
+		gitRoot, isGitRepo := resolveGitToplevel(ctx, dir)
+		binariesCheck = checkBinaryFreshnessWithRoot(ctx, gitRoot, isGitRepo, exePath)
+		hooksCheck = checkWorktreeHooksWithRoot(dir, gitRoot, isGitRepo)
+	})
+
+	// 5b. hooks_ipc: dry-run проверка хуков agy, codex и pigo через Unix-сокет с замером латентности (<25ms).
+	outerWG.Go(func() {
+		hooksIPCCheck = checkHooksDryRun(ctx, sockPath, dir, opts.HooksDryRunFn)
+	})
+
+	// 6. audit_spool: незакрытые маркеры блокировки и очередь событий (строго read-only).
+	outerWG.Go(func() {
+		spoolCheck = checkAuditSpool(stateDir)
+	})
+
+	// 7. mcp_config: опциональная проверка на устаревшие MCP-алиасы sdd-control-plane.
+	outerWG.Go(func() {
+		mcpCheck, hasMCP = checkLegacyMCPAliases()
+	})
+
+	outerWG.Wait()
+
 	report := &DoctorReport{
 		OK:           true,
 		BaseURL:      RedactURL(baseURL),
+		TokenSource:  tokSource,
 		ExecutorKind: execKind,
-		Checks:       make([]DoctorCheck, 0, 6),
+		Actor:        actor,
+		Checks:       make([]DoctorCheck, 0, 10),
 	}
-
-	// 1. control_plane: GET /health (таймаут 3s).
-	cpCheck, health := checkControlPlaneHealthWithStatus(ctx, baseURL)
 	report.Checks = append(report.Checks, cpCheck)
-
-	// 1b. postgres_backup: read-only проверка свежести бэкапов PostgreSQL (если включены на ctx-serve).
-	if backupCheck, ok := checkPostgresBackup(health); ok {
+	if hasBackup {
 		report.Checks = append(report.Checks, backupCheck)
 	}
-
-	// 2. auth: ResolveTokenWithSource + GET /api/v1/me (без вывода сырого токена).
-	authCheck, tokSource, actor := checkControlPlaneAuth(ctx, baseURL, opts.ExplicitToken, dir, execKind)
-	report.TokenSource = tokSource
-	report.Actor = actor
 	report.Checks = append(report.Checks, authCheck)
-
-	// 2b. openviking_observer: опциональная read-only проверка наблюдателя OpenViking
-	// (запускается и при cpCheck=WARN, когда /health вернул openviking_ok=false, чтобы показать причину деградации).
-	if cpCheck.Status != DoctorStatusFail && authCheck.Status != DoctorStatusFail && actor != nil {
-		tok, _ := ResolveTokenWithSource(baseURL, opts.ExplicitToken, dir)
-		if obsCheck, ok := checkOpenVikingObserver(ctx, baseURL, tok, execKind); ok {
-			report.Checks = append(report.Checks, obsCheck)
-		}
+	if hasObserver {
+		report.Checks = append(report.Checks, obsCheck)
 	}
-
-	// 3. harnessd: доступность локального Unix-сокета и health RPC.
-	daemonCheck := checkHarnessDaemon(ctx, sockPath, opts.CLIVersion)
-	report.Checks = append(report.Checks, daemonCheck)
-
-	// 4. binaries: свежесть бинарника относительно последнего коммита HEAD.
-	report.Checks = append(report.Checks, checkBinaryFreshness(ctx, dir, exePath))
-
-	// 5. hooks: наличие локальных конфигураций хуков в worktree.
-	report.Checks = append(report.Checks, checkWorktreeHooks(ctx, dir))
-
-	// 5b. hooks_ipc: dry-run проверка хуков agy, codex и pigo через Unix-сокет с замером латентности (<25ms).
-	report.Checks = append(report.Checks, checkHooksDryRun(ctx, sockPath, dir, opts.HooksDryRunFn))
-
-	// 6. audit_spool: незакрытые маркеры блокировки и очередь событий (строго read-only).
-	report.Checks = append(report.Checks, checkAuditSpool(stateDir))
-
-	// 7. mcp_config: опциональная проверка на устаревшие MCP-алиасы sdd-control-plane.
-	if mcpCheck, ok := checkLegacyMCPAliases(); ok {
+	report.Checks = append(report.Checks, daemonCheck, binariesCheck, hooksCheck, hooksIPCCheck, spoolCheck)
+	if hasMCP {
 		report.Checks = append(report.Checks, mcpCheck)
 	}
 
@@ -289,7 +337,7 @@ func checkOpenVikingObserver(ctx context.Context, baseURL, token, execKind strin
 	}, true
 }
 
-func checkControlPlaneAuth(ctx context.Context, baseURL, explicitToken, dir, execKind string) (DoctorCheck, string, *ActorInfo) {
+func checkControlPlaneAuth(ctx context.Context, baseURL, explicitToken, dir, execKind string) (DoctorCheck, string, string, *ActorInfo) {
 	_, credsErr := LoadCredentials()
 	tok, source := ResolveTokenWithSource(baseURL, explicitToken, dir)
 	if tok == "" {
@@ -299,14 +347,14 @@ func checkControlPlaneAuth(ctx context.Context, baseURL, explicitToken, dir, exe
 				Status:  DoctorStatusFail,
 				Summary: fmt.Sprintf("токен авторизации не найден; ошибка чтения credentials.json: %v (source=none, executor_kind=%s)", credsErr, execKind),
 				Hint:    "исправьте или сбросьте credentials.json (ctx auth logout --all) и выполните ctx auth login",
-			}, source, nil
+			}, "", source, nil
 		}
 		return DoctorCheck{
 			Name:    "auth",
 			Status:  DoctorStatusFail,
 			Summary: fmt.Sprintf("токен авторизации не найден (source=none, executor_kind=%s)", execKind),
 			Hint:    "выполните ctx auth login или задайте CONTROL_PLANE_TOKEN",
-		}, source, nil
+		}, "", source, nil
 	}
 
 	meCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
@@ -328,21 +376,21 @@ func checkControlPlaneAuth(ctx context.Context, baseURL, explicitToken, dir, exe
 					Status:  DoctorStatusFail,
 					Summary: fmt.Sprintf("токен отклонен (HTTP %d, source=%s, executor_kind=%s)%s", apiErr.StatusCode, source, execKind, credsSuffix),
 					Hint:    fmt.Sprintf("проверьте источник %s (например CONTROL_PLANE_TOKEN) или выполните ctx auth login", source),
-				}, source, nil
+				}, "", source, nil
 			}
 			return DoctorCheck{
 				Name:    "auth",
 				Status:  DoctorStatusFail,
 				Summary: fmt.Sprintf("не удалось проверить токен через /api/v1/me (HTTP %d, source=%s, executor_kind=%s)%s", apiErr.StatusCode, source, execKind, credsSuffix),
 				Hint:    "убедитесь, что CTX Hub запущен, и выполните ctx auth whoami",
-			}, source, nil
+			}, "", source, nil
 		}
 		return DoctorCheck{
 			Name:    "auth",
 			Status:  DoctorStatusFail,
 			Summary: fmt.Sprintf("не удалось проверить токен через /api/v1/me (source=%s, executor_kind=%s): %s%s", source, execKind, SanitizeNetworkError(err), credsSuffix),
 			Hint:    "убедитесь, что CTX Hub запущен, и выполните ctx auth whoami",
-		}, source, nil
+		}, "", source, nil
 	}
 	if actor == nil || strings.TrimSpace(actor.ID) == "" {
 		return DoctorCheck{
@@ -350,7 +398,7 @@ func checkControlPlaneAuth(ctx context.Context, baseURL, explicitToken, dir, exe
 			Status:  DoctorStatusFail,
 			Summary: fmt.Sprintf("некорректный ответ /api/v1/me: пустой actor.id (source=%s, executor_kind=%s)", source, execKind),
 			Hint:    "убедитесь, что URL указывает на CTX Hub, и выполните ctx auth whoami",
-		}, source, nil
+		}, "", source, nil
 	}
 	if credsErr != nil {
 		return DoctorCheck{
@@ -358,14 +406,14 @@ func checkControlPlaneAuth(ctx context.Context, baseURL, explicitToken, dir, exe
 			Status:  DoctorStatusWarn,
 			Summary: fmt.Sprintf("actor=%s (%s), role=%s, executor_kind=%s, source=%s; предупреждение credentials.json: %v", actor.ID, actor.Name, actor.Role, execKind, source, credsErr),
 			Hint:    "исправьте или сбросьте поврежденный credentials.json (ctx auth logout --all)",
-		}, source, actor
+		}, tok, source, actor
 	}
 
 	return DoctorCheck{
 		Name:    "auth",
 		Status:  DoctorStatusOK,
 		Summary: fmt.Sprintf("actor=%s (%s), role=%s, executor_kind=%s, source=%s", actor.ID, actor.Name, actor.Role, execKind, source),
-	}, source, actor
+	}, tok, source, actor
 }
 
 func checkHarnessDaemon(ctx context.Context, sockPath, cliVersion string) DoctorCheck {
@@ -463,11 +511,80 @@ func checkHooksDryRun(ctx context.Context, sockPath, dir string, probeFn func(co
 	}
 }
 
-func checkBinaryFreshness(ctx context.Context, dir, exePath string) DoctorCheck {
+func resolveGitToplevel(ctx context.Context, dir string) (string, bool) {
+	gitCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+
+	cmd := exec.CommandContext(gitCtx, "git", "-C", dir, "rev-parse", "--show-toplevel")
+	out, err := cmd.Output()
+	if err != nil {
+		return "", false
+	}
+	top := strings.TrimSpace(string(out))
+	if top == "" {
+		return "", false
+	}
+	return top, true
+}
+
+func isCTXSourceRepo(repoRoot string) bool {
+	if strings.TrimSpace(repoRoot) == "" {
+		return false
+	}
+	mainInfo, err := os.Stat(filepath.Join(repoRoot, "cmd", "ctx", "main.go"))
+	if err != nil || mainInfo.IsDir() {
+		return false
+	}
+	goModPath := filepath.Join(repoRoot, "go.mod")
+	modInfo, err := os.Stat(goModPath)
+	if err != nil || modInfo.IsDir() {
+		return false
+	}
+	f, err := os.Open(goModPath)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = f.Close() }()
+
+	const maxGoModBytes = 64 * 1024
+	sc := bufio.NewScanner(io.LimitReader(f, maxGoModBytes))
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" || strings.HasPrefix(line, "//") {
+			continue
+		}
+		if idx := strings.Index(line, "//"); idx >= 0 {
+			line = strings.TrimSpace(line[:idx])
+		}
+		fields := strings.Fields(line)
+		if len(fields) >= 2 && fields[0] == "module" {
+			modPath := strings.Trim(fields[1], "\"`")
+			return modPath == ctxSourceModulePath
+		}
+	}
+	return false
+}
+
+func checkBinaryFreshnessWithRoot(ctx context.Context, gitRoot string, isGitRepo bool, exePath string) DoctorCheck {
+	if !isGitRepo {
+		return DoctorCheck{
+			Name:    "binaries",
+			Status:  DoctorStatusOK,
+			Summary: "пропущено (каталог не является git-репозиторием или не содержит коммитов)",
+		}
+	}
+	if !isCTXSourceRepo(gitRoot) {
+		return DoctorCheck{
+			Name:    "binaries",
+			Status:  DoctorStatusOK,
+			Summary: "пропущено (consumer-репозиторий; проверка свежести mtime применяется только к репозиторию исходников ctx)",
+		}
+	}
+
 	gitCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 
-	cmd := exec.CommandContext(gitCtx, "git", "-C", dir, "log", "-1", "--format=%ct")
+	cmd := exec.CommandContext(gitCtx, "git", "-C", gitRoot, "log", "-1", "--format=%ct")
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
@@ -551,15 +668,10 @@ func resolveHarnessdBinary(exePath, resolvedExe string) string {
 	return ""
 }
 
-func checkWorktreeHooks(ctx context.Context, dir string) DoctorCheck {
+func checkWorktreeHooksWithRoot(dir, gitRoot string, isGitRepo bool) DoctorCheck {
 	root := dir
-	gitCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(gitCtx, "git", "-C", dir, "rev-parse", "--show-toplevel")
-	if out, err := cmd.Output(); err == nil {
-		if top := strings.TrimSpace(string(out)); top != "" {
-			root = top
-		}
+	if isGitRepo && gitRoot != "" {
+		root = gitRoot
 	}
 
 	type hookTarget struct {
