@@ -81,10 +81,14 @@ func scanWorktreeDirtyHashes(ctx context.Context, worktreeRoot string) (map[stri
 // seedCoEditBaseline на SessionStart тихо фиксирует исходное состояние dirty-файлов worktree
 // (например, шаблон OpenSpec после ctx agent start), чтобы избежать ложных срабатываний на первом ходе.
 func (e *Engine) seedCoEditBaseline(ctx context.Context, sess *SessionBinding) {
-	if sess == nil || strings.TrimSpace(sess.WorktreeRoot) == "" {
+	if sess == nil {
 		return
 	}
-	liveHashes, _, ok := scanWorktreeDirtyHashes(ctx, sess.WorktreeRoot)
+	worktreeRoot := e.snapshotSession(sess).WorktreeRoot
+	if strings.TrimSpace(worktreeRoot) == "" {
+		return
+	}
+	liveHashes, _, ok := scanWorktreeDirtyHashes(ctx, worktreeRoot)
 	if !ok {
 		return
 	}
@@ -103,10 +107,14 @@ func (e *Engine) seedCoEditBaseline(ctx context.Context, sess *SessionBinding) {
 // recordAgentDirtySnapshot обновляет AgentWrittenHashes/ObservedFileHashes после инструментов,
 // изменяющих файлы без одного явного пути (apply_patch, мутирующие shell-команды вроде gofmt -w).
 func (e *Engine) recordAgentDirtySnapshot(ctx context.Context, sess *SessionBinding) {
-	if sess == nil || strings.TrimSpace(sess.WorktreeRoot) == "" {
+	if sess == nil {
 		return
 	}
-	liveHashes, truncated, ok := scanWorktreeDirtyHashes(ctx, sess.WorktreeRoot)
+	worktreeRoot := e.snapshotSession(sess).WorktreeRoot
+	if strings.TrimSpace(worktreeRoot) == "" {
+		return
+	}
+	liveHashes, truncated, ok := scanWorktreeDirtyHashes(ctx, worktreeRoot)
 	if !ok {
 		return
 	}
@@ -132,13 +140,16 @@ func (e *Engine) recordAgentDirtySnapshot(ctx context.Context, sess *SessionBind
 // и сравнивает SHA-256 с AgentWrittenHashes и ObservedFileHashes, отличая ручные правки человека
 // от записей самого агента и не повторяя уведомление для уже замеченных неизмененных правок.
 func (e *Engine) detectHumanEdits(ctx context.Context, sess *SessionBinding) string {
-	if sess == nil || strings.TrimSpace(sess.WorktreeRoot) == "" {
+	if sess == nil {
 		return ""
 	}
 	e.mu.Lock()
 	scanStartSeq := sess.WriteSeq
 	worktreeRoot := sess.WorktreeRoot
 	e.mu.Unlock()
+	if strings.TrimSpace(worktreeRoot) == "" {
+		return ""
+	}
 
 	liveHashes, truncated, ok := scanWorktreeDirtyHashes(ctx, worktreeRoot)
 	if !ok {
@@ -309,14 +320,18 @@ func readGitRefSHAFast(commonDir, refName string) string {
 // detectMainBranchAdvance проверяет локальное продвижение основной ветки (main/master)
 // для активных feature-worktree без запуска подпроцессов и возвращает однократное L0-уведомление.
 func (e *Engine) detectMainBranchAdvance(sess *SessionBinding) string {
-	if sess == nil || strings.TrimSpace(sess.WorktreeRoot) == "" {
+	if sess == nil {
 		return ""
 	}
-	curBranch := readGitBranchFast(sess.WorktreeRoot)
+	worktreeRoot := e.snapshotSession(sess).WorktreeRoot
+	if strings.TrimSpace(worktreeRoot) == "" {
+		return ""
+	}
+	curBranch := readGitBranchFast(worktreeRoot)
 	if curBranch == "" || curBranch == "main" || curBranch == "master" {
 		return ""
 	}
-	_, commonDir := resolveGitCommonDir(sess.WorktreeRoot)
+	_, commonDir := resolveGitCommonDir(worktreeRoot)
 	if commonDir == "" {
 		return ""
 	}

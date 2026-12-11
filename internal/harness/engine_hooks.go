@@ -18,32 +18,28 @@ import (
 )
 
 func (e *Engine) handlePreTool(sess *SessionBinding, req hookwire.Request) hookwire.Response {
-	e.mu.Lock()
-	sessPhase := sess.Phase
-	sessWorktreeRoot := sess.WorktreeRoot
-	sessPinnedSpecPath := sess.PinnedSpecPath
-	e.mu.Unlock()
+	snap := e.snapshotSession(sess)
 
 	var inMergeConflict bool
 	var mergeConflictPaths map[string]struct{}
-	if isWriteTool(strings.ToLower(strings.TrimSpace(req.ToolName))) && sessPhase != contracts.PhaseReview {
-		branch := readGitBranchFast(sessWorktreeRoot)
-		if branch != "" && branch != "main" && branch != "master" && hasGitMergeHeadFast(sessWorktreeRoot) {
-			if paths := listGitUnmergedPaths(sessWorktreeRoot); len(paths) > 0 {
+	if isWriteTool(strings.ToLower(strings.TrimSpace(req.ToolName))) && snap.Phase != contracts.PhaseReview {
+		branch := readGitBranchFast(snap.WorktreeRoot)
+		if branch != "" && branch != "main" && branch != "master" && hasGitMergeHeadFast(snap.WorktreeRoot) {
+			if paths := listGitUnmergedPaths(snap.WorktreeRoot); len(paths) > 0 {
 				inMergeConflict = true
 				mergeConflictPaths = paths
 			}
 		}
 	}
 	resp := e.policy.Evaluate(ToolCheckInput{
-		Phase:              sessPhase,
-		WorktreeRoot:       sessWorktreeRoot,
-		PinnedSpecPath:     sessPinnedSpecPath,
+		Phase:              snap.Phase,
+		WorktreeRoot:       snap.WorktreeRoot,
+		PinnedSpecPath:     snap.PinnedSpecPath,
 		ToolName:           req.ToolName,
 		ToolArgs:           req.ToolArgs,
 		InMergeConflict:    inMergeConflict,
 		MergeConflictPaths: mergeConflictPaths,
-		SpecSHA256:         sess.SpecSHA256,
+		SpecSHA256:         snap.SpecSHA256,
 	})
 	if resp.Decision != hookwire.DecisionAllow {
 		return resp
@@ -77,15 +73,16 @@ func (e *Engine) handlePostTool(ctx context.Context, sess *SessionBinding, req h
 	}
 	toolLower := strings.ToLower(strings.TrimSpace(req.ToolName))
 	if isWriteTool(toolLower) {
+		worktreeRoot := e.snapshotSession(sess).WorktreeRoot
 		if p := extractPath(req.ToolArgs); p != "" {
-			if ev, err := CaptureFileEvidence(sess.WorktreeRoot, p); err == nil {
+			if ev, err := CaptureFileEvidence(worktreeRoot, p); err == nil {
 				e.mu.Lock()
 				recordAgentWriteLocked(sess, ev.RelPath, ev.SHA256)
 				e.recordTouchedFileLocked(sess, ev.RelPath)
 				e.mu.Unlock()
 				return hookwire.Response{Decision: hookwire.DecisionAllow}, ev.RelPath, ev.SHA256
 			} else if errors.Is(err, os.ErrNotExist) {
-				if rel, rErr := resolveInsideWorktree(sess.WorktreeRoot, p); rErr == nil {
+				if rel, rErr := resolveInsideWorktree(worktreeRoot, p); rErr == nil {
 					relSlash := filepath.ToSlash(rel)
 					e.mu.Lock()
 					recordAgentWriteLocked(sess, relSlash, "DELETED")
@@ -162,12 +159,13 @@ func isOpenSpecManagedWorkspace(worktreeRoot, specSlug string) bool {
 	return false
 }
 
-func (e *Engine) handleStop(ctx context.Context, sess *SessionBinding, req hookwire.Request) hookwire.Response {
-	if sess.Phase == contracts.PhaseSpec {
-		if !isOpenSpecManagedWorkspace(sess.WorktreeRoot, sess.SpecSlug) {
-			return hookwire.Response{Decision: hookwire.DecisionAllow, Status: "unmanaged_workspace"}
+func (e *Engine) handleStop(ctx context.Context, sess *SessionBinding, req hookwire.Request) (hookwire.Response, string) {
+	sessSnap := e.snapshotSession(sess)
+	if sessSnap.Phase == contracts.PhaseSpec {
+		if !isOpenSpecManagedWorkspace(sessSnap.WorktreeRoot, sessSnap.SpecSlug) {
+			return hookwire.Response{Decision: hookwire.DecisionAllow, Status: "unmanaged_workspace"}, ""
 		}
-		if issues := openspec.ValidateAllActive(sess.WorktreeRoot); len(issues) > 0 {
+		if issues := openspec.ValidateAllActive(sessSnap.WorktreeRoot); len(issues) > 0 {
 			e.mu.Lock()
 			sess.StopRetries++
 			retries := sess.StopRetries
@@ -187,50 +185,50 @@ func (e *Engine) handleStop(ctx context.Context, sess *SessionBinding, req hookw
 					Decision: hookwire.DecisionAllow,
 					Status:   "openspec_validation_limit_reached",
 					Reason:   sb.String(),
-				}
+				}, ""
 			}
 			return hookwire.Response{
 				Decision: hookwire.DecisionContinue,
 				Reason:   fmt.Sprintf("OpenSpec validation failed (attempt %d/%d). Fix spec before stopping:\n%s", retries, maxRetries, sb.String()),
-			}
+			}, ""
 		}
-		return hookwire.Response{Decision: hookwire.DecisionAllow, Status: "spec_valid"}
+		return hookwire.Response{Decision: hookwire.DecisionAllow, Status: "spec_valid"}, ""
 	}
-	if sess.Phase != contracts.PhaseImplement {
-		return hookwire.Response{Decision: hookwire.DecisionAllow}
+	if sessSnap.Phase != contracts.PhaseImplement {
+		return hookwire.Response{Decision: hookwire.DecisionAllow}, ""
 	}
-	if sess.SpecDrifted {
+	if sessSnap.SpecDrifted {
 		return hookwire.Response{
 			Decision: hookwire.DecisionAllow,
 			Status:   "spec_drift_blocks_admission",
 			Reason:   "spec drift detected; admission skipped until re-pinned to latest approved spec",
-		}
+		}, ""
 	}
-	if localSpec := detectLocalSpecChange(sess); localSpec.Changed {
+	if localSpec := detectLocalSpecChange(sessSnap); localSpec.Changed {
 		return hookwire.Response{
 			Decision: hookwire.DecisionAllow,
 			Status:   "local_spec_changed_blocks_admission",
-			Reason:   formatLocalSpecChangedNotice(sess.SpecSlug, sess.SpecSHA256, localSpec),
-		}
+			Reason:   formatLocalSpecChangedNotice(sessSnap.SpecSlug, sessSnap.SpecSHA256, localSpec),
+		}, ""
 	}
 
-	snap, err := InspectGit(ctx, sess.WorktreeRoot)
+	snap, err := InspectGit(ctx, sessSnap.WorktreeRoot)
 	if err != nil {
 		return hookwire.Response{
 			Decision: hookwire.DecisionAllow,
 			Status:   "git_unavailable",
 			Reason:   err.Error(),
-		}
+		}, ""
 	}
 
-	plan, err := LoadChecksPlan(sess.WorktreeRoot)
+	plan, err := LoadChecksPlan(sessSnap.WorktreeRoot)
 	if err != nil {
 		return hookwire.Response{
 			Decision: hookwire.DecisionContinue,
 			Reason:   fmt.Sprintf("invalid .ctx/checks.json: %v", err),
-		}
+		}, ""
 	}
-	maxRetries := sess.MaxStopRetries
+	maxRetries := sessSnap.MaxStopRetries
 	if plan != nil && plan.MaxStopRetries > 0 {
 		maxRetries = plan.MaxStopRetries
 	}
@@ -238,7 +236,7 @@ func (e *Engine) handleStop(ctx context.Context, sess *SessionBinding, req hookw
 		maxRetries = defaultMaxStopRetries
 	}
 
-	results, passed := RunChecks(ctx, sess.WorktreeRoot, plan)
+	results, passed := RunChecks(ctx, sessSnap.WorktreeRoot, plan)
 	if !passed {
 		e.mu.Lock()
 		sess.StopRetries++
@@ -246,21 +244,24 @@ func (e *Engine) handleStop(ctx context.Context, sess *SessionBinding, req hookw
 		e.mu.Unlock()
 
 		var failMsg strings.Builder
+		var auditFailParts []string
 		for _, r := range results {
 			if !r.Passed {
 				fmt.Fprintf(&failMsg, "check %q failed (exit %d):\n%s", r.Name, r.ExitCode, r.Output)
+				auditFailParts = append(auditFailParts, fmt.Sprintf("check %q failed (exit %d)", r.Name, r.ExitCode))
 			}
 		}
+		auditSummary := strings.Join(auditFailParts, "; ")
 		if retries > maxRetries {
 			adm := contracts.Admission{
 				ID:           uuid.NewString(),
-				SessionID:    sess.SessionID,
-				ActorID:      sess.ActorID,
-				RepoName:     sess.RepoName,
+				SessionID:    sessSnap.SessionID,
+				ActorID:      sessSnap.ActorID,
+				RepoName:     sessSnap.RepoName,
 				BranchName:   snap.Branch,
 				CommitSHA:    snap.HeadSHA,
-				SpecID:       sess.SpecID,
-				SpecSHA256:   sess.SpecSHA256,
+				SpecID:       sessSnap.SpecID,
+				SpecSHA256:   sessSnap.SpecSHA256,
 				ChecksPassed: false,
 				Checks:       results,
 				CreatedAt:    time.Now().UTC(),
@@ -272,35 +273,35 @@ func (e *Engine) handleStop(ctx context.Context, sess *SessionBinding, req hookw
 				Decision: hookwire.DecisionAllow,
 				Status:   "checks_failed_limit_reached",
 				Reason:   fmt.Sprintf("circuit breaker reached (%d/%d): %s", retries-1, maxRetries, failMsg.String()),
-			}
+			}, fmt.Sprintf("circuit breaker reached (%d/%d): %s", retries-1, maxRetries, auditSummary)
 		}
 		return hookwire.Response{
 			Decision: hookwire.DecisionContinue,
 			Reason:   fmt.Sprintf("Deterministic Stop gate failed (attempt %d/%d). Fix before stopping:\n%s", retries, maxRetries, failMsg.String()),
-		}
+		}, fmt.Sprintf("Deterministic Stop gate failed (attempt %d/%d): %s", retries, maxRetries, auditSummary)
 	}
 
 	adm := contracts.Admission{
 		ID:           uuid.NewString(),
-		SessionID:    sess.SessionID,
-		ActorID:      sess.ActorID,
-		RepoName:     sess.RepoName,
+		SessionID:    sessSnap.SessionID,
+		ActorID:      sessSnap.ActorID,
+		RepoName:     sessSnap.RepoName,
 		BranchName:   snap.Branch,
 		CommitSHA:    snap.HeadSHA,
-		SpecID:       sess.SpecID,
-		SpecSHA256:   sess.SpecSHA256,
+		SpecID:       sessSnap.SpecID,
+		SpecSHA256:   sessSnap.SpecSHA256,
 		ChecksPassed: true,
 		Checks:       results,
 		CreatedAt:    time.Now().UTC(),
 	}
-	_, _ = WriteAdmission(sess.WorktreeRoot, adm)
+	_, _ = WriteAdmission(sessSnap.WorktreeRoot, adm)
 	if e.cb.OnAdmission != nil {
 		_ = e.cb.OnAdmission(ctx, adm)
 	}
 	return hookwire.Response{
 		Decision: hookwire.DecisionAllow,
 		Status:   "admitted",
-	}
+	}, ""
 }
 
 var (

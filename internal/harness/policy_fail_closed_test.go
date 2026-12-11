@@ -144,3 +144,34 @@ func TestPolicyFailClosedProductionWrites(t *testing.T) {
 		})
 	}
 }
+
+func TestPolicyBlocksSensitiveCredentialsAndKeyFiles(t *testing.T) {
+	t.Parallel()
+	eng, err := NewPolicyEngine()
+	if err != nil {
+		t.Fatalf("NewPolicyEngine: %v", err)
+	}
+	root := t.TempDir()
+
+	for _, rel := range []string{"credentials.json", "certs/tls.key", ".env", ".env.prod"} {
+		resp := eng.Evaluate(ToolCheckInput{
+			Phase:        contracts.PhaseReview,
+			WorktreeRoot: root,
+			ToolName:     "read_file",
+			ToolArgs:     map[string]any{"path": filepath.Join(root, rel)},
+		})
+		if resp.Decision != hookwire.DecisionDeny {
+			t.Errorf("read_file(%q) = %s, want deny", rel, resp.Decision)
+		}
+	}
+
+	allowResp := eng.Evaluate(ToolCheckInput{
+		Phase:        contracts.PhaseReview,
+		WorktreeRoot: root,
+		ToolName:     "read_file",
+		ToolArgs:     map[string]any{"path": filepath.Join(root, ".env.example")},
+	})
+	if allowResp.Decision != hookwire.DecisionAllow {
+		t.Errorf("read_file(.env.example) = %s (%s), want allow", allowResp.Decision, allowResp.Reason)
+	}
+}

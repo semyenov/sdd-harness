@@ -5,14 +5,21 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 )
 
-// resolveInsideWorktree гарантирует, что target остается внутри root даже через симлинки и для еще не созданных файлов.
+const maxWorktreeSymlinkHops = 40
+
+// resolveInsideWorktree гарантирует, что target остается внутри root даже через симлинки,
+// висячие симлинки (dangling symlinks), symlink/.. и еще не созданные файлы.
+// Обход выполняется покомпонентно через os.Lstat/os.Readlink без предварительного лексического
+// filepath.Clean через "..".
 func resolveInsideWorktree(root, target string) (string, error) {
 	if root == "" {
 		return "", errors.New("worktree root is empty")
+	}
+	if strings.ContainsRune(target, 0) {
+		return "", errors.New("target path contains NUL byte")
 	}
 	absRoot, err := filepath.Abs(root)
 	if err != nil {
@@ -23,18 +30,72 @@ func resolveInsideWorktree(root, target string) (string, error) {
 		return "", fmt.Errorf("resolve worktree root: %w", err)
 	}
 
-	candidate := target
-	if !filepath.IsAbs(candidate) {
-		candidate = filepath.Join(realRoot, candidate)
+	var cur string
+	var queue []string
+	if filepath.IsAbs(target) {
+		vol := filepath.VolumeName(target)
+		cur = vol + string(filepath.Separator)
+		queue = splitPathComponents(target[len(vol):])
+	} else {
+		cur = realRoot
+		queue = splitPathComponents(target)
 	}
-	candidate = filepath.Clean(candidate)
 
-	// Подниматься вверх по дереву, пока не найдется существующий предок для разрешения симлинков.
-	resolved, err := resolvePathWithMissingLeaf(candidate)
-	if err != nil {
-		return "", err
+	hops := 0
+	for len(queue) > 0 {
+		comp := queue[0]
+		queue = queue[1:]
+		if comp == "" || comp == "." {
+			continue
+		}
+		if comp == ".." {
+			cur = filepath.Dir(cur)
+			continue
+		}
+		next := filepath.Join(cur, comp)
+		fi, lstatErr := os.Lstat(next)
+		if lstatErr == nil {
+			if fi.Mode()&os.ModeSymlink != 0 {
+				hops++
+				if hops > maxWorktreeSymlinkHops {
+					return "", fmt.Errorf("too many symbolic links resolving %q", target)
+				}
+				linkTarget, readErr := os.Readlink(next)
+				if readErr != nil {
+					return "", fmt.Errorf("readlink %q: %w", next, readErr)
+				}
+				if strings.ContainsRune(linkTarget, 0) {
+					return "", errors.New("symlink target contains NUL byte")
+				}
+				var linkComps []string
+				if filepath.IsAbs(linkTarget) {
+					vol := filepath.VolumeName(linkTarget)
+					cur = vol + string(filepath.Separator)
+					linkComps = splitPathComponents(linkTarget[len(vol):])
+				} else {
+					// cur already equals filepath.Dir(next).
+					linkComps = splitPathComponents(linkTarget)
+				}
+				nextQueue := make([]string, 0, len(linkComps)+len(queue))
+				nextQueue = append(nextQueue, linkComps...)
+				nextQueue = append(nextQueue, queue...)
+				queue = nextQueue
+				continue
+			}
+			cur = next
+			continue
+		}
+		if errors.Is(lstatErr, os.ErrNotExist) {
+			// Component does not exist yet (e.g. a new file or new directory).
+			// Continue walking remaining components so any subsequent ".." or
+			// target from an already-dereferenced dangling symlink is checked.
+			cur = next
+			continue
+		}
+		return "", fmt.Errorf("cannot resolve path %q: %w", target, lstatErr)
 	}
 
+	resolved := filepath.Clean(cur)
 	rel, err := filepath.Rel(realRoot, resolved)
 	if err != nil {
 		return "", err
@@ -45,24 +106,22 @@ func resolveInsideWorktree(root, target string) (string, error) {
 	return rel, nil
 }
 
-func resolvePathWithMissingLeaf(p string) (string, error) {
-	cur := p
-	var suffix []string
-	for {
-		resolved, err := filepath.EvalSymlinks(cur)
-		if err == nil {
-			for _, s := range slices.Backward(suffix) {
-				resolved = filepath.Join(resolved, s)
+// splitPathComponents splits p on path separators without collapsing ".." segments.
+func splitPathComponents(p string) []string {
+	var out []string
+	start := 0
+	for i := 0; i < len(p); i++ {
+		if p[i] == '/' || p[i] == filepath.Separator {
+			if part := p[start:i]; part != "" && part != "." {
+				out = append(out, part)
 			}
-			return resolved, nil
+			start = i + 1
 		}
-		parent := filepath.Dir(cur)
-		if parent == cur {
-			return "", fmt.Errorf("cannot resolve path %q: %w", p, err)
-		}
-		suffix = append(suffix, filepath.Base(cur))
-		cur = parent
 	}
+	if part := p[start:]; part != "" && part != "." {
+		out = append(out, part)
+	}
+	return out
 }
 
 func isWriteTool(tool string) bool {
@@ -84,12 +143,7 @@ func isMutatingToolCall(toolName string, toolArgs map[string]any) bool {
 	if isShellTool(tool) {
 		cmd := extractCommand(toolArgs)
 		if cmd != "" && !isPureCtxAgentCommand(cmd) {
-			cleaned := stripSafeShellRedirects(cmd)
-			if reMutatingCmd.MatchString(cleaned) {
-				return true
-			}
-			// Проверяем компактные перенаправления (>file, >>file) без ложных срабатываний на безопасные 2>&1, >/dev/null, 2>/dev/null.
-			if reLeaseMutatingExtra.MatchString(cleaned) {
+			if isShellCommandMutatingFast(cmd) {
 				return true
 			}
 		}
@@ -188,10 +242,10 @@ func isAllowedAgentMetadataRead(target string) bool {
 
 func isSensitiveFile(relSlash string) bool {
 	base := strings.ToLower(filepath.Base(relSlash))
-	if base == ".env" || strings.HasPrefix(base, ".env.") && base != ".env.example" {
+	if base == ".env" || (strings.HasPrefix(base, ".env.") && base != ".env.example") {
 		return true
 	}
-	if strings.HasSuffix(base, ".pem") || strings.HasSuffix(base, ".key") || base == "id_rsa" || base == "id_ed25519" {
+	if base == "credentials.json" || strings.HasSuffix(base, ".pem") || strings.HasSuffix(base, ".key") || base == "id_rsa" || base == "id_ed25519" {
 		return true
 	}
 	return false
