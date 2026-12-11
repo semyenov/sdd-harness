@@ -200,9 +200,59 @@ func (m *MemoryStore) AcceptTaskHandoff(_ context.Context, input AcceptTaskHando
 	if !ok {
 		return AcceptTaskHandoffResult{}, ErrNotFound
 	}
-	now := time.Now().UTC()
-	if m.nowFn != nil {
-		now = m.nowFn().UTC()
+	now := m.nowUTC()
+
+	var res AcceptTaskHandoffResult
+	var leaseToSave *AgentLease
+	if h.TransferLease && h.WorktreeKey != "" {
+		if lease, exists := m.agentLeases[h.WorktreeKey]; exists {
+			isActive := lease.IsActive(now)
+			activeThirdParty := isActive &&
+				lease.ActorID != h.FromActorID &&
+				lease.ActorID != h.ToActorID &&
+				!input.CallerIsAdmin
+			cleanSession := contracts.SanitizeAgentSession(input.SessionID)
+			cleanAgent := contracts.SanitizeAgentKind(input.AgentKind)
+			switch {
+			case activeThirdParty:
+				res.LeaseTransferSkipped = true
+			case cleanSession != "" && actingActorID == h.ToActorID:
+				if _, err := m.upsertAgentSessionLocked(AgentSession{
+					ID:          cleanSession,
+					ActorID:     h.ToActorID,
+					AgentKind:   cleanAgent,
+					RepoName:    lease.RepoName,
+					WorktreeKey: h.WorktreeKey,
+					Status:      AgentSessionStatusActive,
+				}, now); err != nil {
+					return AcceptTaskHandoffResult{}, err
+				}
+				ttl := ClampAgentLeaseTTL(input.LeaseTTL)
+				lease.ActorID = h.ToActorID
+				lease.TaskID = h.TaskID
+				lease.AgentKind = cleanAgent
+				lease.SessionID = cleanSession
+				lease.State = AgentLeaseStateWorking
+				lease.WaitingPageID = ""
+				lease.ConflictSummary = ""
+				lease.ActivitySummary = ""
+				lease.TaskProgress = ""
+				lease.HeartbeatAt = now
+				lease.ExpiresAt = now.Add(ttl)
+				lease.UpdatedAt = now
+				leaseToSave = &lease
+				res.LeaseTransferred = true
+			case isActive && (lease.ActorID == h.FromActorID || (input.CallerIsAdmin && lease.ActorID != h.ToActorID)):
+				lease.State = AgentLeaseStateReleased
+				lease.WaitingPageID = ""
+				lease.ActivitySummary = ""
+				lease.TaskProgress = ""
+				lease.ExpiresAt = now
+				lease.UpdatedAt = now
+				leaseToSave = &lease
+				res.LeaseReleased = true
+			}
+		}
 	}
 
 	h.Status = TaskHandoffStatusAccepted
@@ -219,70 +269,13 @@ func (m *MemoryStore) AcceptTaskHandoff(_ context.Context, input AcceptTaskHando
 	t.UpdatedAt = now
 	m.tasks[t.ID] = t
 
-	if toActor := strings.TrimSpace(h.ToActorID); toActor != "" {
-		if m.taskSubscriptions == nil {
-			m.taskSubscriptions = make(map[string]map[string]TaskSubscription)
-		}
-		if m.taskSubscriptions[t.ID] == nil {
-			m.taskSubscriptions[t.ID] = make(map[string]TaskSubscription)
-		}
-		addr := toActor + "@human"
-		if _, exists := m.taskSubscriptions[t.ID][addr]; !exists {
-			m.taskSubscriptions[t.ID][addr] = TaskSubscription{
-				TaskID:            t.ID,
-				SubscriberAddress: addr,
-				SubscriberKind:    contracts.MailRecipientHuman,
-				ActorID:           toActor,
-				Source:            TaskSubscriptionSourceAuto,
-				CreatedAt:         now,
-			}
-		}
-	}
-
-	var res AcceptTaskHandoffResult
-	if h.TransferLease && h.WorktreeKey != "" {
-		if lease, exists := m.agentLeases[h.WorktreeKey]; exists {
-			isActive := lease.IsActive(now)
-			activeThirdParty := isActive &&
-				lease.ActorID != h.FromActorID &&
-				lease.ActorID != h.ToActorID &&
-				!input.CallerIsAdmin
-			cleanSession := contracts.SanitizeAgentSession(input.SessionID)
-			cleanAgent := contracts.SanitizeAgentKind(input.AgentKind)
-			switch {
-			case activeThirdParty:
-				res.LeaseTransferSkipped = true
-			case cleanSession != "" && actingActorID == h.ToActorID:
-				ttl := ClampAgentLeaseTTL(input.LeaseTTL)
-				lease.ActorID = h.ToActorID
-				lease.TaskID = h.TaskID
-				lease.AgentKind = cleanAgent
-				lease.SessionID = cleanSession
-				lease.State = AgentLeaseStateWorking
-				lease.WaitingPageID = ""
-				lease.ConflictSummary = ""
-				lease.ActivitySummary = ""
-				lease.TaskProgress = ""
-				lease.HeartbeatAt = now
-				lease.ExpiresAt = now.Add(ttl)
-				lease.UpdatedAt = now
-				m.agentLeases[h.WorktreeKey] = lease
-				res.LeaseTransferred = true
-			case isActive && (lease.ActorID == h.FromActorID || (input.CallerIsAdmin && lease.ActorID != h.ToActorID)):
-				lease.State = AgentLeaseStateReleased
-				lease.WaitingPageID = ""
-				lease.ActivitySummary = ""
-				lease.TaskProgress = ""
-				lease.ExpiresAt = now
-				lease.UpdatedAt = now
-				m.agentLeases[h.WorktreeKey] = lease
-				res.LeaseReleased = true
-			}
-		}
+	m.ensureHumanTaskSubscriptionLocked(t.ID, h.ToActorID, now)
+	if leaseToSave != nil {
+		m.agentLeases[h.WorktreeKey] = *leaseToSave
 	}
 
 	res.Handoff = cloneTaskHandoff(h)
-	res.Task = t
+	res.Task = m.enrichTaskLocked(t)
 	return res, nil
 }
 

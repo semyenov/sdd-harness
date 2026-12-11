@@ -155,5 +155,10 @@ func (s *PGStore) ResolveProjectTask(ctx context.Context, k ProjectTaskKey, titl
 			return "", err
 		}
 	}
+	if taskUUID, parseErr := uuid.Parse(localID); parseErr == nil {
+		if err := s.ensureHumanTaskSubscription(ctx, s.q.WithTx(tx), taskUUID, actor); err != nil {
+			return "", err
+		}
+	}
 	return localID, tx.Commit(ctx)
 }

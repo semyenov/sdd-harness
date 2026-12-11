@@ -53,7 +53,7 @@ func (s *PGStore) CreateTaskHandoff(ctx context.Context, h TaskHandoff) (TaskHan
 	if h.ID == "" {
 		h.ID = uuid.NewString()
 	}
-	now := time.Now().UTC()
+	now := s.nowUTC()
 	if h.CreatedAt.IsZero() {
 		h.CreatedAt = now
 	}
@@ -237,7 +237,7 @@ func (s *PGStore) AcceptTaskHandoff(ctx context.Context, input AcceptTaskHandoff
 		return AcceptTaskHandoffResult{}, ErrHandoffInvalidTransition
 	}
 
-	now := time.Now().UTC()
+	now := s.nowUTC()
 	if _, err := tx.Exec(ctx, `
 		UPDATE task_handoffs
 		SET status = 'accepted',
@@ -251,34 +251,27 @@ func (s *PGStore) AcceptTaskHandoff(ctx context.Context, input AcceptTaskHandoff
 		return AcceptTaskHandoffResult{}, err
 	}
 
-	var updatedTask contracts.Task
-	var taskStatus, taskPhase string
-	if err := tx.QueryRow(ctx, `
+	tag, err := tx.Exec(ctx, `
 		UPDATE tasks
 		SET assignee_actor_id = $2,
 		    revision = revision + 1,
 		    updated_at = $3
-		WHERE id = $1
-		RETURNING id::text, COALESCE(ticket_key, ''), COALESCE(change_slug, ''), title, description,
-		          status, phase, COALESCE(assignee_actor_id, ''), created_by, revision, created_at, updated_at`,
+		WHERE id = $1`,
 		h.TaskID, h.ToActorID, now,
-	).Scan(
-		&updatedTask.ID, &updatedTask.TicketKey, &updatedTask.ChangeSlug, &updatedTask.Title, &updatedTask.Description,
-		&taskStatus, &taskPhase, &updatedTask.AssigneeActorID, &updatedTask.CreatedBy, &updatedTask.Revision,
-		&updatedTask.CreatedAt, &updatedTask.UpdatedAt,
-	); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return AcceptTaskHandoffResult{}, ErrNotFound
-		}
+	)
+	if err != nil {
 		return AcceptTaskHandoffResult{}, err
 	}
-	updatedTask.Status = contracts.TaskStatus(taskStatus)
-	updatedTask.Phase = contracts.SDDPhase(taskPhase)
+	if tag.RowsAffected() == 0 {
+		return AcceptTaskHandoffResult{}, ErrNotFound
+	}
 
-	if taskUUID, parseErr := uuid.Parse(h.TaskID); parseErr == nil {
-		if err := s.ensureHumanTaskSubscription(ctx, s.q.WithTx(tx), taskUUID, h.ToActorID); err != nil {
-			return AcceptTaskHandoffResult{}, err
-		}
+	taskUUID, parseErr := uuid.Parse(h.TaskID)
+	if parseErr != nil {
+		return AcceptTaskHandoffResult{}, ErrNotFound
+	}
+	if err := s.ensureHumanTaskSubscription(ctx, s.q.WithTx(tx), taskUUID, h.ToActorID); err != nil {
+		return AcceptTaskHandoffResult{}, err
 	}
 
 	var res AcceptTaskHandoffResult
@@ -369,6 +362,10 @@ func (s *PGStore) AcceptTaskHandoff(ctx context.Context, input AcceptTaskHandoff
 		}
 	}
 
+	updatedTask, err := scanTaskRow(tx.QueryRow(ctx, taskSelectBase+` WHERE t.id = $1`, taskUUID).Scan)
+	if err != nil {
+		return AcceptTaskHandoffResult{}, missing(err)
+	}
 	updatedHandoff, err := scanTaskHandoff(tx.QueryRow(ctx, taskHandoffSelectColumns+` WHERE id = $1`, h.ID))
 	if err != nil {
 		return AcceptTaskHandoffResult{}, err
@@ -409,7 +406,7 @@ func (s *PGStore) CompleteTaskHandoff(ctx context.Context, id, actingActorID, no
 	if h.Status != TaskHandoffStatusAccepted {
 		return TaskHandoff{}, ErrHandoffInvalidTransition
 	}
-	now := time.Now().UTC()
+	now := s.nowUTC()
 	if _, err := tx.Exec(ctx, `
 		UPDATE task_handoffs
 		SET status = 'completed',
@@ -459,7 +456,7 @@ func (s *PGStore) DeclineTaskHandoff(ctx context.Context, id, actingActorID, not
 	if h.Status != TaskHandoffStatusOpen {
 		return TaskHandoff{}, ErrHandoffInvalidTransition
 	}
-	now := time.Now().UTC()
+	now := s.nowUTC()
 	if _, err := tx.Exec(ctx, `
 		UPDATE task_handoffs
 		SET status = 'declined',

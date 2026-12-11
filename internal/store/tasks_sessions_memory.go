@@ -140,8 +140,12 @@ func (m *MemoryStore) createTaskLocked(in CreateTaskInput) (*contracts.Task, err
 
 	sourceProposalID := strings.TrimSpace(in.SourceProposalID)
 	if sourceProposalID != "" {
-		if _, ok := m.proposals[sourceProposalID]; !ok {
+		pr, ok := m.proposals[sourceProposalID]
+		if !ok {
 			return nil, fmt.Errorf("source proposal %q: %w", sourceProposalID, ErrNotFound)
+		}
+		if pr.TaskUUID != "" {
+			return nil, ErrConflict
 		}
 		for _, existing := range m.tasks {
 			if existing.SourceProposalID == sourceProposalID {
@@ -170,8 +174,91 @@ func (m *MemoryStore) createTaskLocked(in CreateTaskInput) (*contracts.Task, err
 		UpdatedAt:        now,
 	}
 	m.tasks[id] = task
+	if sourceProposalID != "" {
+		pr := m.proposals[sourceProposalID]
+		pr.TaskUUID = id
+		m.proposals[sourceProposalID] = pr
+	}
+	if len(uris) > 0 {
+		m.syncTaskPinsFromURIsLocked(id, uris, false)
+	}
+	m.ensureHumanTaskSubscriptionLocked(id, in.CreatedBy, now)
+	if assigneeID != "" && assigneeID != strings.TrimSpace(in.CreatedBy) {
+		m.ensureHumanTaskSubscriptionLocked(id, assigneeID, now)
+	}
 	enriched := m.enrichTaskLocked(task)
 	return &enriched, nil
+}
+
+func (m *MemoryStore) ensureHumanTaskSubscriptionLocked(taskID, actorID string, now time.Time) {
+	taskID = strings.TrimSpace(taskID)
+	actorID = strings.TrimSpace(actorID)
+	if taskID == "" || actorID == "" {
+		return
+	}
+	if len(m.actors) > 0 {
+		if _, ok := m.actors[actorID]; !ok {
+			return
+		}
+	}
+	if m.taskSubscriptions == nil {
+		m.taskSubscriptions = make(map[string]map[string]TaskSubscription)
+	}
+	if m.taskSubscriptions[taskID] == nil {
+		m.taskSubscriptions[taskID] = make(map[string]TaskSubscription)
+	}
+	addr := actorID + "@human"
+	if _, exists := m.taskSubscriptions[taskID][addr]; exists {
+		return
+	}
+	m.taskSubscriptions[taskID][addr] = TaskSubscription{
+		TaskID:            taskID,
+		SubscriberAddress: addr,
+		SubscriberKind:    contracts.MailRecipientHuman,
+		ActorID:           actorID,
+		Source:            TaskSubscriptionSourceAuto,
+		CreatedAt:         now,
+	}
+}
+
+func (m *MemoryStore) syncTaskPinsFromURIsLocked(taskID string, uris []string, replace bool) {
+	if m.pins == nil {
+		m.pins = make(map[string]map[string]PinnedMaterial)
+	}
+	if replace || m.pins[taskID] == nil {
+		m.pins[taskID] = make(map[string]PinnedMaterial)
+	}
+	if len(uris) == 0 {
+		return
+	}
+	uriSet := make(map[string]struct{}, len(uris))
+	for _, u := range uris {
+		if trimmed := strings.TrimSpace(u); trimmed != "" {
+			uriSet[trimmed] = struct{}{}
+		}
+	}
+	if len(uriSet) == 0 {
+		return
+	}
+	for _, mat := range m.materials {
+		if mat.CurrentVersionID == "" {
+			continue
+		}
+		if _, ok := uriSet[mat.VikingURI]; !ok {
+			continue
+		}
+		if _, exists := m.pins[taskID][mat.ID]; exists {
+			continue
+		}
+		m.pins[taskID][mat.ID] = PinnedMaterial{
+			ID:      mat.ID,
+			Title:   mat.Title,
+			SHA:     mat.BlobSHA256,
+			Source:  mat.ExternalKey,
+			Version: mat.SourceVersion,
+			Body:    mat.BodyText,
+		}
+	}
 }
 
 func (m *MemoryStore) nextAutoTicketKeyLocked(projectKey string) string {
@@ -418,11 +505,15 @@ func (m *MemoryStore) UpdateTask(_ context.Context, id string, in UpdateTaskInpu
 		uris := make([]string, len(*in.PinnedURIs))
 		copy(uris, *in.PinnedURIs)
 		t.PinnedURIs = uris
+		m.syncTaskPinsFromURIsLocked(normID, uris, true)
 	}
 	t.Revision++
 	now := m.nowUTC()
 	t.UpdatedAt = now
 	m.tasks[normID] = t
+	if t.AssigneeActorID != "" {
+		m.ensureHumanTaskSubscriptionLocked(normID, t.AssigneeActorID, now)
+	}
 	if t.Status == contracts.TaskStatusDone || t.Status == contracts.TaskStatusArchived {
 		m.releaseTaskLeasesLocked(normID, now)
 	}

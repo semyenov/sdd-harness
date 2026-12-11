@@ -102,26 +102,45 @@ func (s *PGStore) CommitSourceVersion(ctx context.Context, in AtomicIngestInput)
 			&intent.Status, &intent.Attempts, &intent.LastError, &intent.CreatedAt, &intent.UpdatedAt,
 		)
 		if err == nil {
-			own, _ := s.getURIOwnershipTx(ctx, tx, intent.VikingURI)
+			own, ownErr := s.getURIOwnershipTx(ctx, tx, intent.VikingURI)
+			if ownErr != nil {
+				return nil, ownErr
+			}
 			var ev *contracts.Event
 			var evRec contracts.Event
 			var specID *string
 			var payloadRaw []byte
-			if err := tx.QueryRow(ctx, `
+			evErr := tx.QueryRow(ctx, `
 				SELECT seq, kind, entity_id, spec_id, revision, summary, payload_json, created_at
 				FROM events WHERE transition_key = $1
-			`, in.TransitionKey).Scan(&evRec.Seq, &evRec.Kind, &evRec.EntityID, &specID, &evRec.Revision, &evRec.Summary, &payloadRaw, &evRec.CreatedAt); err == nil {
+			`, in.TransitionKey).Scan(&evRec.Seq, &evRec.Kind, &evRec.EntityID, &specID, &evRec.Revision, &evRec.Summary, &payloadRaw, &evRec.CreatedAt)
+			if evErr == nil {
 				if specID != nil {
 					evRec.SpecID = *specID
 				}
-				_ = json.Unmarshal(payloadRaw, &evRec.Payload)
+				if len(payloadRaw) > 0 {
+					if uErr := json.Unmarshal(payloadRaw, &evRec.Payload); uErr != nil {
+						return nil, uErr
+					}
+				}
 				ev = &evRec
+			} else if !errors.Is(evErr, pgx.ErrNoRows) {
+				return nil, evErr
 			}
-			_ = tx.Commit(ctx)
-			mat, _ := s.GetMaterial(ctx, intent.MaterialID)
+			if cErr := tx.Commit(ctx); cErr != nil {
+				return nil, cErr
+			}
+			mat, mErr := s.GetMaterial(ctx, intent.MaterialID)
+			if mErr != nil {
+				return nil, mErr
+			}
 			var sp *SpecRecord
 			if in.SpecSlug != "" {
-				sp, _ = s.GetSpecByRepoSlug(ctx, strings.TrimSpace(in.SpecRepoName), in.SpecSlug)
+				var sErr error
+				sp, sErr = s.GetSpecByRepoSlug(ctx, strings.TrimSpace(in.SpecRepoName), in.SpecSlug)
+				if sErr != nil {
+					return nil, sErr
+				}
 			}
 			return &AtomicIngestResult{
 				Material:     mat,

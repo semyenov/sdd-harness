@@ -23,33 +23,20 @@ func (s *PGStore) CreateActionPage(ctx context.Context, page ActionPage) (Action
 	if err := page.Validate(); err != nil {
 		return ActionPage{}, false, err
 	}
-	// Проверяем родительскую реплику и наследуем restricted-аудиторию ДО вычисления SHA-256 и проверки идемпотентности (паритет с MemoryStore).
-	var parentMsgUUID *uuid.UUID
+
+	var parsedParent uuid.UUID
+	hasParent := false
 	if page.ParentMessageID != "" {
 		if page.TaskID == "" {
 			return ActionPage{}, false, ErrNotFound
 		}
-		parsedParent, err := uuid.Parse(page.ParentMessageID)
+		var err error
+		parsedParent, err = uuid.Parse(page.ParentMessageID)
 		if err != nil {
 			return ActionPage{}, false, ErrNotFound
 		}
-		parentInfo, err := s.q.GetTaskMessageParentInfo(ctx, parsedParent)
-		if err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
-				return ActionPage{}, false, ErrNotFound
-			}
-			return ActionPage{}, false, err
-		}
-		if parentInfo.TaskID.String() != page.TaskID {
-			return ActionPage{}, false, ErrNotFound
-		}
-		if parentInfo.Audience == AudienceRestricted {
-			page.Audience = AudienceRestricted
-		}
-		parentMsgUUID = &parsedParent
+		hasParent = true
 	}
-	// Всегда пересчитываем канонический SHA-256 снимка после нормализации и наследования аудитории.
-	page.ContentSHA256 = page.ComputeContentSHA256()
 	if page.ID == "" {
 		page.ID = uuid.NewString()
 	}
@@ -58,7 +45,7 @@ func (s *PGStore) CreateActionPage(ctx context.Context, page ActionPage) (Action
 		return ActionPage{}, false, ErrActionPageInput
 	}
 	if page.CreatedAt.IsZero() {
-		page.CreatedAt = time.Now().UTC()
+		page.CreatedAt = s.nowUTC()
 	}
 	page.Status = ActionPageStatusOpen
 
@@ -89,40 +76,92 @@ func (s *PGStore) CreateActionPage(ctx context.Context, page ActionPage) (Action
 		recipientPtr = &r
 	}
 
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return ActionPage{}, false, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	qtx := s.q.WithTx(tx)
+
+	// Check parent message and inherit restricted audience before SHA-256 and idempotency checks.
+	var parentMsgUUID *uuid.UUID
+	if hasParent {
+		parentInfo, err := qtx.GetTaskMessageParentInfo(ctx, parsedParent)
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ActionPage{}, false, ErrNotFound
+			}
+			return ActionPage{}, false, err
+		}
+		if parentInfo.TaskID.String() != page.TaskID {
+			return ActionPage{}, false, ErrNotFound
+		}
+		if parentInfo.Audience == AudienceRestricted {
+			page.Audience = AudienceRestricted
+		}
+		parentMsgUUID = &parsedParent
+	}
+	page.ContentSHA256 = page.ComputeContentSHA256()
+
 	if page.IdempotencyKey != "" {
-		existing, err := s.GetActionPageByIdempotency(ctx, page.CreatedBy, page.IdempotencyKey)
+		row, err := qtx.GetActionPageByIdempotency(ctx, dbgen.GetActionPageByIdempotencyParams{
+			CreatedBy:      strings.TrimSpace(page.CreatedBy),
+			IdempotencyKey: strings.TrimSpace(page.IdempotencyKey),
+		})
 		if err == nil {
+			existing, mapErr := actionPageFromDB(row)
+			if mapErr != nil {
+				return ActionPage{}, false, mapErr
+			}
 			if existing.ContentSHA256 != page.ContentSHA256 {
 				return ActionPage{}, false, ErrConflict
 			}
 			return existing, false, nil
 		}
-		if !errors.Is(err, ErrNotFound) {
+		if !errors.Is(err, pgx.ErrNoRows) {
 			return ActionPage{}, false, err
 		}
 	}
 
 	if page.TargetID != "" {
-		existing, err := s.findOpenActionPageByTarget(ctx, page.Kind, page.TargetID)
+		row, err := qtx.FindOpenActionPageByTarget(ctx, dbgen.FindOpenActionPageByTargetParams{
+			Kind:     page.Kind,
+			TargetID: page.TargetID,
+		})
 		if err == nil {
+			existing, mapErr := actionPageFromDB(row)
+			if mapErr != nil {
+				return ActionPage{}, false, mapErr
+			}
 			return existing, false, nil
 		}
-		if !errors.Is(err, ErrNotFound) {
+		if !errors.Is(err, pgx.ErrNoRows) {
 			return ActionPage{}, false, err
 		}
 	}
 
-	if page.Kind != ActionPageKindSignoff && page.TaskID != "" && page.RecipientActorID != "" {
-		existing, err := s.findOpenActionPageByDedup(ctx, page.CreatedBy, page.TaskID, page.RecipientActorID, page.VersionRef, page.RequirementRef, page.Mode)
+	if page.Kind != ActionPageKindSignoff && taskUUID != nil && recipientPtr != nil {
+		row, err := qtx.FindOpenActionPageByDedup(ctx, dbgen.FindOpenActionPageByDedupParams{
+			CreatedBy:        page.CreatedBy,
+			TaskID:           taskUUID,
+			RecipientActorID: recipientPtr,
+			VersionRef:       page.VersionRef,
+			RequirementRef:   page.RequirementRef,
+			Mode:             page.Mode,
+		})
 		if err == nil {
+			existing, mapErr := actionPageFromDB(row)
+			if mapErr != nil {
+				return ActionPage{}, false, mapErr
+			}
 			return existing, false, nil
 		}
-		if !errors.Is(err, ErrNotFound) {
+		if !errors.Is(err, pgx.ErrNoRows) {
 			return ActionPage{}, false, err
 		}
 	}
 
-	err = s.q.InsertActionPage(ctx, dbgen.InsertActionPageParams{
+	err = qtx.InsertActionPage(ctx, dbgen.InsertActionPageParams{
 		ID:               pageUUID,
 		RepoName:         page.RepoName,
 		IdempotencyKey:   page.IdempotencyKey,
@@ -156,6 +195,8 @@ func (s *PGStore) CreateActionPage(ctx context.Context, page ActionPage) (Action
 	if err != nil {
 		if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok {
 			if pgErr.Code == "23505" {
+				// Roll back aborted tx before pool fallback lookups to avoid MaxConns=1 deadlock.
+				_ = tx.Rollback(ctx)
 				if page.IdempotencyKey != "" {
 					existing, lookupErr := s.GetActionPageByIdempotency(ctx, page.CreatedBy, page.IdempotencyKey)
 					if lookupErr == nil {
@@ -186,17 +227,24 @@ func (s *PGStore) CreateActionPage(ctx context.Context, page ActionPage) (Action
 		return ActionPage{}, false, err
 	}
 	if taskUUID != nil {
-		if err := s.ensureHumanTaskSubscription(ctx, s.q, *taskUUID, page.CreatedBy); err != nil {
+		if err := s.ensureHumanTaskSubscription(ctx, qtx, *taskUUID, page.CreatedBy); err != nil {
 			return ActionPage{}, false, err
 		}
 		if recipientPtr != nil && *recipientPtr != "" && *recipientPtr != page.CreatedBy {
-			if err := s.ensureHumanTaskSubscription(ctx, s.q, *taskUUID, *recipientPtr); err != nil {
+			if err := s.ensureHumanTaskSubscription(ctx, qtx, *taskUUID, *recipientPtr); err != nil {
 				return ActionPage{}, false, err
 			}
 		}
 	}
-	stored, err := s.GetActionPage(ctx, page.ID)
+	row, err := qtx.GetActionPageByID(ctx, pageUUID)
 	if err != nil {
+		return ActionPage{}, false, err
+	}
+	stored, err := actionPageFromDB(row)
+	if err != nil {
+		return ActionPage{}, false, err
+	}
+	if err := tx.Commit(ctx); err != nil {
 		return ActionPage{}, false, err
 	}
 	return stored, true, nil

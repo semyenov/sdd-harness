@@ -300,10 +300,28 @@ func TestTaskMailUnifiedInboxACLStaleVersionAndGovernanceGuard(t *testing.T) {
 	}
 
 	// Новая сессия dev-1 читает тред и страницу из БД (без SSE): тред сохраняет R3/v1 + latest v2 без эхо-дубля,
+	// исходное сообщение сохраняет ссылку action_page_id на связанную страницу,
 	// а ответ на ActionPage хранится и читается напрямую через GET /api/v1/pages/{id}.
 	codeThread, rawThread := doAuthJSON(http.MethodGet, "/api/v1/tasks/"+task.ID+"/messages", "dev1-tok", nil)
-	if codeThread != http.StatusOK || strings.Contains(string(rawThread), createdPage.Page.ID) || !strings.Contains(string(rawThread), `"latest_version":"`+v2ID+`"`) || !strings.Contains(string(rawThread), `"stale_version":true`) {
-		t.Fatalf("expected clean thread without page echo and with stale version metadata, code=%d body=%s", codeThread, string(rawThread))
+	if codeThread != http.StatusOK || !strings.Contains(string(rawThread), `"latest_version":"`+v2ID+`"`) || !strings.Contains(string(rawThread), `"stale_version":true`) {
+		t.Fatalf("expected clean thread with stale version metadata, code=%d body=%s", codeThread, string(rawThread))
+	}
+	var threadResp struct {
+		Messages []TaskMessageDTO `json:"messages"`
+	}
+	if err := json.Unmarshal(rawThread, &threadResp); err != nil {
+		t.Fatalf("decode thread messages: %v body=%s", err, string(rawThread))
+	}
+	if len(threadResp.Messages) != 2 {
+		t.Fatalf("expected exactly 2 messages without synthetic page echo reply, got %d: %s", len(threadResp.Messages), string(rawThread))
+	}
+	if threadResp.Messages[0].ID != postResp.Message.ID || threadResp.Messages[0].ActionPageID != createdPage.Page.ID {
+		t.Fatalf("expected parent message %s to resolve action_page_id=%s, got %+v", postResp.Message.ID, createdPage.Page.ID, threadResp.Messages[0])
+	}
+	for _, msg := range threadResp.Messages {
+		if strings.Contains(msg.BodyMarkdown, createdPage.Page.ID) || strings.Contains(msg.BodyMarkdown, "Секретный комментарий") {
+			t.Fatalf("unexpected page response echo in message body: %+v", msg)
+		}
 	}
 	codePage, rawPage := doAuthJSON(http.MethodGet, "/api/v1/pages/"+createdPage.Page.ID, "dev1-tok", nil)
 	if codePage != http.StatusOK || !strings.Contains(string(rawPage), `"status":"answered"`) || !strings.Contains(string(rawPage), "Секретный комментарий человека для треда") {

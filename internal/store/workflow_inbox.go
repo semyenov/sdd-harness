@@ -17,8 +17,8 @@ func (m *MemoryStore) MyProjectAssignments(ctx context.Context, project, actor s
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	out := []ProjectAssignment{}
-	for key, id := range m.projectTasks {
-		if !strings.EqualFold(key.Project, project) {
+	for id, task := range m.tasks {
+		if !strings.EqualFold(task.ProjectKey, project) {
 			continue
 		}
 		w, err := decodeWorkflow(m.workflows[id])
@@ -26,8 +26,11 @@ func (m *MemoryStore) MyProjectAssignments(ctx context.Context, project, actor s
 			return nil, err
 		}
 		for _, a := range w.Assignments {
-			if a.Assignee == actor && a.Status != "accepted" && a.Status != "withdrawn" {
-				out = append(out, ProjectAssignment{id, key.Ticket, a})
+			if a.Assignee == actor && a.Status != "withdrawn" && (a.Status != "accepted" || len(a.Coverage) == 0) {
+				if len(a.Coverage) == 0 {
+					a.markUnknownCoverage()
+				}
+				out = append(out, ProjectAssignment{id, task.TicketKey, a})
 			}
 		}
 	}
