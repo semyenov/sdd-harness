@@ -484,6 +484,7 @@ func (s *AuditSpool) ReconcileAuditGap(sessionID, operatorID, reason string) err
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	sessionID = strings.TrimSpace(sessionID)
 	if strings.TrimSpace(reason) == "" {
 		reason = "operator reconciled audit gap"
 	}
@@ -510,28 +511,9 @@ func (s *AuditSpool) ReconcileAuditGap(sessionID, operatorID, reason string) err
 		return err
 	}
 	defer markersRoot.Close()
-	for _, ent := range entries {
-		if ent.IsDir() || !strings.HasSuffix(ent.Name(), ".json") {
-			continue
-		}
-		if sessionID == "" {
-			if rmErr := markersRoot.Remove(ent.Name()); rmErr != nil && !os.IsNotExist(rmErr) {
-				return fmt.Errorf("remove unresolved audit marker %s: %w", ent.Name(), rmErr)
-			}
-			continue
-		}
-		raw, err := markersRoot.ReadFile(ent.Name())
-		if err != nil {
-			continue
-		}
-		var m PendingActionMarker
-		if json.Unmarshal(raw, &m) == nil && m.SessionID == sessionID {
-			if rmErr := markersRoot.Remove(ent.Name()); rmErr != nil && !os.IsNotExist(rmErr) {
-				return fmt.Errorf("remove session audit marker %s: %w", ent.Name(), rmErr)
-			}
-		}
-	}
-	syncDir(s.markersDir)
+
+	// Persist reconciliation stamp BEFORE removing markers on disk so a stamp-write failure
+	// never leaves markers deleted across restarts.
 	stamp := reconciliationStamp{
 		SessionID:    sessionID,
 		OperatorID:   operatorID,
@@ -548,6 +530,34 @@ func (s *AuditSpool) ReconcileAuditGap(sessionID, operatorID, reason string) err
 	if err := writeFileDurable(s.reconcileStampPath(sessionID), append(stampRaw, '\n'), 0o600); err != nil {
 		return fmt.Errorf("persist audit reconcile stamp: %w", err)
 	}
+
+	hadUnreadable := false
+	removedSessionMarker := false
+	for _, ent := range entries {
+		if ent.IsDir() || !strings.HasSuffix(ent.Name(), ".json") {
+			continue
+		}
+		if sessionID == "" {
+			if rmErr := markersRoot.Remove(ent.Name()); rmErr != nil && !os.IsNotExist(rmErr) {
+				return fmt.Errorf("remove unresolved audit marker %s: %w", ent.Name(), rmErr)
+			}
+			continue
+		}
+		raw, err := markersRoot.ReadFile(ent.Name())
+		if err != nil {
+			hadUnreadable = true
+			continue
+		}
+		var m PendingActionMarker
+		if json.Unmarshal(raw, &m) == nil && m.SessionID == sessionID {
+			if rmErr := markersRoot.Remove(ent.Name()); rmErr != nil && !os.IsNotExist(rmErr) {
+				return fmt.Errorf("remove session audit marker %s: %w", ent.Name(), rmErr)
+			}
+			removedSessionMarker = true
+		}
+	}
+	syncDir(s.markersDir)
+
 	if sessionID == "" {
 		s.blockedSessions = make(map[string]string)
 		s.blockedSince = make(map[string]time.Time)
@@ -556,10 +566,11 @@ func (s *AuditSpool) ReconcileAuditGap(sessionID, operatorID, reason string) err
 		s.globalReason = ""
 		_ = os.Remove(s.unlockNotePath())
 	} else {
+		_, hadSessionBlock := s.blockedSessions[sessionID]
 		delete(s.blockedSessions, sessionID)
 		delete(s.blockedSince, sessionID)
 		delete(s.startupMarkerBlocked, sessionID)
-		if len(s.blockedSessions) == 0 && !s.hasUnresolvedMarkersLocked("") {
+		if !hadUnreadable && (hadSessionBlock || removedSessionMarker) && len(s.blockedSessions) == 0 && !s.hasUnresolvedMarkersLocked("") {
 			s.globalBlocked = false
 			s.globalReason = ""
 			_ = os.Remove(s.unlockNotePath())

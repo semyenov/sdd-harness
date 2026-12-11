@@ -236,8 +236,20 @@ func TestSensitiveFileShellReadWrapperFlagsDenied(t *testing.T) {
 	cmds := []string{
 		`env -i cat .env`,
 		`env -u HOME rg SECRET credentials.json`,
+		`env -S "cat .env"`,
+		`env --split-string="cat .env"`,
+		`env -iS "rg SECRET credentials.json"`,
 		`sudo -n base64 server.key`,
+		`sudo -R /tmp cat .env`,
+		`sudo --chroot /tmp base64 server.key`,
 		`command -- cat id_ed25519`,
+		`exec -a foo cat .env`,
+		`nohup cat credentials.json`,
+		`nice -n 10 cat .env`,
+		`time -p cat id_rsa`,
+		`2>/dev/null cat .env`,
+		`0<.env cat`,
+		`cat<.e''nv`,
 		`sudo -n env -i -u FOO command -- cat .env`,
 	}
 	phases := []contracts.SDDPhase{contracts.PhaseSpec, contracts.PhaseImplement, contracts.PhaseReview}
@@ -264,8 +276,13 @@ func TestSkipShellWrappersBenignCommands(t *testing.T) {
 	t.Parallel()
 	cmds := []string{
 		`env -i cat README.md`,
+		`env -S "cat README.md"`,
 		`env -u FOO grep -n main cmd/ctx/main.go`,
 		`command -- ls`,
+		`exec -a demo cat README.md`,
+		`nohup cat README.md`,
+		`nice -n 5 cat README.md`,
+		`time -p cat README.md`,
 	}
 	for _, cmd := range cmds {
 		if hasSensitiveFileShellRead(cmd) {

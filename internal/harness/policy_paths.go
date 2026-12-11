@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -282,6 +283,14 @@ func extractStringSliceArg(raw any, add func(string)) {
 
 func extractPatchPayloadPaths(payload string, add func(string)) {
 	normalized := strings.ReplaceAll(payload, "\r\n", "\n")
+	if strings.Contains(normalized, "*** Begin Patch") {
+		extractApplyPatchPaths(normalized, add)
+		return
+	}
+	extractUnifiedDiffPaths(normalized, add)
+}
+
+func extractApplyPatchPaths(normalized string, add func(string)) {
 	applyPrefixes := []string{
 		"*** Add File:",
 		"*** Update File:",
@@ -291,35 +300,184 @@ func extractPatchPayloadPaths(payload string, add func(string)) {
 	for line := range strings.SplitSeq(normalized, "\n") {
 		for _, pref := range applyPrefixes {
 			if rest, ok := strings.CutPrefix(line, pref); ok {
-				add(rest)
-				goto nextLine
+				add(unquoteDiffPath(strings.TrimSpace(rest)))
+				break
 			}
 		}
-		if rest, ok := strings.CutPrefix(line, "+++ "); ok {
-			if p := parseUnifiedDiffHeaderPath(rest, "b/"); p != "" {
-				add(p)
-			}
-			continue
-		}
-		if rest, ok := strings.CutPrefix(line, "--- "); ok {
-			if p := parseUnifiedDiffHeaderPath(rest, "a/"); p != "" {
-				add(p)
-			}
-		}
-	nextLine:
 	}
 }
 
-func parseUnifiedDiffHeaderPath(rest, stripPrefix string) string {
-	if tab := strings.IndexByte(rest, '\t'); tab >= 0 {
-		rest = rest[:tab]
+func extractUnifiedDiffPaths(normalized string, add func(string)) {
+	oldRem, newRem := 0, 0
+	for line := range strings.SplitSeq(normalized, "\n") {
+		if rest, ok := strings.CutPrefix(line, "diff --git "); ok {
+			oldRem, newRem = 0, 0
+			p1, p2 := parseDiffGitHeaderPaths(rest)
+			add(p1)
+			add(p2)
+			continue
+		}
+		if oldRem > 0 || newRem > 0 {
+			switch {
+			case line == "" || line[0] == ' ':
+				if oldRem > 0 {
+					oldRem--
+				}
+				if newRem > 0 {
+					newRem--
+				}
+				continue
+			case line[0] == '-':
+				if oldRem > 0 {
+					oldRem--
+				}
+				continue
+			case line[0] == '+':
+				if newRem > 0 {
+					newRem--
+				}
+				continue
+			case line[0] == '\\':
+				continue
+			default:
+				oldRem, newRem = 0, 0
+			}
+		}
+		if o, n, ok := parseUnifiedHunkCounts(line); ok {
+			oldRem, newRem = o, n
+			continue
+		}
+		if rest, ok := strings.CutPrefix(line, "+++ "); ok {
+			add(parseUnifiedDiffHeaderPath(rest, "b/"))
+			continue
+		}
+		if rest, ok := strings.CutPrefix(line, "--- "); ok {
+			add(parseUnifiedDiffHeaderPath(rest, "a/"))
+			continue
+		}
+		for _, pref := range []string{"rename from ", "rename to ", "copy from ", "copy to "} {
+			if rest, ok := strings.CutPrefix(line, pref); ok {
+				add(unquoteDiffPath(strings.TrimSpace(rest)))
+				break
+			}
+		}
 	}
+}
+
+func parseUnifiedHunkCounts(line string) (int, int, bool) {
+	if !strings.HasPrefix(line, "@@ -") {
+		return 0, 0, false
+	}
+	end := strings.Index(line[3:], " @@")
+	if end < 0 {
+		return 0, 0, false
+	}
+	header := strings.TrimSpace(line[3 : 3+end])
+	parts := strings.Fields(header)
+	if len(parts) < 2 || !strings.HasPrefix(parts[0], "-") || !strings.HasPrefix(parts[1], "+") {
+		return 0, 0, false
+	}
+	oldCnt, ok1 := parseHunkRangeCount(parts[0][1:])
+	newCnt, ok2 := parseHunkRangeCount(parts[1][1:])
+	if !ok1 || !ok2 {
+		return 0, 0, false
+	}
+	return oldCnt, newCnt, true
+}
+
+func parseHunkRangeCount(spec string) (int, bool) {
+	if _, cntStr, hasComma := strings.Cut(spec, ","); hasComma {
+		n, err := strconv.Atoi(cntStr)
+		return n, err == nil && n >= 0
+	}
+	if _, err := strconv.Atoi(spec); err != nil {
+		return 0, false
+	}
+	return 1, true
+}
+
+func parseDiffGitHeaderPaths(rest string) (string, string) {
 	rest = strings.TrimSpace(rest)
-	rest = strings.Trim(rest, `"`)
-	if rest == "" || rest == "/dev/null" || strings.HasPrefix(rest, "---") || strings.HasPrefix(rest, "+++") {
+	if rest == "" {
+		return "", ""
+	}
+	if strings.HasPrefix(rest, `"`) {
+		p1, tail := cutQuotedDiffToken(rest)
+		p2, _ := cutDiffToken(strings.TrimSpace(tail))
+		return stripDiffPrefix(p1, "a/"), stripDiffPrefix(p2, "b/")
+	}
+	if idx := strings.Index(rest, " b/"); idx > 0 {
+		p1 := strings.TrimSpace(rest[:idx])
+		p2 := strings.TrimSpace(rest[idx+1:])
+		return stripDiffPrefix(p1, "a/"), stripDiffPrefix(p2, "b/")
+	}
+	p1, tail := cutDiffToken(rest)
+	p2, _ := cutDiffToken(strings.TrimSpace(tail))
+	return stripDiffPrefix(p1, "a/"), stripDiffPrefix(p2, "b/")
+}
+
+func cutDiffToken(s string) (string, string) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return "", ""
+	}
+	if strings.HasPrefix(s, `"`) {
+		return cutQuotedDiffToken(s)
+	}
+	if idx := strings.IndexAny(s, " \t"); idx >= 0 {
+		return s[:idx], s[idx+1:]
+	}
+	return s, ""
+}
+
+func cutQuotedDiffToken(s string) (string, string) {
+	escaped := false
+	for i := 1; i < len(s); i++ {
+		if escaped {
+			escaped = false
+			continue
+		}
+		if s[i] == '\\' {
+			escaped = true
+			continue
+		}
+		if s[i] == '"' {
+			quoted := s[:i+1]
+			return unquoteDiffPath(quoted), s[i+1:]
+		}
+	}
+	return unquoteDiffPath(s), ""
+}
+
+func unquoteDiffPath(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if len(trimmed) >= 2 && trimmed[0] == '"' && trimmed[len(trimmed)-1] == '"' {
+		if unq, err := strconv.Unquote(trimmed); err == nil {
+			return unq
+		}
+		return strings.Trim(trimmed, `"`)
+	}
+	return trimmed
+}
+
+func stripDiffPrefix(p, prefix string) string {
+	p = strings.TrimSpace(p)
+	if p == "" || p == "/dev/null" {
 		return ""
 	}
-	return strings.TrimPrefix(rest, stripPrefix)
+	return strings.TrimPrefix(p, prefix)
+}
+
+func parseUnifiedDiffHeaderPath(rest, stripPrefix string) string {
+	rest = strings.TrimSpace(rest)
+	if rest == "" {
+		return ""
+	}
+	tok, _ := cutDiffToken(rest)
+	if tok == "" || tok == "/dev/null" || strings.HasPrefix(tok, "---") || strings.HasPrefix(tok, "+++") {
+		return ""
+	}
+	return strings.TrimPrefix(tok, stripPrefix)
 }
 
 // isAllowedAgentMetadataRead разрешает инструментам чтения файлов просматривать локальные дескрипторы

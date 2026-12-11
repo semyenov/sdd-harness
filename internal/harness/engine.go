@@ -886,10 +886,24 @@ func (e *Engine) popPendingForSessionLocked(sessionID, toolCallID, toolName stri
 	if toolName != "" {
 		tk := sessionID + ":tool:" + toolName
 		if q := e.pendingByTool[tk]; len(q) > 0 {
-			id := q[0]
-			e.removePendingActionByIDLocked(sessionID, id)
-			return id
+			for _, id := range q {
+				if toolCallID != "" && e.isActionBoundToCallLocked(sessionID, id) {
+					continue
+				}
+				e.removePendingActionByIDLocked(sessionID, id)
+				return id
+			}
 		}
 	}
 	return ""
+}
+
+func (e *Engine) isActionBoundToCallLocked(sessionID, actionID string) bool {
+	callPrefix := sessionID + ":call:"
+	for k, id := range e.pendingByCall {
+		if strings.HasPrefix(k, callPrefix) && id == actionID {
+			return true
+		}
+	}
+	return false
 }

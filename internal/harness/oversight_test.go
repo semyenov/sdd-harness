@@ -305,6 +305,10 @@ func TestCheckProtectedPathShellMutationQuoteSplitting(t *testing.T) {
 		`rm ".agents/""skills/ctx/SKILL.md"`,
 		`cp x '.agents/skills/''ctx/SKILL.md'`,
 		`echo x > "openspec/""architecture.yaml"`,
+		`echo x &> "openspec/""architecture.yaml"`,
+		`echo x &>> ".agents/""skills/ctx/SKILL.md"`,
+		`echo x>"openspec/./""architecture.yaml"`,
+		`rm /repo/openspec/./architecture.yaml`,
 		`rm ~/.ctx/"cre""dentials.json"`,
 		`truncate -s 0 "$HOME/.config/ctx/""credentials.json"`,
 	}
@@ -345,6 +349,7 @@ func TestCheckProtectedPathShellMutationQuoteSplitReadOnlyAllowed(t *testing.T) 
 	allowCmds := []string{
 		`cat ".agents/""skills/ctx/SKILL.md"`,
 		`grep -n components "openspec/""architecture.yaml"`,
+		`grep -n "rm " ".agents/""skills/ctx/SKILL.md"`,
 	}
 	for _, cmd := range allowCmds {
 		resp := pe.Evaluate(ToolCheckInput{
@@ -382,6 +387,11 @@ func TestShellObfuscationWrapperFlagsDenied(t *testing.T) {
 			wantRule: RuleOversightObfuscationBase64,
 		},
 		{
+			name:     "base64_env_split_string_pipe_sudo_chroot_bash",
+			cmd:      `echo aWQ= | env -S "base64 -d" | sudo -R /tmp bash`,
+			wantRule: RuleOversightObfuscationBase64,
+		},
+		{
 			name:     "eval_command_ddash",
 			cmd:      `command -- eval "$(cat payload.txt)"`,
 			wantRule: RuleOversightObfuscationEval,
@@ -392,8 +402,28 @@ func TestShellObfuscationWrapperFlagsDenied(t *testing.T) {
 			wantRule: RuleOversightObfuscationEval,
 		},
 		{
+			name:     "eval_nohup_and_nice",
+			cmd:      `nohup nice -n 5 eval "$(cat payload.txt)"`,
+			wantRule: RuleOversightObfuscationEval,
+		},
+		{
 			name:     "python_env_u_exec",
 			cmd:      `env -u PYTHONPATH python3 -c "exec('print(1)')"`,
+			wantRule: RuleOversightObfuscationPython,
+		},
+		{
+			name:     "python_env_split_string_exec",
+			cmd:      `env --split-string="python3 -c exec('1')"`,
+			wantRule: RuleOversightObfuscationPython,
+		},
+		{
+			name:     "python_exec_wrapper_exec",
+			cmd:      `exec -a fake python3 -c "exec('1')"`,
+			wantRule: RuleOversightObfuscationPython,
+		},
+		{
+			name:     "python_time_redir_exec",
+			cmd:      `2>/dev/null time -p python3 -c "exec('1')"`,
 			wantRule: RuleOversightObfuscationPython,
 		},
 		{

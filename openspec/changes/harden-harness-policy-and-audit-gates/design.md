@@ -55,6 +55,13 @@ This change hardens three security and reliability boundaries inside `internal/h
 ## Review Triage Log
 
 <!-- Append-only: record per-pass triage counts (intent_gap, bad_spec, patch, defer, reject) and addressed findings. -->
+- 2026-12-11 (Pass 1 -- Blind Hunter + Edge Case Hunter): `intent_gap=0, bad_spec=0, patch=6 (3 high, 2 medium, 1 low), defer=2 (quote-split shell verbs / cd-split multi-command AST parsing; pre-existing 212-LOC Engine.Handle), reject=0`. Addressed all 6 `patch` findings:
+  1. `policy_paths.go`: isolated `apply_patch` (`*** Begin Patch`) from unified-diff `--- `/`+++ ` parsing, added hunk-count tracking for unified diffs, parsed `diff --git` / `rename` / `copy` headers, unquoted C-escaped paths via `strconv.Unquote`, and stripped space/tab-separated trailing metadata on unquoted diff headers.
+  2. `policy_shell.go` + `oversight.go`: added `unwrapShellTokens` expanding `env -S` / `--split-string` in place, added `sudo -R`/`--chroot`, `exec`, `nohup`, `nice`, `time`, leading fd redirections (`2>/dev/null`, `0<.env`), and attached `<` redirection checks (`0<.env`, `cat<.e''nv`).
+  3. `oversight.go` + `policy.go`: caught `&>` / `&>>` in `reLeaseMutatingExtra`, split unspaced attached redirections (`x>path`), canonicalized paths with `filepath.Clean`, and skipped `checkProtectedPathShellMutation` when `isReadOnlyShellCommand` is true.
+  4. `audit_spool.go`: normalized `sessionID = strings.TrimSpace(sessionID)`, persisted reconciliation stamp before deleting markers, preserved `globalBlocked` on unreadable markers and pure global locks (`MarkSessionBlocked("", ...)`).
+  5. `engine.go`: prevented `popPendingForSessionLocked` from stealing `pendingByTool` entries bound to a different non-empty `toolCallID`.
+  6. Closed all corresponding test coverage gaps and simplified `shouldFailClosedEmptyWritePath`.
 
 ## Verification Strategy
 

@@ -323,3 +323,144 @@ func TestApplyPatchAllowedMultiFilePasses(t *testing.T) {
 		t.Fatalf("expected valid multi-file apply_patch to be allowed, got %+v", resp)
 	}
 }
+
+func TestExtractPatchPayloadEdgeCasesAndAntiBypass(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	engine := newTestPolicyEngine(t)
+
+	t.Run("apply_patch_hunk_dashes_do_not_false_positive", func(t *testing.T) {
+		payload := strings.Join([]string{
+			"*** Begin Patch",
+			"*** Update File: openspec/changes/demo/proposal.md",
+			"@@",
+			"--- +goose Up",
+			"+++ added line",
+			"--- ",
+			"*** End Patch",
+		}, "\n")
+		got := extractWritePaths("apply_patch", map[string]any{"input": payload})
+		if len(got) != 1 || got[0] != "openspec/changes/demo/proposal.md" {
+			t.Fatalf("extractWritePaths = %v, want [openspec/changes/demo/proposal.md]", got)
+		}
+		resp := engine.Evaluate(ToolCheckInput{
+			Phase:        contracts.PhaseSpec,
+			WorktreeRoot: root,
+			ToolName:     "apply_patch",
+			ToolArgs:     map[string]any{"input": payload},
+		})
+		if resp.Decision != hookwire.DecisionAllow {
+			t.Fatalf("expected apply_patch with hunk ---/+++ lines allowed in spec phase, got %+v", resp)
+		}
+	})
+
+	t.Run("unified_diff_hunk_dashes_do_not_false_positive", func(t *testing.T) {
+		diff := strings.Join([]string{
+			"--- a/openspec/changes/demo/proposal.md",
+			"+++ b/openspec/changes/demo/proposal.md",
+			"@@ -1,2 +1,2 @@",
+			"--- +goose Up",
+			"+++ not/a/file.go",
+			" keep",
+		}, "\n")
+		got := extractWritePaths("patch", map[string]any{"diff": diff})
+		if len(got) != 1 || got[0] != "openspec/changes/demo/proposal.md" {
+			t.Fatalf("extractWritePaths = %v, want [openspec/changes/demo/proposal.md]", got)
+		}
+	})
+
+	t.Run("git_rename_copy_and_diff_git_headers", func(t *testing.T) {
+		diff := strings.Join([]string{
+			"diff --git a/internal/harness/a.go b/openspec/specs/auth/spec.md",
+			"similarity index 100%",
+			"rename from internal/harness/a.go",
+			"rename to openspec/specs/auth/spec.md",
+			"diff --git a/internal/harness/b.go b/cmd/ctx/main.go",
+			"copy from internal/harness/b.go",
+			"copy to cmd/ctx/main.go",
+		}, "\n")
+		got := extractWritePaths("patch", map[string]any{"diff": diff})
+		want := []string{
+			"internal/harness/a.go",
+			"openspec/specs/auth/spec.md",
+			"internal/harness/b.go",
+			"cmd/ctx/main.go",
+		}
+		if len(got) != len(want) {
+			t.Fatalf("extractWritePaths = %v, want %v", got, want)
+		}
+		for i := range want {
+			if got[i] != want[i] {
+				t.Fatalf("extractWritePaths[%d] = %q, want %q", i, got[i], want[i])
+			}
+		}
+		resp := engine.Evaluate(ToolCheckInput{
+			Phase:        contracts.PhaseImplement,
+			SpecSHA256:   "deadbeef",
+			WorktreeRoot: root,
+			ToolName:     "patch",
+			ToolArgs:     map[string]any{"diff": diff},
+		})
+		if resp.Decision != hookwire.DecisionDeny {
+			t.Fatalf("expected rename to frozen openspec/specs/ to be denied, got %+v", resp)
+		}
+	})
+
+	t.Run("c_quoted_escapes_in_unified_diff_headers_denied", func(t *testing.T) {
+		archDiff := "--- /dev/null\n+++ \"b/openspec/\\141rchitecture.yaml\"\n@@ -0,0 +1 @@\n+x\n"
+		respArch := engine.Evaluate(ToolCheckInput{
+			Phase:        contracts.PhaseImplement,
+			SpecSHA256:   "deadbeef",
+			WorktreeRoot: root,
+			ToolName:     "patch",
+			ToolArgs:     map[string]any{"diff": archDiff},
+		})
+		if respArch.Decision != hookwire.DecisionDeny || respArch.Status != RuleOversightProtectedPath {
+			t.Fatalf("expected C-quoted architecture.yaml denied with %q, got %+v", RuleOversightProtectedPath, respArch)
+		}
+
+		escapeDiff := "--- /dev/null\n+++ \"b/\\056\\056/outside.txt\"\n@@ -0,0 +1 @@\n+x\n"
+		respEsc := engine.Evaluate(ToolCheckInput{
+			Phase:        contracts.PhaseImplement,
+			SpecSHA256:   "deadbeef",
+			WorktreeRoot: root,
+			ToolName:     "patch",
+			ToolArgs:     map[string]any{"diff": escapeDiff},
+		})
+		if respEsc.Decision != hookwire.DecisionDeny {
+			t.Fatalf("expected C-quoted worktree escape denied, got %+v", respEsc)
+		}
+	})
+
+	t.Run("timestamped_and_space_suffixed_diff_headers_and_dev_null_and_files_slice", func(t *testing.T) {
+		tabDiff := "--- a/cmd/ctx/main.go\t2026-12-11 10:00:00 +0000\n+++ /dev/null\n@@ -1 +0,0 @@\n-x\n"
+		gotTab := extractWritePaths("patch", map[string]any{"diff": tabDiff})
+		if len(gotTab) != 1 || gotTab[0] != "cmd/ctx/main.go" {
+			t.Fatalf("tab timestamped diff paths = %v, want [cmd/ctx/main.go]", gotTab)
+		}
+
+		spaceDiff := "--- a/cmd/ctx/main.go 2026-12-11\n+++ b/cmd/ctx/main.go _test.go\n@@ -1 +1 @@\n-a\n+b\n"
+		gotSpace := extractWritePaths("patch", map[string]any{"diff": spaceDiff})
+		if len(gotSpace) != 1 || gotSpace[0] != "cmd/ctx/main.go" {
+			t.Fatalf("space-suffixed diff paths = %v, want [cmd/ctx/main.go]", gotSpace)
+		}
+		respSpace := engine.Evaluate(ToolCheckInput{
+			Phase:          contracts.PhaseImplement,
+			WorktreeRoot:   root,
+			EnforceSDDGate: true,
+			ToolName:       "patch",
+			ToolArgs:       map[string]any{"diff": spaceDiff},
+		})
+		if respSpace.Decision != hookwire.DecisionDeny || respSpace.Status != StatusSDDGateRequired {
+			t.Fatalf("expected space-suffixed cmd/ctx/main.go denied by SDD gate, got %+v", respSpace)
+		}
+
+		gotFiles := extractWritePaths("edit_file", map[string]any{
+			"files": []string{"internal/harness/policy.go", "cmd/ctx/main.go"},
+		})
+		if len(gotFiles) != 2 || gotFiles[0] != "internal/harness/policy.go" || gotFiles[1] != "cmd/ctx/main.go" {
+			t.Fatalf("files []string slice = %v, want [internal/harness/policy.go cmd/ctx/main.go]", gotFiles)
+		}
+	})
+}

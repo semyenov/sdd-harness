@@ -150,9 +150,13 @@ func TestReconcileAuditGapPropagatesRemoveAndStampErrors(t *testing.T) {
 		if blocked, _ := sp.CheckGateBlocked("sess-1"); !blocked {
 			t.Fatal("expected sess-1 to remain blocked after failed stamp persistence")
 		}
+		// Marker must still exist on disk because stamp is persisted before marker deletion.
+		if _, statErr := os.Stat(filepath.Join(sp.markersDir, "act-1.json")); statErr != nil {
+			t.Fatalf("expected marker act-1.json preserved on disk after stamp write failure, stat err=%v", statErr)
+		}
 	})
 
-	t.Run("marker_remove_failure_preserves_lock", func(t *testing.T) {
+	t.Run("marker_remove_failure_preserves_global_lock", func(t *testing.T) {
 		if os.Geteuid() == 0 {
 			t.Skip("skipping chmod read-only directory test as root")
 		}
@@ -161,17 +165,13 @@ func TestReconcileAuditGapPropagatesRemoveAndStampErrors(t *testing.T) {
 		if err != nil {
 			t.Fatalf("OpenAuditSpool: %v", err)
 		}
-		if err := sp.WritePendingMarker(PendingActionMarker{
-			ActionID:  "act-ro",
-			SessionID: "sess-ro",
-			ActorID:   "actor-1",
-			AgentKind: "codex",
-			Phase:     contracts.PhaseImplement,
-			HookEvent: "pre_tool_use",
-		}); err != nil {
-			t.Fatalf("WritePendingMarker: %v", err)
+		if err := os.WriteFile(filepath.Join(sp.markersDir, "corrupt.json"), []byte("{bad"), 0o600); err != nil {
+			t.Fatalf("write corrupt marker: %v", err)
 		}
 		sp.ScanUnresolvedMarkers()
+		if !sp.globalBlocked {
+			t.Fatal("expected globalBlocked true before chmod")
+		}
 
 		if err := os.Chmod(sp.markersDir, 0o500); err != nil {
 			t.Fatalf("chmod markersDir 0500: %v", err)
@@ -183,8 +183,110 @@ func TestReconcileAuditGapPropagatesRemoveAndStampErrors(t *testing.T) {
 		if err := sp.ReconcileAuditGap("", "operator-1", "unlock"); err == nil {
 			t.Fatal("expected ReconcileAuditGap to return error when marker removal fails")
 		}
+		if !sp.globalBlocked {
+			t.Fatal("expected globalBlocked to remain true after marker removal error")
+		}
 		if blocked, _ := sp.CheckGateBlocked("sess-ro"); !blocked {
 			t.Fatal("expected sess-ro to remain blocked after marker removal error")
+		}
+	})
+}
+
+func TestReconcileAuditGapWhitespaceAndPureGlobalLockAndStartupCleanup(t *testing.T) {
+	t.Run("whitespace_session_id_normalizes_to_global", func(t *testing.T) {
+		stateDir := t.TempDir()
+		sp, err := OpenAuditSpool(stateDir, "")
+		if err != nil {
+			t.Fatalf("OpenAuditSpool: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(sp.markersDir, "corrupt.json"), []byte("{bad"), 0o600); err != nil {
+			t.Fatalf("write corrupt marker: %v", err)
+		}
+		sp.ScanUnresolvedMarkers()
+
+		if err := sp.ReconcileAuditGap("   ", "operator-1", "whitespace global"); err != nil {
+			t.Fatalf("ReconcileAuditGap whitespace: %v", err)
+		}
+		if sp.globalBlocked {
+			t.Fatal("expected whitespace sessionID to normalize to global reconcile and clear globalBlocked")
+		}
+		entries, err := os.ReadDir(sp.markersDir)
+		if err != nil || len(entries) != 0 {
+			t.Fatalf("expected all markers removed on whitespace global reconcile, got %d (err=%v)", len(entries), err)
+		}
+	})
+
+	t.Run("session_reconcile_does_not_clear_pure_global_lock", func(t *testing.T) {
+		stateDir := t.TempDir()
+		sp, err := OpenAuditSpool(stateDir, "")
+		if err != nil {
+			t.Fatalf("OpenAuditSpool: %v", err)
+		}
+		sp.MarkSessionBlocked("", "global post-audit outage")
+		if err := sp.ReconcileAuditGap("sess-unrelated", "operator-1", "unrelated session"); err != nil {
+			t.Fatalf("ReconcileAuditGap(sess-unrelated): %v", err)
+		}
+		if !sp.globalBlocked {
+			t.Fatal("expected pure globalBlocked lock to remain true after unrelated session reconcile")
+		}
+		if blocked, _ := sp.CheckGateBlocked("sess-unrelated"); !blocked {
+			t.Fatal("expected CheckGateBlocked to stay blocked on pure global lock")
+		}
+	})
+
+	t.Run("session_reconcile_and_check_gate_clear_startup_marker_blocked", func(t *testing.T) {
+		stateDir := t.TempDir()
+		sp, err := OpenAuditSpool(stateDir, "")
+		if err != nil {
+			t.Fatalf("OpenAuditSpool: %v", err)
+		}
+		if err := sp.WritePendingMarker(PendingActionMarker{
+			ActionID:  "act-s1",
+			SessionID: "sess-1",
+			ActorID:   "actor-1",
+			AgentKind: "codex",
+			Phase:     contracts.PhaseImplement,
+			HookEvent: "pre_tool_use",
+		}); err != nil {
+			t.Fatalf("WritePendingMarker: %v", err)
+		}
+		sp.ScanUnresolvedMarkers()
+		if !sp.startupMarkerBlocked["sess-1"] {
+			t.Fatal("expected startupMarkerBlocked[sess-1] true")
+		}
+		if err := sp.ReconcileAuditGap("sess-1", "operator-1", "session unlock"); err != nil {
+			t.Fatalf("ReconcileAuditGap(sess-1): %v", err)
+		}
+		if sp.startupMarkerBlocked["sess-1"] {
+			t.Fatal("expected startupMarkerBlocked[sess-1] cleared after session reconcile")
+		}
+
+		// Also verify CheckGateBlocked global recovery clears startupMarkerBlocked.
+		if err := sp.WritePendingMarker(PendingActionMarker{
+			ActionID:  "act-s2",
+			SessionID: "sess-2",
+			ActorID:   "actor-1",
+			AgentKind: "codex",
+			Phase:     contracts.PhaseImplement,
+			HookEvent: "pre_tool_use",
+		}); err != nil {
+			t.Fatalf("WritePendingMarker s2: %v", err)
+		}
+		sp.ScanUnresolvedMarkers()
+		sp.MarkSessionBlocked("", "global")
+		// Simulate external CLI `ctx unlock` reconciling via a separate AuditSpool instance on the same stateDir.
+		cliSpool, err := OpenAuditSpool(stateDir, "")
+		if err != nil {
+			t.Fatalf("OpenAuditSpool cli: %v", err)
+		}
+		if err := cliSpool.ReconcileAuditGap("", "operator-1", "external unlock"); err != nil {
+			t.Fatalf("cli ReconcileAuditGap: %v", err)
+		}
+		if blocked, reason := sp.CheckGateBlocked("sess-2"); blocked {
+			t.Fatalf("expected CheckGateBlocked to recover via global stamp, got reason=%q", reason)
+		}
+		if len(sp.startupMarkerBlocked) != 0 {
+			t.Fatalf("expected startupMarkerBlocked cleared on global CheckGateBlocked recovery, got %v", sp.startupMarkerBlocked)
 		}
 	})
 }
@@ -369,5 +471,28 @@ func TestPopPendingForSessionLockedCleansBothMaps(t *testing.T) {
 	eng.mu.Unlock()
 	if got2 != "act-2" || remCall2 != 0 || remTool2 != 0 {
 		t.Fatalf("pop by toolName(empty callID): got=%q pendingByCall=%d pendingByTool=%d, want act-2, 0, 0", got2, remCall2, remTool2)
+	}
+
+	// Case 3: unmatched non-empty toolCallID must NOT steal an entry bound to a different toolCallID.
+	eng.rememberPendingAction("sess-1", "call-A", "edit_file", "act-A")
+	eng.mu.Lock()
+	gotMiss := eng.popPendingForSessionLocked("sess-1", "call-UNKNOWN", "edit_file")
+	remCallMiss := len(eng.pendingByCall)
+	remToolMiss := len(eng.pendingByTool["sess-1:tool:edit_file"])
+	eng.mu.Unlock()
+	if gotMiss != "" || remCallMiss != 1 || remToolMiss != 1 {
+		t.Fatalf("unmatched callID must not steal bound entry: got=%q pendingByCall=%d pendingByTool=%d", gotMiss, remCallMiss, remToolMiss)
+	}
+
+	// Case 4: unmatched non-empty toolCallID may still match an unbound FIFO entry without touching call-A.
+	eng.rememberPendingAction("sess-1", "", "edit_file", "act-unbound")
+	eng.mu.Lock()
+	gotUnbound := eng.popPendingForSessionLocked("sess-1", "call-UNKNOWN", "edit_file")
+	gotA := eng.popPendingForSessionLocked("sess-1", "call-A", "edit_file")
+	remCallFinal := len(eng.pendingByCall)
+	remToolFinal := len(eng.pendingByTool)
+	eng.mu.Unlock()
+	if gotUnbound != "act-unbound" || gotA != "act-A" || remCallFinal != 0 || remToolFinal != 0 {
+		t.Fatalf("expected unbound pop then call-A pop: gotUnbound=%q gotA=%q remCall=%d remTool=%d", gotUnbound, gotA, remCallFinal, remToolFinal)
 	}
 }

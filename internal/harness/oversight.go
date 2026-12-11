@@ -109,7 +109,7 @@ func isProtectedCredentialsPath(slashPath string) bool {
 // protected control-plane paths (including quote-split arguments). Read-only commands remain allowed.
 func checkProtectedPathShellMutation(cmd string, allowArchitectureEdit bool) (hookwire.Response, bool) {
 	trimmed := strings.TrimSpace(cmd)
-	if trimmed == "" || isPureCtxAgentCommand(trimmed) {
+	if trimmed == "" || isPureCtxAgentCommand(trimmed) || isReadOnlyShellCommand(trimmed) {
 		return hookwire.Response{}, false
 	}
 	if !isShellCommandMutatingFast(trimmed) {
@@ -140,25 +140,30 @@ func checkProtectedPathShellMutation(cmd string, allowArchitectureEdit bool) (ho
 }
 
 func matchProtectedShellText(text string, allowArchitectureEdit bool) (hookwire.Response, bool) {
-	lower := strings.ToLower(filepath.ToSlash(strings.TrimSpace(text)))
-	if lower == "" {
+	slash := filepath.ToSlash(strings.TrimSpace(text))
+	if slash == "" {
 		return hookwire.Response{}, false
 	}
-	if strings.Contains(lower, ".agents/skills/ctx") {
+	lower := strings.ToLower(slash)
+	cleaned := strings.ToLower(filepath.ToSlash(filepath.Clean(slash)))
+	contains := func(sub string) bool {
+		return strings.Contains(lower, sub) || strings.Contains(cleaned, sub)
+	}
+	if contains(".agents/skills/ctx") {
 		return hookwire.Response{
 			Decision: hookwire.DecisionDeny,
 			Status:   RuleOversightProtectedPath,
 			Reason:   fmt.Sprintf("[%s] mutating shell command targeting protected path .agents/skills/ctx/ is blocked by tamper-proof oversight", RuleOversightProtectedPath),
 		}, true
 	}
-	if strings.Contains(lower, ".config/ctx/credentials.json") || strings.Contains(lower, ".ctx/credentials.json") {
+	if contains(".config/ctx/credentials.json") || contains(".ctx/credentials.json") {
 		return hookwire.Response{
 			Decision: hookwire.DecisionDeny,
 			Status:   RuleOversightProtectedPath,
 			Reason:   fmt.Sprintf("[%s] mutating shell command targeting protected credentials.json is blocked by tamper-proof oversight", RuleOversightProtectedPath),
 		}, true
 	}
-	if !allowArchitectureEdit && strings.Contains(lower, "openspec/architecture.yaml") {
+	if !allowArchitectureEdit && contains("openspec/architecture.yaml") {
 		return hookwire.Response{
 			Decision: hookwire.DecisionDeny,
 			Status:   RuleOversightProtectedPath,
@@ -169,16 +174,30 @@ func matchProtectedShellText(text string, allowArchitectureEdit bool) (hookwire.
 }
 
 func shellProtectedTokenCandidates(tok string) []string {
-	clean := stripLeadingShellRedirect(strings.TrimSpace(tok))
-	if clean == "" {
+	trimmed := strings.TrimSpace(tok)
+	if trimmed == "" {
 		return nil
 	}
-	cands := []string{clean}
+	cands := make([]string, 0, 4)
+	addCand := func(s string) {
+		s = strings.TrimSpace(s)
+		if s != "" {
+			cands = append(cands, s)
+		}
+	}
+	clean := stripLeadingShellRedirect(trimmed)
+	addCand(clean)
+	if idx := strings.IndexByte(trimmed, '>'); idx >= 0 {
+		addCand(strings.TrimLeft(trimmed[idx:], ">&"))
+	}
+	if idx := strings.IndexByte(trimmed, '<'); idx >= 0 {
+		addCand(strings.TrimLeft(trimmed[idx:], "<&"))
+	}
 	if _, rhs, ok := strings.Cut(clean, "="); ok && rhs != "" {
-		cands = append(cands, rhs)
+		addCand(rhs)
 	}
 	if strings.HasPrefix(clean, "-") && !strings.HasPrefix(clean, "--") && len(clean) > 2 {
-		cands = append(cands, clean[2:])
+		addCand(clean[2:])
 	}
 	return cands
 }
@@ -372,14 +391,13 @@ func hasBase64PipeToShell(cmd string) bool {
 		}
 		seenBase64Decode := false
 		for _, stage := range stages {
-			tokens := tokenizeShellArgsLoose(stage)
-			idx := skipShellWrappers(tokens)
-			if idx >= len(tokens) {
+			unwrapped := unwrapShellTokens(tokenizeShellArgsLoose(stage))
+			if len(unwrapped) == 0 {
 				continue
 			}
-			cmdName := baseCommandName(tokens[idx])
+			cmdName := baseCommandName(unwrapped[0])
 			if cmdName == "base64" {
-				for _, arg := range tokens[idx+1:] {
+				for _, arg := range unwrapped[1:] {
 					if arg == "-d" || arg == "-D" || arg == "--decode" {
 						seenBase64Decode = true
 						break
@@ -409,12 +427,11 @@ func hasEvalCommandSubstitution(cmd string) bool {
 	}
 	for _, pipeline := range splitShellCommandsFast(cmd) {
 		for _, stage := range splitPipeStagesFast(pipeline) {
-			tokens := tokenizeShellArgsLoose(stage)
-			idx := skipShellWrappers(tokens)
-			if idx >= len(tokens) || baseCommandName(tokens[idx]) != "eval" {
+			unwrapped := unwrapShellTokens(tokenizeShellArgsLoose(stage))
+			if len(unwrapped) == 0 || baseCommandName(unwrapped[0]) != "eval" {
 				continue
 			}
-			for _, arg := range tokens[idx+1:] {
+			for _, arg := range unwrapped[1:] {
 				if strings.Contains(arg, "$(") || strings.Contains(arg, "`") {
 					return true
 				}
@@ -431,17 +448,16 @@ func hasPythonInlineExec(cmd string) bool {
 	}
 	for _, pipeline := range splitShellCommandsFast(cmd) {
 		for _, stage := range splitPipeStagesFast(pipeline) {
-			tokens := tokenizeShellArgsLoose(stage)
-			idx := skipShellWrappers(tokens)
-			if idx >= len(tokens) {
+			unwrapped := unwrapShellTokens(tokenizeShellArgsLoose(stage))
+			if len(unwrapped) == 0 {
 				continue
 			}
-			cmdName := baseCommandName(tokens[idx])
+			cmdName := baseCommandName(unwrapped[0])
 			if cmdName != "python" && cmdName != "python3" && !strings.HasPrefix(cmdName, "python3.") {
 				continue
 			}
 			hasInlineFlag := false
-			for _, arg := range tokens[idx+1:] {
+			for _, arg := range unwrapped[1:] {
 				if arg == "-c" || strings.HasPrefix(arg, "-c") {
 					hasInlineFlag = true
 					break
