@@ -38,7 +38,7 @@ type AgentPageCreateCmd struct {
 	Body       string   `help:"Markdown-содержимое страницы"`
 	Mode       string   `help:"Режим выбора: single, multi или confirm"`
 	Option     []string `help:"Вариант выбора в формате id:label[:description[:style]] (можно повторять)"`
-	TaskID     string   `name:"task-id" help:"Необязательный UUID командной задачи (если пусто, берется из .ctx/session.json)"`
+	TaskID     string   `name:"task-id" aliases:"task" help:"Необязательный UUID командной задачи (если пусто, берется из .ctx/session.json)"`
 	Dir        string   `default:"." help:"Каталог worktree для авто-подхвата task_id из .ctx/session.json"`
 	Repo       string   `name:"repo" help:"Явный идентификатор репозитория (по умолчанию определяется автоматически)"`
 	AllRepos   bool     `name:"all-repos" help:"Не привязывать запрос к текущему репозиторию"`
@@ -260,6 +260,14 @@ func (c *AgentPageGetCmd) Run(cli *CLI) error {
 type AgentPageWaitCmd struct {
 	ID      string        `required:"" help:"UUID страницы действия"`
 	Timeout time.Duration `default:"2h" help:"Максимальное время ожидания ответа (0 -- ждать без ограничения до ответа/закрытия)"`
+	Full    bool          `name:"full" help:"Включить полный body_markdown страницы в JSON-ответ (по умолчанию опускается для экономии контекста)"`
+}
+
+func formatPageWaitEnvelope(env actionPageEnvelope, full bool) actionPageEnvelope {
+	if !full {
+		env.Page.BodyMarkdown = ""
+	}
+	return env
 }
 
 func isActionPageTerminalStatus(status string) bool {
@@ -372,7 +380,7 @@ func (c *AgentPageWaitCmd) Run(cli *CLI) error {
 		return err
 	}
 	if isActionPageTerminalStatus(env.Page.Status) {
-		return json.NewEncoder(cli.stdout()).Encode(env)
+		return json.NewEncoder(cli.stdout()).Encode(formatPageWaitEnvelope(env, c.Full))
 	}
 
 	var (
@@ -464,7 +472,7 @@ func (c *AgentPageWaitCmd) Run(cli *CLI) error {
 	tErr := terminalErr
 	mu.Unlock()
 	if res != nil {
-		return json.NewEncoder(cli.stdout()).Encode(*res)
+		return json.NewEncoder(cli.stdout()).Encode(formatPageWaitEnvelope(*res, c.Full))
 	}
 	if tErr != nil {
 		return tErr
