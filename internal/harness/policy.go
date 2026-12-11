@@ -252,13 +252,14 @@ func (p *PolicyEngine) Evaluate(in ToolCheckInput) hookwire.Response {
 			}
 		}
 		pureCtxAgent := isPureCtxAgentCommand(cmdText)
-		if !pureCtxAgent && in.Phase == contracts.PhaseReview && reMutatingCmd.MatchString(cmdText) {
+		readOnlyShell := isReadOnlyShellCommand(cmdText)
+		if !pureCtxAgent && !readOnlyShell && in.Phase == contracts.PhaseReview && reMutatingCmd.MatchString(cmdText) {
 			return hookwire.Response{
 				Decision: hookwire.DecisionDeny,
 				Reason:   "mutating shell command blocked in SDD review phase",
 			}
 		}
-		if !pureCtxAgent && in.Phase == contracts.PhaseSpec && reMutatingCmd.MatchString(cmdText) {
+		if !pureCtxAgent && !readOnlyShell && in.Phase == contracts.PhaseSpec && reMutatingCmd.MatchString(cmdText) {
 			return hookwire.Response{
 				Decision: hookwire.DecisionDeny,
 				Reason:   "mutating shell command blocked in SDD spec phase; use file tools under openspec/, specs/, or docs/",
