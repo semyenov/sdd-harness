@@ -392,3 +392,101 @@ func TestAgentCloseCmd_SubdirChangeAndRootMergeCommitReport(t *testing.T) {
 		t.Fatalf("expected merge commit files [feature.go] in PATCH report, got %v", gotFiles)
 	}
 }
+
+func TestAgentCloseCmd_PrintsThreeCompletionFactsAndContinuity(t *testing.T) {
+	t.Setenv("CTX_HOME", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+
+	repoDir := t.TempDir()
+	runGit := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", repoDir}, args...)...)
+		cmd.Env = append(os.Environ(),
+			"GIT_AUTHOR_NAME=Test",
+			"GIT_AUTHOR_EMAIL=test@example.com",
+			"GIT_COMMITTER_NAME=Test",
+			"GIT_COMMITTER_EMAIL=test@example.com",
+		)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, string(out))
+		}
+	}
+	runGit("init")
+	if err := os.WriteFile(filepath.Join(repoDir, "main.go"), []byte("package main\n"), 0o644); err != nil {
+		t.Fatalf("write main.go: %v", err)
+	}
+	runGit("add", "main.go")
+	runGit("commit", "-m", "initial")
+
+	const taskID = "22222222-2222-4222-8222-222222222222"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/tasks/"+taskID:
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"task": contracts.Task{ID: taskID, TicketKey: "SDD-200", Status: contracts.TaskStatusInReview, Revision: 1},
+			})
+		case r.Method == http.MethodPatch && r.URL.Path == "/api/v1/tasks/"+taskID:
+			_ = json.NewEncoder(w).Encode(contracts.Task{ID: taskID, TicketKey: "SDD-200", Status: contracts.TaskStatusDone, Revision: 2})
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/tasks/"+taskID+"/continuity":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"task_id":     taskID,
+				"ticket_key":  "SDD-200",
+				"task_status": "done",
+				"state":       "completed",
+				"final_commit": map[string]any{
+					"commit_sha": "abc123456789",
+					"short_sha":  "abc123456789",
+					"source":     "execution_report",
+				},
+				"completion_facts": map[string]any{
+					"acceptance_status":   "accepted",
+					"search_availability": "queued",
+					"retryable":           true,
+					"git_commit": map[string]any{
+						"status":    "confirmed",
+						"repo_id":   "acme/payments",
+						"short_sha": "abc123456789",
+						"source":    "execution_report",
+					},
+					"hub_spec_publication": map[string]any{
+						"status":    "confirmed",
+						"repo_id":   "acme/payments",
+						"spec_slug": "payments-api",
+						"revision":  2,
+						"short_sha": "sha222222222",
+						"source":    "spec_revisions",
+					},
+					"search_index": map[string]any{
+						"status":        "queued",
+						"repo_id":       "acme/payments",
+						"target_sha256": "sha222222222",
+						"source":        "publication_intent",
+					},
+				},
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	var stdout bytes.Buffer
+	cli := &CLI{URL: srv.URL, Token: "test-token", out: &stdout}
+	cmd := &AgentCloseCmd{Task: taskID, Commit: "HEAD", Summary: "Done", Repo: repoDir}
+	if err := cmd.Run(cli); err != nil {
+		t.Fatalf("AgentCloseCmd.Run: %v", err)
+	}
+	got := stdout.String()
+	for _, want := range []string{
+		"Completion facts: acceptance=accepted search=queued",
+		"1) git_commit: confirmed",
+		"2) hub_spec_publication: confirmed",
+		"3) search_index: queued",
+		"Final commit: abc123456789",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("close output missing %q:\n%s", want, got)
+		}
+	}
+}

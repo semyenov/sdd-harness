@@ -57,28 +57,49 @@ type ADRLinkView struct {
 	URLPath  string
 }
 
+// ADRC4RefView holds a parsed and optionally resolved affects_c4 badge for /adrs/{id}.
+type ADRC4RefView struct {
+	Raw      string
+	Kind     string
+	Label    string
+	URLPath  string
+	Resolved bool
+}
+
+// RelatedADRItem is a compact clickable ADR reference shown on /tasks/{id}, /specs/{slug}, and /architecture.
+type RelatedADRItem struct {
+	ID          string
+	ADRNumber   string
+	Title       string
+	Status      string
+	StatusLabel string
+	URLPath     string
+}
+
 // ADRDetailPageData holds typed view data for GET /adrs/{id}.
 type ADRDetailPageData struct {
-	Shell         NavShell
-	ID            string
-	ADRNumber     string
-	Title         string
-	ProjectID     string
-	Scope         string
-	RepoName      string
-	TicketKey     string
-	Status        string
-	StatusLabel   string
-	SourcePath    string
-	Unapproved    bool
-	AffectsC4     []string
-	DiagramRefs   []string
-	EvidenceRefs  []ADREvidenceView
-	ParseWarnings []ADRWarningView
-	OutgoingLinks []ADRLinkView
-	IncomingLinks []ADRLinkView
-	BodyHTML      string
-	TOC           []web.TOCHeading
+	Shell          NavShell
+	ID             string
+	ADRNumber      string
+	Title          string
+	ProjectID      string
+	Scope          string
+	RepoName       string
+	TicketKey      string
+	TicketURLPath  string
+	Status         string
+	StatusLabel    string
+	SourcePath     string
+	Unapproved     bool
+	AffectsC4      []string
+	AffectsC4Links []ADRC4RefView
+	DiagramRefs    []string
+	EvidenceRefs   []ADREvidenceView
+	ParseWarnings  []ADRWarningView
+	OutgoingLinks  []ADRLinkView
+	IncomingLinks  []ADRLinkView
+	BodyHTML       string
+	TOC            []web.TOCHeading
 }
 
 func adrStatusBadgeClass(status string) string {
@@ -221,13 +242,30 @@ templ adrPassport(data ADRDetailPageData) {
 			@adrPassportField("Проект", data.ProjectID)
 			@adrPassportField("Область", data.Scope)
 			@adrPassportField("Репозиторий", data.RepoName)
-			@adrPassportField("Тикет", data.TicketKey)
+			if data.TicketKey != "" {
+				<div class="flex items-baseline justify-between gap-3">
+					<dt class="text-muted shrink-0">Тикет</dt>
+					<dd class="font-mono m-0 min-w-0 break-words text-right text-text-strong">
+						if data.TicketURLPath != "" {
+							<a href={ templ.SafeURL(data.TicketURLPath) } class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-accent-soft text-accent border border-accent-border/40 no-underline hover:underline" data-adr-ticket-link="true">{ data.TicketKey }</a>
+						} else {
+							@badge.Badge(badge.Props{Variant: badge.VariantOutline, Class: "font-mono text-[11px] bg-surface text-text border-border"}) {
+								{ data.TicketKey }
+							}
+						}
+					</dd>
+				</div>
+			}
 			@adrPassportField("Источник", data.SourcePath)
 		</dl>
 		if data.Unapproved {
 			<p class="text-warn-text mt-3 mb-0">Есть неутверждённые изменения</p>
 		}
-		@adrPassportRefs("Влияние на C4", data.AffectsC4)
+		if len(data.AffectsC4Links) > 0 {
+			@adrPassportC4Links("Влияние на C4", data.AffectsC4Links)
+		} else {
+			@adrPassportRefs("Влияние на C4", data.AffectsC4)
+		}
 		@adrPassportRefs("Диаграммы", data.DiagramRefs)
 		if len(data.EvidenceRefs) > 0 {
 			<h3 class="font-semibold text-text-strong mt-4 mb-1">Доказательства</h3>
@@ -275,6 +313,23 @@ templ adrPassportRefs(title string, refs []string) {
 			for _, ref := range refs {
 				@badge.Badge(badge.Props{Variant: badge.VariantOutline, Class: "min-w-0 max-w-full whitespace-normal wrap-anywhere font-mono text-[11px] bg-surface border-border text-text"}) {
 					{ ref }
+				}
+			}
+		</div>
+	}
+}
+
+templ adrPassportC4Links(title string, refs []ADRC4RefView) {
+	if len(refs) > 0 {
+		<h3 class="font-semibold text-text-strong mt-4 mb-1">{ title }</h3>
+		<div class="flex flex-wrap gap-1.5" data-adr-c4-refs="true">
+			for _, ref := range refs {
+				if ref.Resolved && ref.URLPath != "" {
+					<a href={ templ.SafeURL(ref.URLPath) } class="inline-flex items-center min-w-0 max-w-full whitespace-normal wrap-anywhere px-2 py-0.5 rounded-full font-mono text-[11px] bg-accent-soft text-accent border border-accent-border/50 no-underline hover:underline" data-adr-c4-kind={ ref.Kind }>{ ref.Label }</a>
+				} else {
+					@badge.Badge(badge.Props{Variant: badge.VariantOutline, Class: "min-w-0 max-w-full whitespace-normal wrap-anywhere font-mono text-[11px] bg-surface border-border text-muted"}) {
+						{ ref.Label }
+					}
 				}
 			}
 		</div>

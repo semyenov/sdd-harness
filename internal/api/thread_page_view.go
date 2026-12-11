@@ -3,12 +3,14 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"html/template"
 	"net/http"
 	"net/url"
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/sdd-harness/sdd-harness/internal/api/views"
@@ -16,6 +18,39 @@ import (
 	"github.com/sdd-harness/sdd-harness/internal/service"
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
+
+type threadExtrasKey struct {
+	taskID    string
+	actorID   string
+	csrfToken string
+	status    string
+}
+
+type threadExtrasValue struct {
+	continuity   *views.ThreadContinuityView
+	relevantADRs []views.RelatedADRItem
+}
+
+var (
+	threadExtrasMu    sync.RWMutex
+	threadExtrasCache = make(map[threadExtrasKey]threadExtrasValue)
+)
+
+func putThreadExtras(key threadExtrasKey, val threadExtrasValue) {
+	threadExtrasMu.Lock()
+	defer threadExtrasMu.Unlock()
+	if len(threadExtrasCache) >= 512 {
+		clear(threadExtrasCache)
+	}
+	threadExtrasCache[key] = val
+}
+
+func getThreadExtras(key threadExtrasKey) (threadExtrasValue, bool) {
+	threadExtrasMu.RLock()
+	defer threadExtrasMu.RUnlock()
+	v, ok := threadExtrasCache[key]
+	return v, ok
+}
 
 func buildThreadPipelineSteps(status contracts.TaskStatus, hasPendingReview bool, activeAgents []activeAgentLeaseView) []threadPipelineStepView {
 	steps := []threadPipelineStepView{
@@ -475,6 +510,22 @@ func buildTaskThreadView(ctx context.Context, deps Dependencies, taskID string, 
 	}
 	canToggleSub := res.AuthMode == "cookie" && res.Session != nil && res.Actor != nil
 
+	var continuityView *views.ThreadContinuityView
+	if contSum, cErr := service.NewTaskContinuityService(deps.Repo).BuildSummary(ctx, task.ID, viewerID, viewerAdmin); cErr == nil && contSum != nil {
+		continuityView = toThreadContinuityView(contSum, canReply)
+	}
+	relevantADRs := loadTaskRelevantADRs(ctx, deps.Repo, task)
+	statusLbl := taskStatusLabel(task.Status)
+	putThreadExtras(threadExtrasKey{
+		taskID:    task.ID,
+		actorID:   currentActorID,
+		csrfToken: csrfToken,
+		status:    statusLbl,
+	}, threadExtrasValue{
+		continuity:   continuityView,
+		relevantADRs: relevantADRs,
+	})
+
 	return threadPageView{
 		Shell:                 shell,
 		TOC:                   threadTOC,
@@ -482,7 +533,7 @@ func buildTaskThreadView(ctx context.Context, deps Dependencies, taskID string, 
 		TaskLabel:             taskDisplayLabel(task),
 		TaskTitle:             task.Title,
 		TaskDescriptionHTML:   descHTML,
-		TaskStatusLabel:       taskStatusLabel(task.Status),
+		TaskStatusLabel:       statusLbl,
 		TaskCreatedByName:     displayActorName(actorNames, task.CreatedBy),
 		TaskAssigneeName:      displayActorName(actorNames, task.AssigneeActorID),
 		LatestVersion:         latestVer,
@@ -731,6 +782,13 @@ func buildTaskThreadTemplData(view threadPageView) views.ThreadPageData {
 		})
 	}
 
+	extras, _ := getThreadExtras(threadExtrasKey{
+		taskID:    rv.TaskID,
+		actorID:   rv.CurrentActorID,
+		csrfToken: rv.CSRFToken,
+		status:    rv.TaskStatusLabel,
+	})
+
 	return views.ThreadPageData{
 		Shell:                 toViewNavShell(rv.Shell),
 		TOC:                   rv.TOC,
@@ -746,6 +804,8 @@ func buildTaskThreadTemplData(view threadPageView) views.ThreadPageData {
 		AudienceLabel:         rv.AudienceLabel,
 		PipelineSteps:         steps,
 		NextAction:            nextAction,
+		Continuity:            extras.continuity,
+		RelevantADRs:          extras.relevantADRs,
 		ActiveAgents:          activeAgents,
 		View:                  rv.View,
 		ViewAllURL:            rv.ViewAllURL,
@@ -767,4 +827,202 @@ func buildTaskThreadTemplData(view threadPageView) views.ThreadPageData {
 		IsSubscribed:          rv.IsSubscribed,
 		CanToggleSubscription: rv.CanToggleSubscription,
 	}
+}
+
+func loadTaskRelevantADRs(ctx context.Context, repo store.Repository, task *contracts.Task) []views.RelatedADRItem {
+	if repo == nil || task == nil {
+		return nil
+	}
+	repoLinks, _ := repo.ListTaskRepositories(ctx, task.ID)
+	repoIDs := make(map[string]bool, len(repoLinks))
+	for _, l := range repoLinks {
+		if id := strings.TrimSpace(l.RepoID); id != "" {
+			repoIDs[id] = true
+		}
+	}
+	allADRs, err := repo.ListADRs(ctx, contracts.ADRFilter{
+		ProjectID: strings.TrimSpace(task.ProjectKey),
+		Limit:     100,
+	})
+	if err != nil || len(allADRs) == 0 {
+		return nil
+	}
+	var matched []contracts.ADR
+	for _, a := range allADRs {
+		if adrMatchesTask(a, task, repoIDs) {
+			matched = append(matched, a)
+		}
+	}
+	sortADRsDeterministic(matched)
+	out := make([]views.RelatedADRItem, 0, len(matched))
+	for _, a := range matched {
+		out = append(out, views.RelatedADRItem{
+			ID:          a.ID,
+			ADRNumber:   formatADRNumber(a.ADRNumber),
+			Title:       a.Title,
+			Status:      string(a.Status),
+			StatusLabel: adrStatusLabel(a.Status),
+			URLPath:     "/adrs/" + url.PathEscape(a.ID),
+		})
+	}
+	return out
+}
+
+func continuityFactStatusLabel(status string) string {
+	switch status {
+	case service.FactStatusConfirmed:
+		return "Подтверждено"
+	case service.FactStatusQueued:
+		return "В очереди"
+	case service.FactStatusPending:
+		return "Ожидание"
+	case service.FactStatusFailed:
+		return "Ошибка"
+	case service.FactStatusNotApplicable:
+		return "Не применимо"
+	case service.FactStatusMissing:
+		return "Отсутствует"
+	case "accepted":
+		return "Принята"
+	case "in_review":
+		return "На ревью"
+	case "in_progress":
+		return "В работе"
+	case "ready":
+		return "Доступно в поиске"
+	default:
+		return status
+	}
+}
+
+func toThreadContinuityView(sum *service.TaskContinuitySummary, canRetry bool) *views.ThreadContinuityView {
+	if sum == nil {
+		return nil
+	}
+	v := &views.ThreadContinuityView{
+		State:                   sum.State,
+		NextStepCode:            sum.NextStep.Code,
+		NextStepLabel:           sum.NextStep.Label,
+		NextStepDescription:     sum.NextStep.Description,
+		NextStepActionLabel:     sum.NextStep.ActionLabel,
+		NextStepActionURL:       sum.NextStep.ActionURL,
+		AcceptanceStatus:        sum.CompletionFacts.AcceptanceStatus,
+		AcceptanceStatusLabel:   continuityFactStatusLabel(sum.CompletionFacts.AcceptanceStatus),
+		SearchAvailability:      sum.CompletionFacts.SearchAvailability,
+		SearchAvailabilityLabel: continuityFactStatusLabel(sum.CompletionFacts.SearchAvailability),
+		CanRetrySync:            canRetry && sum.CompletionFacts.Retryable,
+		RetrySourceName:         sum.CompletionFacts.RetrySourceName,
+	}
+	if sum.CurrentSnapshot != nil {
+		v.CurrentSnapshotRef = sum.CurrentSnapshot.SnapshotRef
+		v.CurrentSnapshotShort = sum.CurrentSnapshot.ShortRef
+		v.CurrentSnapshotSource = sum.CurrentSnapshot.Source
+	}
+	if sum.ActiveDecision != nil {
+		v.ActiveDecision = &views.ThreadContinuityDecisionView{
+			Status:      sum.ActiveDecision.Status,
+			Verdict:     sum.ActiveDecision.Verdict,
+			SnapshotRef: sum.ActiveDecision.SnapshotRef,
+			ShortRef:    sum.ActiveDecision.ShortRef,
+			ActorName:   sum.ActiveDecision.ActorName,
+			Title:       firstNonEmpty(sum.ActiveDecision.Title, sum.ActiveDecision.Verdict),
+			URLPath:     sum.ActiveDecision.URLPath,
+		}
+	}
+	if sum.HistoricalDecision != nil {
+		v.HistoricalDecision = &views.ThreadContinuityDecisionView{
+			Status:      sum.HistoricalDecision.Status,
+			Verdict:     sum.HistoricalDecision.Verdict,
+			SnapshotRef: sum.HistoricalDecision.SnapshotRef,
+			ShortRef:    sum.HistoricalDecision.ShortRef,
+			ActorName:   sum.HistoricalDecision.ActorName,
+			Title:       firstNonEmpty(sum.HistoricalDecision.Title, sum.HistoricalDecision.Verdict),
+			URLPath:     sum.HistoricalDecision.URLPath,
+		}
+	}
+	if sum.Verification != nil {
+		v.HasVerification = true
+		v.VerificationPassed = sum.Verification.ChecksPassed
+		statusTxt := "пройдены"
+		if !sum.Verification.ChecksPassed {
+			statusTxt = "есть ошибки"
+		}
+		v.VerificationSummary = fmt.Sprintf("Проверки %s (%d/%d)", statusTxt, sum.Verification.PassedCount, sum.Verification.TotalCount)
+		if sum.Verification.ShortRef != "" {
+			v.VerificationSummary += " · снимок " + sum.Verification.ShortRef
+		}
+	}
+	for _, actor := range sum.EligibleActors {
+		lbl := actor.DisplayName
+		if actor.Reason != "" {
+			lbl += " (" + actor.Reason + ")"
+		}
+		v.EligibleActors = append(v.EligibleActors, lbl)
+	}
+	if sum.FinalCommit != nil {
+		v.FinalCommitSHA = sum.FinalCommit.CommitSHA
+		v.FinalCommitShort = sum.FinalCommit.ShortSHA
+		v.FinalCommitRepo = sum.FinalCommit.RepoID
+		v.FinalCommitURL = sum.FinalCommit.URLPath
+	}
+	for _, m := range sum.MissingConfirmations {
+		v.MissingConfirmations = append(v.MissingConfirmations, m.Message)
+	}
+
+	// Build the 3 verifiable completion facts.
+	gitDetail := ""
+	if sum.CompletionFacts.GitCommit.CommitSHA != "" {
+		gitDetail = "commit=" + sum.CompletionFacts.GitCommit.CommitSHA
+		if sum.CompletionFacts.GitCommit.Branch != "" {
+			gitDetail += " branch=" + sum.CompletionFacts.GitCommit.Branch
+		}
+	}
+	hubDetail := ""
+	if sum.CompletionFacts.HubSpecPublication.SpecSlug != "" {
+		hubDetail = fmt.Sprintf("spec=%s rev=%d sha=%s",
+			sum.CompletionFacts.HubSpecPublication.SpecSlug,
+			sum.CompletionFacts.HubSpecPublication.Revision,
+			sum.CompletionFacts.HubSpecPublication.ShortSHA,
+		)
+	}
+	searchDetail := ""
+	if sum.CompletionFacts.SearchIndex.TargetSHA256 != "" {
+		searchDetail = "target=" + shortSHA(sum.CompletionFacts.SearchIndex.TargetSHA256)
+		if sum.CompletionFacts.SearchIndex.IndexedSHA256 != "" {
+			searchDetail += " indexed=" + shortSHA(sum.CompletionFacts.SearchIndex.IndexedSHA256)
+		}
+	}
+
+	v.Facts = []views.ThreadContinuityFactView{
+		{
+			Key:         "git_commit",
+			Label:       "1. Коммит в Git",
+			Status:      sum.CompletionFacts.GitCommit.Status,
+			StatusLabel: continuityFactStatusLabel(sum.CompletionFacts.GitCommit.Status),
+			RepoID:      sum.CompletionFacts.GitCommit.RepoID,
+			Detail:      gitDetail,
+			Source:      sum.CompletionFacts.GitCommit.Source,
+		},
+		{
+			Key:         "hub_spec_publication",
+			Label:       "2. Публикация спецификации в Hub",
+			Status:      sum.CompletionFacts.HubSpecPublication.Status,
+			StatusLabel: continuityFactStatusLabel(sum.CompletionFacts.HubSpecPublication.Status),
+			RepoID:      sum.CompletionFacts.HubSpecPublication.RepoID,
+			Detail:      hubDetail,
+			Source:      sum.CompletionFacts.HubSpecPublication.Source,
+			LastError:   sum.CompletionFacts.HubSpecPublication.LastError,
+		},
+		{
+			Key:         "search_index",
+			Label:       "3. Индексация в поиске (OpenViking)",
+			Status:      sum.CompletionFacts.SearchIndex.Status,
+			StatusLabel: continuityFactStatusLabel(sum.CompletionFacts.SearchIndex.Status),
+			RepoID:      sum.CompletionFacts.SearchIndex.RepoID,
+			Detail:      searchDetail,
+			Source:      sum.CompletionFacts.SearchIndex.Source,
+			LastError:   sum.CompletionFacts.SearchIndex.LastError,
+		},
+	}
+	return v
 }

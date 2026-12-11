@@ -10,6 +10,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/sdd-harness/sdd-harness/internal/api/views"
+	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/store"
 )
 
@@ -385,6 +386,62 @@ func renderArchitecturePage(w http.ResponseWriter, req *http.Request, deps Depen
 		specsURL = "/specs?repo=" + url.QueryEscape(requestedRepo)
 	}
 
+	allADRs, _ := deps.Repo.ListADRs(ctx, contracts.ADRFilter{Limit: 200})
+	sortADRsDeterministic(allADRs)
+	toRelatedADR := func(a contracts.ADR) views.RelatedADRItem {
+		return views.RelatedADRItem{
+			ID:          a.ID,
+			ADRNumber:   formatADRNumber(a.ADRNumber),
+			Title:       a.Title,
+			Status:      string(a.Status),
+			StatusLabel: adrStatusLabel(a.Status),
+			URLPath:     "/adrs/" + url.PathEscape(a.ID),
+		}
+	}
+
+	scopedRepoSet := make(map[string]bool, len(cards))
+	for i := range cards {
+		scopedRepoSet[cards[i].RepoID] = true
+		var repoADRs []views.RelatedADRItem
+		for _, a := range allADRs {
+			if adrMatchesRepo(a, cards[i].RepoID) {
+				repoADRs = append(repoADRs, toRelatedADR(a))
+			}
+		}
+		cards[i].ADRs = repoADRs
+	}
+
+	if focusRepo != nil && len(c3Components) > 0 {
+		for i := range c3Components {
+			var compADRs []views.RelatedADRItem
+			for _, a := range allADRs {
+				if adrMatchesC3Component(a, focusRepo.RepoID, c3Components[i].ID) {
+					compADRs = append(compADRs, toRelatedADR(a))
+				}
+			}
+			c3Components[i].ADRs = compADRs
+		}
+	}
+
+	var relevantADRs []views.RelatedADRItem
+	seenArchADR := make(map[string]bool)
+	for _, a := range allADRs {
+		if seenArchADR[a.ID] {
+			continue
+		}
+		matched := false
+		for repoID := range scopedRepoSet {
+			if adrMatchesRepo(a, repoID) {
+				matched = true
+				break
+			}
+		}
+		if matched {
+			seenArchADR[a.ID] = true
+			relevantADRs = append(relevantADRs, toRelatedADR(a))
+		}
+	}
+
 	w.Header().Set("Content-Security-Policy", actionPageCSP)
 	w.Header().Set("Cache-Control", "no-store")
 	renderTempl(w, ctx, http.StatusOK, views.ArchitecturePage(views.ArchitecturePageData{
@@ -413,6 +470,7 @@ func renderArchitecturePage(w http.ResponseWriter, req *http.Request, deps Depen
 		HasC2View:         hasC2,
 		HasC3View:         hasC3,
 		C3Components:      c3Components,
+		RelevantADRs:      relevantADRs,
 		ViewC2URL:         buildViewURL("c2"),
 		ViewC3URL:         buildViewURL("c3"),
 		ViewLandscapeURL:  buildViewURL("landscape"),

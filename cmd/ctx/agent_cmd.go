@@ -434,6 +434,9 @@ func (c *AgentFinishCmd) Run(cli *CLI) error {
 	} else if res.CleanupWarning != "" {
 		fmt.Fprintf(cli.stderr(), "ПРЕДУПРЕЖДЕНИЕ: %s\n", res.CleanupWarning)
 	}
+	for _, line := range ctxclient.FormatTaskContinuityLines(res.Continuity) {
+		fmt.Fprintln(cli.stdout(), line)
+	}
 	return nil
 }
 

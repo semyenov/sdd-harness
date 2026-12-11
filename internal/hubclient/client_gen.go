@@ -865,6 +865,70 @@ type ContainerUsage struct {
 	ViaComponent *string `json:"via_component,omitempty"`
 }
 
+// ContinuityActor defines model for ContinuityActor.
+type ContinuityActor struct {
+	ActorId     string  `json:"actor_id"`
+	DisplayName string  `json:"display_name"`
+	Reason      *string `json:"reason,omitempty"`
+	Role        *string `json:"role,omitempty"`
+}
+
+// ContinuityCheckResult defines model for ContinuityCheckResult.
+type ContinuityCheckResult struct {
+	ChecksPassed bool       `json:"checks_passed"`
+	CommitSha    *string    `json:"commit_sha,omitempty"`
+	PassedCount  int64      `json:"passed_count"`
+	RecordedAt   *time.Time `json:"recorded_at,omitempty"`
+	ShortRef     *string    `json:"short_ref,omitempty"`
+	SnapshotRef  *string    `json:"snapshot_ref,omitempty"`
+	Source       string     `json:"source"`
+	TotalCount   int64      `json:"total_count"`
+}
+
+// ContinuityCommitRef defines model for ContinuityCommitRef.
+type ContinuityCommitRef struct {
+	Branch      *string    `json:"branch,omitempty"`
+	CommitSha   string     `json:"commit_sha"`
+	ConfirmedAt *time.Time `json:"confirmed_at,omitempty"`
+	RepoId      *string    `json:"repo_id,omitempty"`
+	ShortSha    string     `json:"short_sha"`
+	Source      string     `json:"source"`
+	UrlPath     *string    `json:"url_path,omitempty"`
+}
+
+// ContinuityDecision defines model for ContinuityDecision.
+type ContinuityDecision struct {
+	ActorId     *string    `json:"actor_id,omitempty"`
+	ActorName   *string    `json:"actor_name,omitempty"`
+	DecidedAt   *time.Time `json:"decided_at,omitempty"`
+	PageId      *string    `json:"page_id,omitempty"`
+	ShortRef    *string    `json:"short_ref,omitempty"`
+	SnapshotRef *string    `json:"snapshot_ref,omitempty"`
+	Status      string     `json:"status"`
+	Title       *string    `json:"title,omitempty"`
+	UrlPath     *string    `json:"url_path,omitempty"`
+	Verdict     string     `json:"verdict"`
+}
+
+// ContinuityNextStep defines model for ContinuityNextStep.
+type ContinuityNextStep struct {
+	ActionLabel *string `json:"action_label,omitempty"`
+	ActionUrl   *string `json:"action_url,omitempty"`
+	Code        string  `json:"code"`
+	Description *string `json:"description,omitempty"`
+	Label       string  `json:"label"`
+	PageId      *string `json:"page_id,omitempty"`
+}
+
+// ContinuitySnapshot defines model for ContinuitySnapshot.
+type ContinuitySnapshot struct {
+	Revision    *int64     `json:"revision,omitempty"`
+	ShortRef    string     `json:"short_ref"`
+	SnapshotRef string     `json:"snapshot_ref"`
+	Source      string     `json:"source"`
+	UpdatedAt   *time.Time `json:"updated_at,omitempty"`
+}
+
 // ContractExpose defines model for ContractExpose.
 type ContractExpose struct {
 	Description *string `json:"description,omitempty"`
@@ -1169,6 +1233,18 @@ type GetInboxOutputBody struct {
 	Scope   string       `json:"scope"`
 }
 
+// GitCommitFact defines model for GitCommitFact.
+type GitCommitFact struct {
+	Branch      *string    `json:"branch,omitempty"`
+	CommitSha   *string    `json:"commit_sha,omitempty"`
+	ConfirmedAt *time.Time `json:"confirmed_at,omitempty"`
+	MessageId   *string    `json:"message_id,omitempty"`
+	RepoId      *string    `json:"repo_id,omitempty"`
+	ShortSha    *string    `json:"short_sha,omitempty"`
+	Source      *string    `json:"source,omitempty"`
+	Status      string     `json:"status"`
+}
+
 // HandoffActionInputBody defines model for HandoffActionInputBody.
 type HandoffActionInputBody struct {
 	// Schema A URL to the JSON Schema for this object.
@@ -1193,6 +1269,24 @@ type HealthBody struct {
 	OpenvikingWatchdog *WatchdogStatus `json:"openviking_watchdog,omitempty"`
 	PostgresOk         bool            `json:"postgres_ok"`
 	Status             string          `json:"status"`
+}
+
+// HubSpecPublicationFact defines model for HubSpecPublicationFact.
+type HubSpecPublicationFact struct {
+	ApprovedSha256    *string    `json:"approved_sha256,omitempty"`
+	ConfirmedAt       *time.Time `json:"confirmed_at,omitempty"`
+	LastError         *string    `json:"last_error,omitempty"`
+	MaterialId        *string    `json:"material_id,omitempty"`
+	MaterialVersionId *string    `json:"material_version_id,omitempty"`
+	RepoId            *string    `json:"repo_id,omitempty"`
+	Revision          *int64     `json:"revision,omitempty"`
+	Sha256            *string    `json:"sha256,omitempty"`
+	ShortSha          *string    `json:"short_sha,omitempty"`
+	Source            *string    `json:"source,omitempty"`
+	SpecId            *string    `json:"spec_id,omitempty"`
+	SpecSlug          *string    `json:"spec_slug,omitempty"`
+	Status            string     `json:"status"`
+	VikingUri         *string    `json:"viking_uri,omitempty"`
 }
 
 // InboxItem defines model for InboxItem.
@@ -1497,6 +1591,12 @@ type MeOutputBody struct {
 	Id        string  `json:"id"`
 	Name      string  `json:"name"`
 	Role      string  `json:"role"`
+}
+
+// MissingConfirmation defines model for MissingConfirmation.
+type MissingConfirmation struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
 }
 
 // MyAssignmentsOutputBody defines model for MyAssignmentsOutputBody.
@@ -1963,6 +2063,8 @@ type Request struct {
 	//
 	// Example: https://example.com/schemas/Request.json
 	Schema               *string   `json:"$schema,omitempty"`
+	C4Ref                *string   `json:"c4_ref,omitempty"`
+	C4Refs               *[]string `json:"c4_refs"`
 	IncludeRelations     *bool     `json:"include_relations,omitempty"`
 	IncludeTeamDecisions *bool     `json:"include_team_decisions,omitempty"`
 	Limit                *int64    `json:"limit,omitempty"`
@@ -1977,6 +2079,7 @@ type Request struct {
 	SpecSlug             *string   `json:"spec_slug,omitempty"`
 	TargetUris           *[]string `json:"target_uris"`
 	TaskId               *string   `json:"task_id,omitempty"`
+	TicketKey            *string   `json:"ticket_key,omitempty"`
 	Tier                 *string   `json:"tier,omitempty"`
 }
 
@@ -2099,6 +2202,18 @@ type SearchHit struct {
 	Title         string  `json:"title"`
 	VikingUri     string  `json:"viking_uri"`
 	Zone          string  `json:"zone"`
+}
+
+// SearchIndexFact defines model for SearchIndexFact.
+type SearchIndexFact struct {
+	ConfirmedAt   *time.Time `json:"confirmed_at,omitempty"`
+	IndexedSha256 *string    `json:"indexed_sha256,omitempty"`
+	LastError     *string    `json:"last_error,omitempty"`
+	RepoId        *string    `json:"repo_id,omitempty"`
+	Source        *string    `json:"source,omitempty"`
+	Status        string     `json:"status"`
+	TargetSha256  *string    `json:"target_sha256,omitempty"`
+	VikingUri     *string    `json:"viking_uri,omitempty"`
 }
 
 // SearchOutputBody defines model for SearchOutputBody.
@@ -2297,6 +2412,38 @@ type Task struct {
 	UpdatedAt        time.Time `json:"updated_at"`
 }
 
+// TaskCompletionFacts defines model for TaskCompletionFacts.
+type TaskCompletionFacts struct {
+	AcceptanceStatus   string                 `json:"acceptance_status"`
+	GitCommit          GitCommitFact          `json:"git_commit"`
+	HubSpecPublication HubSpecPublicationFact `json:"hub_spec_publication"`
+	RetrySourceName    *string                `json:"retry_source_name,omitempty"`
+	Retryable          bool                   `json:"retryable"`
+	SearchAvailability string                 `json:"search_availability"`
+	SearchIndex        SearchIndexFact        `json:"search_index"`
+}
+
+// TaskContinuitySummary defines model for TaskContinuitySummary.
+type TaskContinuitySummary struct {
+	// Schema A URL to the JSON Schema for this object.
+	//
+	// Example: https://example.com/schemas/TaskContinuitySummary.json
+	Schema               *string                `json:"$schema,omitempty"`
+	ActiveDecision       *ContinuityDecision    `json:"active_decision,omitempty"`
+	CompletionFacts      TaskCompletionFacts    `json:"completion_facts"`
+	CurrentSnapshot      *ContinuitySnapshot    `json:"current_snapshot,omitempty"`
+	EligibleActors       *[]ContinuityActor     `json:"eligible_actors"`
+	FinalCommit          *ContinuityCommitRef   `json:"final_commit,omitempty"`
+	HistoricalDecision   *ContinuityDecision    `json:"historical_decision,omitempty"`
+	MissingConfirmations *[]MissingConfirmation `json:"missing_confirmations"`
+	NextStep             ContinuityNextStep     `json:"next_step"`
+	State                string                 `json:"state"`
+	TaskId               string                 `json:"task_id"`
+	TaskStatus           string                 `json:"task_status"`
+	TicketKey            *string                `json:"ticket_key,omitempty"`
+	Verification         *ContinuityCheckResult `json:"verification,omitempty"`
+}
+
 // TaskDetailOutputBody defines model for TaskDetailOutputBody.
 type TaskDetailOutputBody struct {
 	// Schema A URL to the JSON Schema for this object.
@@ -2449,6 +2596,20 @@ type TaskSummary struct {
 	Status     *string `json:"status,omitempty"`
 	TaskId     string  `json:"task_id"`
 	TaskType   *string `json:"task_type,omitempty"`
+}
+
+// TaskSyncIndexBody defines model for TaskSyncIndexBody.
+type TaskSyncIndexBody struct {
+	// Schema A URL to the JSON Schema for this object.
+	//
+	// Example: https://example.com/schemas/TaskSyncIndexBody.json
+	Schema         *string               `json:"$schema,omitempty"`
+	AlreadyIndexed bool                  `json:"already_indexed"`
+	Continuity     TaskContinuitySummary `json:"continuity"`
+	Queued         bool                  `json:"queued"`
+	RetryError     *string               `json:"retry_error,omitempty"`
+	RetryTriggered bool                  `json:"retry_triggered"`
+	SourceName     *string               `json:"source_name,omitempty"`
 }
 
 // TaskTraceability defines model for TaskTraceability.
@@ -4029,6 +4190,11 @@ type ClientInterface interface {
 	// Corresponds with PATCH /api/v1/tasks/{id} (the `PatchTask` operationId).
 	PatchTask(ctx context.Context, id openapi_types.UUID, body PatchTaskJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetTaskContinuity Compute read-time task continuity summary and 3 verifiable completion facts
+	//
+	// Corresponds with GET /api/v1/tasks/{id}/continuity (the `GetTaskContinuity` operationId).
+	GetTaskContinuity(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListTaskMessages Прочитать тред переписки задачи с метаданными актуальности версии
 	//
 	// Corresponds with GET /api/v1/tasks/{id}/messages (the `ListTaskMessages` operationId).
@@ -4085,6 +4251,11 @@ type ClientInterface interface {
 	//
 	// Corresponds with DELETE /api/v1/tasks/{id}/spec-links/{spec_id} (the `DeleteTaskSpecLink` operationId).
 	DeleteTaskSpecLink(ctx context.Context, id openapi_types.UUID, specId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SyncTaskIndex Idempotently retry source synchronization or search indexing for a task's bound spec
+	//
+	// Corresponds with POST /api/v1/tasks/{id}/sync-index (the `SyncTaskIndex` operationId).
+	SyncTaskIndex(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetTaskTraceability Get forward task traceability graph (linked spec revisions, scenarios, historical checks, commits, and legacy gaps)
 	//
@@ -6171,6 +6342,21 @@ func (c *Client) PatchTask(ctx context.Context, id openapi_types.UUID, body Patc
 	return c.Client.Do(req)
 }
 
+// GetTaskContinuity Compute read-time task continuity summary and 3 verifiable completion facts
+//
+// Corresponds with GET /api/v1/tasks/{id}/continuity (the `GetTaskContinuity` operationId).
+func (c *Client) GetTaskContinuity(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetTaskContinuityRequest(c.Server, id)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // ListTaskMessages Прочитать тред переписки задачи с метаданными актуальности версии
 //
 // Corresponds with GET /api/v1/tasks/{id}/messages (the `ListTaskMessages` operationId).
@@ -6308,6 +6494,21 @@ func (c *Client) UpsertTaskSpecLink(ctx context.Context, id openapi_types.UUID, 
 // Corresponds with DELETE /api/v1/tasks/{id}/spec-links/{spec_id} (the `DeleteTaskSpecLink` operationId).
 func (c *Client) DeleteTaskSpecLink(ctx context.Context, id openapi_types.UUID, specId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewDeleteTaskSpecLinkRequest(c.Server, id, specId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// SyncTaskIndex Idempotently retry source synchronization or search indexing for a task's bound spec
+//
+// Corresponds with POST /api/v1/tasks/{id}/sync-index (the `SyncTaskIndex` operationId).
+func (c *Client) SyncTaskIndex(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSyncTaskIndexRequest(c.Server, id)
 	if err != nil {
 		return nil, err
 	}
@@ -11130,6 +11331,40 @@ func NewPatchTaskRequestWithBody(server string, id openapi_types.UUID, contentTy
 	return req, nil
 }
 
+// NewGetTaskContinuityRequest constructs an http.Request for the GetTaskContinuity method
+func NewGetTaskContinuityRequest(server string, id string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/tasks/" + pathParam0 + "/continuity"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewListTaskMessagesRequest constructs an http.Request for the ListTaskMessages method
 func NewListTaskMessagesRequest(server string, id openapi_types.UUID, params *ListTaskMessagesParams) (*http.Request, error) {
 	var err error
@@ -11400,6 +11635,40 @@ func NewDeleteTaskSpecLinkRequest(server string, id openapi_types.UUID, specId s
 	}
 
 	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewSyncTaskIndexRequest constructs an http.Request for the SyncTaskIndex method
+func NewSyncTaskIndexRequest(server string, id string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/v1/tasks/" + pathParam0 + "/sync-index"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -13080,6 +13349,13 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with PATCH /api/v1/tasks/{id} (the `PatchTask` operationId).
 	PatchTaskWithResponse(ctx context.Context, id openapi_types.UUID, body PatchTaskJSONRequestBody, reqEditors ...RequestEditorFn) (*PatchTaskResponse, error)
 
+	// GetTaskContinuityWithResponse Compute read-time task continuity summary and 3 verifiable completion facts
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/v1/tasks/{id}/continuity (the `GetTaskContinuity` operationId).
+	GetTaskContinuityWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*GetTaskContinuityResponse, error)
+
 	// ListTaskMessagesWithResponse Прочитать тред переписки задачи с метаданными актуальности версии
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -13142,6 +13418,13 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with DELETE /api/v1/tasks/{id}/spec-links/{spec_id} (the `DeleteTaskSpecLink` operationId).
 	DeleteTaskSpecLinkWithResponse(ctx context.Context, id openapi_types.UUID, specId string, reqEditors ...RequestEditorFn) (*DeleteTaskSpecLinkResponse, error)
+
+	// SyncTaskIndexWithResponse Idempotently retry source synchronization or search indexing for a task's bound spec
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v1/tasks/{id}/sync-index (the `SyncTaskIndex` operationId).
+	SyncTaskIndexWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*SyncTaskIndexResponse, error)
 
 	// GetTaskTraceabilityWithResponse Get forward task traceability graph (linked spec revisions, scenarios, historical checks, commits, and legacy gaps)
 	//
@@ -17549,6 +17832,61 @@ func (r PatchTaskResponse) ContentType() string {
 	return ""
 }
 
+// GetTaskContinuityResponse200Headers the declared response headers of an HTTP 200 response for GetTaskContinuity
+type GetTaskContinuityResponse200Headers struct {
+	CacheControl *string
+}
+
+type GetTaskContinuityResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *TaskContinuitySummary
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *ErrorModel
+	// Headers200 the parsed response headers for an HTTP 200 response
+	Headers200 *GetTaskContinuityResponse200Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetTaskContinuityResponse) GetJSON200() *TaskContinuitySummary {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r GetTaskContinuityResponse) GetApplicationproblemJSONDefault() *ErrorModel {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r GetTaskContinuityResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetTaskContinuityResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetTaskContinuityResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetTaskContinuityResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type ListTaskMessagesResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -17831,6 +18169,61 @@ func (r DeleteTaskSpecLinkResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r DeleteTaskSpecLinkResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// SyncTaskIndexResponse200Headers the declared response headers of an HTTP 200 response for SyncTaskIndex
+type SyncTaskIndexResponse200Headers struct {
+	CacheControl *string
+}
+
+type SyncTaskIndexResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *TaskSyncIndexBody
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *ErrorModel
+	// Headers200 the parsed response headers for an HTTP 200 response
+	Headers200 *SyncTaskIndexResponse200Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r SyncTaskIndexResponse) GetJSON200() *TaskSyncIndexBody {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r SyncTaskIndexResponse) GetApplicationproblemJSONDefault() *ErrorModel {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r SyncTaskIndexResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r SyncTaskIndexResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r SyncTaskIndexResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r SyncTaskIndexResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -20265,6 +20658,19 @@ func (c *ClientWithResponses) PatchTaskWithResponse(ctx context.Context, id open
 	return ParsePatchTaskResponse(rsp)
 }
 
+// GetTaskContinuityWithResponse Compute read-time task continuity summary and 3 verifiable completion facts
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/v1/tasks/{id}/continuity (the `GetTaskContinuity` operationId).
+func (c *ClientWithResponses) GetTaskContinuityWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*GetTaskContinuityResponse, error) {
+	rsp, err := c.GetTaskContinuity(ctx, id, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetTaskContinuityResponse(rsp)
+}
+
 // ListTaskMessagesWithResponse Прочитать тред переписки задачи с метаданными актуальности версии
 //
 // Returns a wrapper object for the known response body format(s).
@@ -20380,6 +20786,19 @@ func (c *ClientWithResponses) DeleteTaskSpecLinkWithResponse(ctx context.Context
 		return nil, err
 	}
 	return ParseDeleteTaskSpecLinkResponse(rsp)
+}
+
+// SyncTaskIndexWithResponse Idempotently retry source synchronization or search indexing for a task's bound spec
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v1/tasks/{id}/sync-index (the `SyncTaskIndex` operationId).
+func (c *ClientWithResponses) SyncTaskIndexWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*SyncTaskIndexResponse, error) {
+	rsp, err := c.SyncTaskIndex(ctx, id, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSyncTaskIndexResponse(rsp)
 }
 
 // GetTaskTraceabilityWithResponse Get forward task traceability graph (linked spec revisions, scenarios, historical checks, commits, and legacy gaps)
@@ -23659,6 +24078,52 @@ func ParsePatchTaskResponse(rsp *http.Response) (*PatchTaskResponse, error) {
 	return response, nil
 }
 
+// ParseGetTaskContinuityResponse parses an HTTP response from a GetTaskContinuityWithResponse call
+func ParseGetTaskContinuityResponse(rsp *http.Response) (*GetTaskContinuityResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetTaskContinuityResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest TaskContinuitySummary
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest ErrorModel
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 200:
+		var headers GetTaskContinuityResponse200Headers
+		if values := rsp.Header.Values("Cache-Control"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Cache-Control", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.CacheControl = &value
+		}
+		response.Headers200 = &headers
+	}
+
+	return response, nil
+}
+
 // ParseListTaskMessagesResponse parses an HTTP response from a ListTaskMessagesWithResponse call
 func ParseListTaskMessagesResponse(rsp *http.Response) (*ListTaskMessagesResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -23852,6 +24317,52 @@ func ParseDeleteTaskSpecLinkResponse(rsp *http.Response) (*DeleteTaskSpecLinkRes
 		}
 		response.ApplicationproblemJSONDefault = &dest
 
+	}
+
+	return response, nil
+}
+
+// ParseSyncTaskIndexResponse parses an HTTP response from a SyncTaskIndexWithResponse call
+func ParseSyncTaskIndexResponse(rsp *http.Response) (*SyncTaskIndexResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &SyncTaskIndexResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest TaskSyncIndexBody
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest ErrorModel
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 200:
+		var headers SyncTaskIndexResponse200Headers
+		if values := rsp.Header.Values("Cache-Control"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Cache-Control", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.CacheControl = &value
+		}
+		response.Headers200 = &headers
 	}
 
 	return response, nil
