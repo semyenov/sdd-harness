@@ -17,6 +17,17 @@ import (
 
 // Срез 3: recovery.v1 снимки, страницы и аренды
 
+func marshalRecoveryItemValue(it RecoveryItem) ([]byte, error) {
+	if it.State != "present" {
+		return nil, nil
+	}
+	b, err := json.Marshal(it.Value)
+	if err != nil {
+		return nil, fmt.Errorf("marshal recovery item %s: %w", it.URI, err)
+	}
+	return b, nil
+}
+
 func recoverySpecURI(repoName, slug string) string {
 	repo := strings.TrimSpace(repoName)
 	if repo != "" {
@@ -110,6 +121,10 @@ func (s *PGStore) CreateRecoverySnapshot(ctx context.Context, actorID, scope str
 			})
 		}
 	}
+	if err := mRows.Err(); err != nil {
+		mRows.Close()
+		return nil, err
+	}
 	mRows.Close()
 
 	sRows, err := tx.Query(ctx, `
@@ -134,6 +149,10 @@ func (s *PGStore) CreateRecoverySnapshot(ctx context.Context, actorID, scope str
 			},
 		})
 	}
+	if err := sRows.Err(); err != nil {
+		sRows.Close()
+		return nil, err
+	}
 	sRows.Close()
 
 	sort.SliceStable(items, func(i, j int) bool {
@@ -144,9 +163,9 @@ func (s *PGStore) CreateRecoverySnapshot(ctx context.Context, actorID, scope str
 	})
 
 	for idx, it := range items {
-		var valBytes []byte
-		if it.State == "present" {
-			valBytes, _ = json.Marshal(it.Value)
+		valBytes, err := marshalRecoveryItemValue(it)
+		if err != nil {
+			return nil, err
 		}
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO recovery_snapshot_items (snapshot_id, seq, kind, uri, state, value_json)

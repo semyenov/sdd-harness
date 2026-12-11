@@ -43,6 +43,8 @@ func (m *MemoryStore) PostTaskMessage(_ context.Context, msg TaskMessage, ev *co
 			if existing.ContentSHA256 != msg.ContentSHA256 {
 				return TaskMessage{}, false, ErrConflict
 			}
+			existing.ActionPageID = m.resolveMessageActionPageIDLocked(existing.ID)
+			existing.EnsureAddresses()
 			return existing, false, nil
 		}
 	}
@@ -209,6 +211,12 @@ func (m *MemoryStore) PostTaskMessage(_ context.Context, msg TaskMessage, ev *co
 	}
 
 	m.taskMessages[msg.ID] = msg
+	if msg.ActionPageID != "" {
+		if page, ok := m.actionPages[msg.ActionPageID]; ok {
+			page.ParentMessageID = msg.ID
+			m.actionPages[msg.ActionPageID] = page
+		}
+	}
 	if msg.IdempotencyKey != "" {
 		m.taskMessageIdem[msg.AuthorActorID+"\x00"+msg.IdempotencyKey] = msg.ID
 	}
@@ -232,6 +240,23 @@ func (m *MemoryStore) PostTaskMessage(_ context.Context, msg TaskMessage, ev *co
 	return msg, true, nil
 }
 
+func (m *MemoryStore) resolveMessageActionPageIDLocked(msgID string) string {
+	var bestID string
+	var bestTime time.Time
+	found := false
+	for _, ap := range m.actionPages {
+		if ap.ParentMessageID != msgID {
+			continue
+		}
+		if !found || ap.CreatedAt.After(bestTime) || (ap.CreatedAt.Equal(bestTime) && ap.ID < bestID) {
+			bestID = ap.ID
+			bestTime = ap.CreatedAt
+			found = true
+		}
+	}
+	return bestID
+}
+
 func (m *MemoryStore) SetTaskMessageActionPage(_ context.Context, messageID, actionPageID string) error {
 	parsedMsg, err := uuid.Parse(strings.TrimSpace(messageID))
 	if err != nil {
@@ -243,15 +268,15 @@ func (m *MemoryStore) SetTaskMessageActionPage(_ context.Context, messageID, act
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	msg, ok := m.taskMessages[parsedMsg.String()]
+	if _, ok := m.taskMessages[parsedMsg.String()]; !ok {
+		return ErrNotFound
+	}
+	page, ok := m.actionPages[parsedPage.String()]
 	if !ok {
 		return ErrNotFound
 	}
-	if _, ok := m.actionPages[parsedPage.String()]; !ok {
-		return ErrNotFound
-	}
-	msg.ActionPageID = parsedPage.String()
-	m.taskMessages[parsedMsg.String()] = msg
+	page.ParentMessageID = parsedMsg.String()
+	m.actionPages[parsedPage.String()] = page
 	return nil
 }
 
@@ -266,6 +291,7 @@ func (m *MemoryStore) GetTaskMessage(_ context.Context, id string) (TaskMessage,
 	if !ok {
 		return TaskMessage{}, ErrNotFound
 	}
+	msg.ActionPageID = m.resolveMessageActionPageIDLocked(msg.ID)
 	msg.EnsureAddresses()
 	return msg, nil
 }
@@ -328,6 +354,7 @@ func (m *MemoryStore) ListTaskMessages(_ context.Context, filter TaskMessageFilt
 		if queryLower != "" && !m.taskMessageMatchesQueryLocked(msg, queryLower) {
 			continue
 		}
+		msg.ActionPageID = m.resolveMessageActionPageIDLocked(msg.ID)
 		msg.EnsureAddresses()
 		out = append(out, msg)
 	}
@@ -380,8 +407,8 @@ func (m *MemoryStore) canActorViewTaskMessageLocked(actorID string, msg TaskMess
 	if m.canActorViewTaskLocked(actorID, msg.TaskID) {
 		return true
 	}
-	if msg.ActionPageID != "" {
-		if p, ok := m.actionPages[msg.ActionPageID]; ok {
+	if apID := m.resolveMessageActionPageIDLocked(msg.ID); apID != "" {
+		if p, ok := m.actionPages[apID]; ok {
 			if strings.TrimSpace(p.CreatedBy) == actorID || strings.TrimSpace(p.RecipientActorID) == actorID {
 				return true
 			}
@@ -407,7 +434,7 @@ func (m *MemoryStore) UpsertCapabilityMaintainer(_ context.Context, capability, 
 	rec := CapabilityMaintainer{
 		Capability:      capability,
 		ReviewerActorID: reviewerActorID,
-		UpdatedAt:       time.Now().UTC(),
+		UpdatedAt:       m.nowUTC(),
 	}
 	m.capabilityMaintainers[maintainerKey("", capability)] = rec
 	return rec, nil

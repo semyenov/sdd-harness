@@ -72,6 +72,7 @@ func (m *MemoryStore) ResolveProjectTask(_ context.Context, k ProjectTaskKey, ti
 		existing.ProjectKey = k.Project
 		existing.TicketKey = k.Ticket
 		m.tasks[localID] = existing
+		m.ensureHumanTaskSubscriptionLocked(localID, actor, m.nowUTC())
 	} else {
 		task, err := m.createTaskLocked(CreateTaskInput{ID: localID, ProjectKey: k.Project, Title: title, TicketKey: k.Ticket, CreatedBy: actor})
 		if err != nil {
@@ -152,6 +153,11 @@ func (s *PGStore) ResolveProjectTask(ctx context.Context, k ProjectTaskKey, titl
 			if isUniqueViolation(err) {
 				return "", ErrConflict
 			}
+			return "", err
+		}
+	}
+	if taskUUID, parseErr := uuid.Parse(localID); parseErr == nil {
+		if err := s.ensureHumanTaskSubscription(ctx, s.q.WithTx(tx), taskUUID, actor); err != nil {
 			return "", err
 		}
 	}

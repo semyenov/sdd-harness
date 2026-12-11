@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -139,6 +140,14 @@ func insertTaskMessageTx(ctx context.Context, qtx *dbgen.Queries, msg TaskMessag
 		r := msg.RecipientActorID
 		recipientPtr = &r
 	}
+	hopCount := int32(0)
+	if msg.HopCount > 0 {
+		if msg.HopCount > math.MaxInt32 {
+			hopCount = math.MaxInt32
+		} else {
+			hopCount = int32(msg.HopCount)
+		}
+	}
 	if err := qtx.InsertTaskMessage(ctx, dbgen.InsertTaskMessageParams{
 		ID:                   msgUUID,
 		TaskID:               taskUUID,
@@ -159,7 +168,7 @@ func insertTaskMessageTx(ctx context.Context, qtx *dbgen.Queries, msg TaskMessag
 		RequirementRef:       msg.RequirementRef,
 		VersionRef:           msg.VersionRef,
 		Capability:           msg.Capability,
-		HopCount:             int32(min(max(msg.HopCount, 0), 1<<31-1)),
+		HopCount:             hopCount,
 		DelegationRootID:     delegationRootUUID,
 		DecisionID:           msg.DecisionID,
 		BodyMarkdown:         msg.BodyMarkdown,
@@ -195,7 +204,7 @@ func (s *PGStore) PostTaskMessage(ctx context.Context, msg TaskMessage, ev *cont
 		msg.ID = uuid.NewString()
 	}
 	if msg.CreatedAt.IsZero() {
-		msg.CreatedAt = time.Now().UTC()
+		msg.CreatedAt = s.nowUTC()
 	}
 
 	tx, err := s.pool.Begin(ctx)
@@ -215,6 +224,7 @@ func (s *PGStore) PostTaskMessage(ctx context.Context, msg TaskMessage, ev *cont
 			if existing.ContentSHA256 != msg.ContentSHA256 {
 				return TaskMessage{}, false, ErrConflict
 			}
+			existing.ActionPageID = s.loadMessageActionPageIDTx(ctx, tx, existingRow.ID)
 			return existing, false, nil
 		}
 		if !errors.Is(lookupErr, pgx.ErrNoRows) {
@@ -361,6 +371,7 @@ func (s *PGStore) PostTaskMessage(ctx context.Context, msg TaskMessage, ev *cont
 				if existing.ContentSHA256 != msg.ContentSHA256 {
 					return TaskMessage{}, false, ErrConflict
 				}
+				existing.ActionPageID = s.loadMessageActionPageIDTx(ctx, tx, existingRow.ID)
 				return existing, false, nil
 			}
 			if !errors.Is(lookupErr, pgx.ErrNoRows) {
@@ -373,7 +384,7 @@ func (s *PGStore) PostTaskMessage(ctx context.Context, msg TaskMessage, ev *cont
 			recipientPtr = &r
 		}
 		if msg.Kind == TaskMessageKindConsult {
-			cutoff := time.Now().UTC().Add(-1 * time.Hour)
+			cutoff := s.nowUTC().Add(-1 * time.Hour)
 			consultCount, err := qtx.CountRecentAgentConsultMessages(ctx, dbgen.CountRecentAgentConsultMessagesParams{
 				AuthorActorID:    msg.AuthorActorID,
 				RecipientActorID: recipientPtr,
@@ -387,7 +398,7 @@ func (s *PGStore) PostTaskMessage(ctx context.Context, msg TaskMessage, ev *cont
 			}
 		}
 		if msg.Kind != TaskMessageKindStatusNote {
-			cutoff := time.Now().UTC().Add(-1 * time.Hour)
+			cutoff := s.nowUTC().Add(-1 * time.Hour)
 			recentCount, err := qtx.CountRecentAgentMailMessages(ctx, dbgen.CountRecentAgentMailMessagesParams{
 				AuthorActorID:    msg.AuthorActorID,
 				RecipientActorID: recipientPtr,
@@ -472,8 +483,14 @@ func (s *PGStore) getTaskMessageByIdempotency(ctx context.Context, authorID, key
 }
 
 func (s *PGStore) loadMessageActionPageID(ctx context.Context, msgID uuid.UUID) string {
+	return s.loadMessageActionPageIDTx(ctx, s.pool, msgID)
+}
+
+func (s *PGStore) loadMessageActionPageIDTx(ctx context.Context, q interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}, msgID uuid.UUID) string {
 	var pageID string
-	if err := s.pool.QueryRow(ctx, `
+	if err := q.QueryRow(ctx, `
 		SELECT id::text
 		FROM action_pages
 		WHERE parent_message_id = $1
@@ -652,7 +669,7 @@ func (s *PGStore) UpsertCapabilityMaintainer(ctx context.Context, capability, re
 	row, err := s.q.UpsertCapabilityMaintainer(ctx, dbgen.UpsertCapabilityMaintainerParams{
 		Capability:      capability,
 		ReviewerActorID: reviewerActorID,
-		UpdatedAt:       time.Now().UTC(),
+		UpdatedAt:       s.nowUTC(),
 	})
 	if err != nil {
 		var pgErr *pgconn.PgError

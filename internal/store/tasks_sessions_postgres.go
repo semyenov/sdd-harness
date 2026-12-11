@@ -110,11 +110,7 @@ func (s *PGStore) CreateTask(ctx context.Context, in CreateTaskInput) (*contract
 			return nil, fmt.Errorf("invalid task uuid: %w", err)
 		}
 	}
-	if assignee := strings.TrimSpace(in.AssigneeActorID); assignee != "" {
-		if err := s.ensureActiveActorTx(ctx, s.pool, assignee); err != nil {
-			return nil, err
-		}
-	}
+	assignee := strings.TrimSpace(in.AssigneeActorID)
 
 	status := in.Status
 	if status == "" {
@@ -148,14 +144,27 @@ func (s *PGStore) CreateTask(ctx context.Context, in CreateTaskInput) (*contract
 	if ticketKey == "" {
 		ticketKey = extractTicketKeyFromSlug(in.ChangeSlug)
 	}
+
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	qtx := s.q.WithTx(tx)
+
+	if assignee != "" {
+		if err := s.ensureActiveActorTx(ctx, tx, assignee); err != nil {
+			return nil, err
+		}
+	}
 	if ticketKey == "" {
-		ticketKey, err = s.nextAutoTicketKey(ctx, projectKey)
+		ticketKey, err = s.nextAutoTicketKeyTx(ctx, tx, projectKey)
 		if err != nil {
 			return nil, err
 		}
 	}
 
-	_, err = s.pool.Exec(ctx, `
+	_, err = tx.Exec(ctx, `
 		INSERT INTO tasks (
 			id, project_key, ticket_key, change_slug, title, description, status, phase,
 			assignee_actor_id, created_by, spec_id,
@@ -186,13 +195,12 @@ func (s *PGStore) CreateTask(ctx context.Context, in CreateTaskInput) (*contract
 		return nil, err
 	}
 	if sourceProposalID := strings.TrimSpace(in.SourceProposalID); sourceProposalID != "" {
-		if err := s.LinkProposalTask(ctx, sourceProposalID, taskUUID.String()); err != nil {
-			_, _ = s.pool.Exec(ctx, `DELETE FROM tasks WHERE id = $1`, taskUUID)
+		if err := s.linkProposalTaskTx(ctx, tx, qtx, sourceProposalID, taskUUID); err != nil {
 			return nil, err
 		}
 	}
 	if len(uris) > 0 {
-		if _, err := s.pool.Exec(ctx, `
+		if _, err := tx.Exec(ctx, `
 			INSERT INTO task_material_pins (task_id, material_id, version_id)
 			SELECT DISTINCT $1::uuid, m.id, m.current_version_id
 			FROM materials m
@@ -203,26 +211,31 @@ func (s *PGStore) CreateTask(ctx context.Context, in CreateTaskInput) (*contract
 			return nil, err
 		}
 	}
-	if err := s.ensureHumanTaskSubscription(ctx, s.q, taskUUID, in.CreatedBy); err != nil {
+	if err := s.ensureHumanTaskSubscription(ctx, qtx, taskUUID, in.CreatedBy); err != nil {
 		return nil, err
 	}
-	if assignee := strings.TrimSpace(in.AssigneeActorID); assignee != "" && assignee != strings.TrimSpace(in.CreatedBy) {
-		if err := s.ensureHumanTaskSubscription(ctx, s.q, taskUUID, assignee); err != nil {
+	if assignee != "" && assignee != strings.TrimSpace(in.CreatedBy) {
+		if err := s.ensureHumanTaskSubscription(ctx, qtx, taskUUID, assignee); err != nil {
 			return nil, err
 		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
 	}
 	return s.GetTask(ctx, taskUUID.String())
 }
 
-func (s *PGStore) nextAutoTicketKey(ctx context.Context, projectKey string) (string, error) {
+func (s *PGStore) nextAutoTicketKeyTx(ctx context.Context, q interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}, projectKey string) (string, error) {
 	for range 64 {
 		var n int64
-		if err := s.pool.QueryRow(ctx, `SELECT nextval('task_ticket_seq')`).Scan(&n); err != nil {
+		if err := q.QueryRow(ctx, `SELECT nextval('task_ticket_seq')`).Scan(&n); err != nil {
 			return "", err
 		}
 		cand := formatDefaultTicketKey(n)
 		var taken bool
-		if err := s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM tasks WHERE LOWER(project_key) = LOWER($1) AND LOWER(ticket_key) = LOWER($2))`, projectKey, cand).Scan(&taken); err != nil {
+		if err := q.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM tasks WHERE LOWER(project_key) = LOWER($1) AND LOWER(ticket_key) = LOWER($2))`, projectKey, cand).Scan(&taken); err != nil {
 			return "", err
 		}
 		if !taken {

@@ -89,7 +89,7 @@ func (m *MemoryStore) CreateActionPage(_ context.Context, page ActionPage) (Acti
 		return ActionPage{}, false, ErrConflict
 	}
 	if page.CreatedAt.IsZero() {
-		page.CreatedAt = time.Now().UTC()
+		page.CreatedAt = m.nowUTC()
 	}
 	page.Status = ActionPageStatusOpen
 	page.Response = nil
@@ -102,6 +102,12 @@ func (m *MemoryStore) CreateActionPage(_ context.Context, page ActionPage) (Acti
 	m.actionPages[stored.ID] = stored
 	if page.IdempotencyKey != "" {
 		m.actionPageIdem[stored.CreatedBy+"\x00"+page.IdempotencyKey] = stored.ID
+	}
+	if stored.TaskID != "" {
+		m.ensureHumanTaskSubscriptionLocked(stored.TaskID, stored.CreatedBy, stored.CreatedAt)
+		if stored.RecipientActorID != "" && stored.RecipientActorID != stored.CreatedBy {
+			m.ensureHumanTaskSubscriptionLocked(stored.TaskID, stored.RecipientActorID, stored.CreatedAt)
+		}
 	}
 	return cloneActionPage(stored), true, nil
 }
@@ -306,6 +312,11 @@ func (m *MemoryStore) canActorViewTaskLocked(actorID, taskID string) bool {
 	}
 	if t, ok := m.tasks[taskID]; ok {
 		if strings.TrimSpace(t.CreatedBy) == actorID || strings.TrimSpace(t.AssigneeActorID) == actorID {
+			return true
+		}
+	}
+	for _, sub := range m.taskSubscriptions[taskID] {
+		if strings.TrimSpace(sub.ActorID) == actorID {
 			return true
 		}
 	}

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 	"github.com/sdd-harness/sdd-harness/internal/store/dbgen"
 )
@@ -117,6 +118,37 @@ func (s *PGStore) ListSubscribedTaskIDs(ctx context.Context, subscriberAddress s
 	return out, nil
 }
 
+func (s *PGStore) linkProposalTaskTx(ctx context.Context, tx pgx.Tx, qtx *dbgen.Queries, proposalID string, taskUUID uuid.UUID) error {
+	nProp, err := qtx.LinkProposalTaskProposal(ctx, dbgen.LinkProposalTaskProposalParams{
+		TaskID:     taskUUID,
+		ProposalID: proposalID,
+	})
+	if err != nil {
+		if isForeignKeyViolation(err) {
+			return fmt.Errorf("proposal or task not found: %w", ErrNotFound)
+		}
+		return err
+	}
+	if nProp == 0 {
+		var proposalExists bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM proposals WHERE id = $1)`, proposalID).Scan(&proposalExists); err != nil {
+			return err
+		}
+		if !proposalExists {
+			return fmt.Errorf("proposal %q: %w", proposalID, ErrNotFound)
+		}
+		var taskExists bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM tasks WHERE id = $1)`, taskUUID).Scan(&taskExists); err != nil {
+			return err
+		}
+		if !taskExists {
+			return fmt.Errorf("task %q: %w", taskUUID.String(), ErrNotFound)
+		}
+		return ErrConflict
+	}
+	return nil
+}
+
 func (s *PGStore) LinkProposalTask(ctx context.Context, proposalID, taskID string) error {
 	proposalID = strings.TrimSpace(proposalID)
 	if proposalID == "" {
@@ -132,19 +164,8 @@ func (s *PGStore) LinkProposalTask(ctx context.Context, proposalID, taskID strin
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	qtx := s.q.WithTx(tx)
-	nProp, err := qtx.LinkProposalTaskProposal(ctx, dbgen.LinkProposalTaskProposalParams{
-		TaskID:     taskUUID,
-		ProposalID: proposalID,
-	})
-	if err != nil {
-		if isForeignKeyViolation(err) {
-			return fmt.Errorf("proposal or task not found: %w", ErrNotFound)
-		}
+	if err := s.linkProposalTaskTx(ctx, tx, s.q.WithTx(tx), proposalID, taskUUID); err != nil {
 		return err
-	}
-	if nProp == 0 {
-		return ErrConflict
 	}
 	return tx.Commit(ctx)
 }

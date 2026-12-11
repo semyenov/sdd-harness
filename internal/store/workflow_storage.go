@@ -107,6 +107,17 @@ func (m *MemoryStore) WriteWorkflow(ctx context.Context, id, actor string, c Wor
 		m.workflows = make(map[string][]byte)
 	}
 	m.workflows[id] = raw
+	if w, dErr := decodeWorkflow(raw); dErr == nil {
+		now := m.nowUTC()
+		if w.Pending != nil && strings.TrimSpace(w.Pending.Reviewer) != "" {
+			m.ensureHumanTaskSubscriptionLocked(id, w.Pending.Reviewer, now)
+		}
+		for _, a := range w.Assignments {
+			if strings.TrimSpace(a.Assignee) != "" {
+				m.ensureHumanTaskSubscriptionLocked(id, a.Assignee, now)
+			}
+		}
+	}
 	return receipt, nil
 }
 func (s *PGStore) ReadWorkflow(ctx context.Context, id string) (Workflow, error) {
