@@ -332,6 +332,13 @@ func (d *Daemon) Start(ctx context.Context) error {
 	}
 
 	if !d.cfg.IsLocalMode() {
+		if strings.TrimSpace(d.cfg.ControlPlaneURL) != "" && isPlaceholderActorID(d.currentActorID()) && strings.TrimSpace(d.cfg.Token) != "" {
+			resolveCtx, resolveCancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+			if resolved := d.ResolveActorFromControlPlane(resolveCtx); resolved != "" {
+				d.logger.Info("resolved control-plane actor at startup", "actor_id", resolved)
+			}
+			resolveCancel()
+		}
 		go d.auditLoop(ctx)
 		if strings.TrimSpace(d.cfg.ControlPlaneURL) != "" {
 			go d.sseLoop(ctx)
@@ -411,6 +418,8 @@ const (
 	sseBackOffInitial   = 500 * time.Millisecond
 	sseBackOffMax       = 15 * time.Second
 	auditPollInterval   = 2 * time.Second
+	auditDrainYield     = 50 * time.Millisecond
+	auditBatchSize      = 100
 	auditBackOffMax     = 30 * time.Second
 	daemonBackOffFactor = 2
 	daemonBackOffJitter = 0.2
@@ -564,7 +573,7 @@ func (d *Daemon) auditLoop(ctx context.Context) {
 		case <-ctx.Done():
 			timer.Stop()
 			flushCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			_, _ = d.spool.FlushOnce(flushCtx, d.http, d.cfg.ControlPlaneURL, d.cfg.Token, 20)
+			_, _ = d.spool.FlushOnceForActor(flushCtx, d.http, d.cfg.ControlPlaneURL, d.cfg.Token, d.currentActorID(), auditBatchSize)
 			cancel()
 			return
 		case <-timer.C:
@@ -573,8 +582,11 @@ func (d *Daemon) auditLoop(ctx context.Context) {
 				wait = auditPollInterval
 				continue
 			}
+			if isPlaceholderActorID(d.currentActorID()) && strings.TrimSpace(d.cfg.Token) != "" {
+				_ = d.ResolveActorFromControlPlane(ctx)
+			}
 			flushCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-			_, err := d.spool.FlushOnce(flushCtx, d.http, d.cfg.ControlPlaneURL, d.cfg.Token, 20)
+			flushed, err := d.spool.FlushOnceForActor(flushCtx, d.http, d.cfg.ControlPlaneURL, d.cfg.Token, d.currentActorID(), auditBatchSize)
 			cancel()
 			if err != nil {
 				wait = bo.NextBackOff()
@@ -584,7 +596,11 @@ func (d *Daemon) auditLoop(ctx context.Context) {
 				d.logger.Warn("audit.v1 spool flush failed; retaining batch", "err", err, "pending", d.spool.PendingCount(), "backoff", wait)
 			} else {
 				bo.Reset()
-				wait = auditPollInterval
+				if flushed >= auditBatchSize || (flushed == 0 && d.spool.PendingCount() > 0) {
+					wait = auditDrainYield
+				} else {
+					wait = auditPollInterval
+				}
 			}
 		}
 	}
