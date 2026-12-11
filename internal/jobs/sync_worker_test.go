@@ -61,6 +61,9 @@ func TestSyncAllFanoutEnqueueFailure(t *testing.T) {
 				if err == nil || !strings.Contains(err.Error(), `"`+source+`"`) {
 					t.Errorf("error does not identify source %q: %v", source, err)
 				}
+				if !errors.Is(err, failure) {
+					t.Errorf("expected wrapped cause for %q via errors.Is, got %v", source, err)
+				}
 			}
 			want := []string{"first", "second", "third"}
 			if !reflect.DeepEqual(attempted, want) {
@@ -102,6 +105,9 @@ func TestReconcilePublicationsWorkerWrapsError(t *testing.T) {
 	err := w.Work(context.Background(), &river.Job[ReconcilePublicationsArgs]{})
 	if err == nil {
 		t.Fatal("expected error from ReconcilePublicationsWorker.Work")
+	}
+	if strings.Contains(err.Error(), "secret credential") {
+		t.Fatalf("unsafe raw error leaked from ReconcilePublicationsWorker.Work: %v", err)
 	}
 	if !errors.Is(err, errSecretCredential) {
 		t.Fatalf("expected wrapped cause via errors.Is, got %v", err)
@@ -226,5 +232,153 @@ func TestSyncBatchFailureReconcilesLater(t *testing.T) {
 	after, err := repo.ListPendingPublicationIntents(ctx, 10)
 	if err != nil || len(after) != 0 {
 		t.Fatalf("expected 0 remaining intents after reconcile, got %+v err=%v", after, err)
+	}
+}
+
+func TestSyncSourceWorkerPreservesOpenVikingErrorClassAndStatus(t *testing.T) {
+	ctx := context.Background()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{
+			"results":[{"id":"1","title":"Page One","space":{"key":"TEAM"},"version":{"number":1},"body":{"view":{"value":"<p>One</p>"}}}],
+			"start":0,"limit":10,"size":1,
+			"_links":{}
+		}`)
+	}))
+	defer srv.Close()
+
+	scanner, err := security.NewScanner()
+	if err != nil {
+		t.Fatalf("NewScanner: %v", err)
+	}
+
+	cases := []struct {
+		name        string
+		ovErr       error
+		wantSubstrs []string
+		wantIs      []error
+		wantKind    openviking.ErrorKind
+		wantStatus  int
+	}{
+		{
+			name: "circuit open",
+			ovErr: &openviking.RemoteError{
+				Op:       "batch_put",
+				URI:      "viking://resources",
+				Kind:     openviking.ErrorKindCircuitOpen,
+				Sentinel: openviking.ErrUnavailable,
+				Cause:    openviking.ErrCircuitOpen,
+			},
+			wantSubstrs: []string{"wiki-err", "openviking_circuit_open"},
+			wantIs:      []error{openviking.ErrCircuitOpen, openviking.ErrUnavailable},
+			wantKind:    openviking.ErrorKindCircuitOpen,
+			wantStatus:  0,
+		},
+		{
+			name: "http 409 conflict",
+			ovErr: &openviking.RemoteError{
+				Op:         "batch_put",
+				URI:        "viking://resources",
+				Kind:       openviking.ErrorKindConflict409,
+				StatusCode: http.StatusConflict,
+				Code:       "CONFLICT",
+				Sentinel:   openviking.ErrPathBusy,
+			},
+			wantSubstrs: []string{"wiki-err", "openviking_conflict_409", "HTTP 409"},
+			wantIs:      []error{openviking.ErrPathBusy},
+			wantKind:    openviking.ErrorKindConflict409,
+			wantStatus:  http.StatusConflict,
+		},
+		{
+			name: "http 503",
+			ovErr: &openviking.RemoteError{
+				Op:         "batch_put",
+				URI:        "viking://resources",
+				Kind:       openviking.ErrorKindHTTP5xx,
+				StatusCode: http.StatusServiceUnavailable,
+				Code:       "UNAVAILABLE",
+				Sentinel:   openviking.ErrUnavailable,
+			},
+			wantSubstrs: []string{"wiki-err", "openviking_http_5xx", "HTTP 503"},
+			wantIs:      []error{openviking.ErrUnavailable},
+			wantKind:    openviking.ErrorKindHTTP5xx,
+			wantStatus:  http.StatusServiceUnavailable,
+		},
+		{
+			name: "http 403",
+			ovErr: &openviking.RemoteError{
+				Op:         "batch_put",
+				URI:        "viking://resources",
+				Kind:       openviking.ErrorKindHTTP4xx,
+				StatusCode: http.StatusForbidden,
+				Code:       "FORBIDDEN",
+			},
+			wantSubstrs: []string{"wiki-err", "openviking_http_4xx", "HTTP 403"},
+			wantKind:    openviking.ErrorKindHTTP4xx,
+			wantStatus:  http.StatusForbidden,
+		},
+		{
+			name: "timeout",
+			ovErr: &openviking.RemoteError{
+				Op:       "batch_put",
+				URI:      "viking://resources",
+				Kind:     openviking.ErrorKindTimeout,
+				Sentinel: openviking.ErrUnavailable,
+				Cause:    context.DeadlineExceeded,
+			},
+			wantSubstrs: []string{"wiki-err", "timeout"},
+			wantIs:      []error{context.DeadlineExceeded, openviking.ErrUnavailable},
+			wantKind:    openviking.ErrorKindTimeout,
+			wantStatus:  0,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := store.NewMemoryStore()
+			if err := repo.UpsertSource(ctx, store.Source{
+				ID:      "src-wiki-err",
+				Name:    "wiki-err",
+				Kind:    "confluence_dc",
+				Enabled: true,
+				Config: map[string]any{
+					"base_url":   srv.URL,
+					"auth_mode":  "pat",
+					"pat":        "test-token",
+					"space_keys": []string{"TEAM"},
+				},
+			}); err != nil {
+				t.Fatalf("UpsertSource: %v", err)
+			}
+
+			w := SyncSourceWorker{
+				Repo:    repo,
+				OV:      &failingBatchOV{err: tc.ovErr},
+				Scanner: scanner,
+			}
+			err := w.Work(ctx, &river.Job[SyncSourceArgs]{Args: SyncSourceArgs{SourceName: "wiki-err"}})
+			if err == nil {
+				t.Fatal("expected error from SyncSourceWorker.Work")
+			}
+			if strings.Contains(err.Error(), "sync execution error") {
+				t.Fatalf("expected specific error classification instead of opaque 'sync execution error', got %q", err.Error())
+			}
+			for _, sub := range tc.wantSubstrs {
+				if !strings.Contains(err.Error(), sub) {
+					t.Fatalf("error %q missing %q", err.Error(), sub)
+				}
+			}
+			var re *openviking.RemoteError
+			if !errors.As(err, &re) {
+				t.Fatalf("expected *openviking.RemoteError via errors.As, got %v", err)
+			}
+			if re.Kind != tc.wantKind || re.StatusCode != tc.wantStatus {
+				t.Fatalf("RemoteError = {Kind:%q Status:%d}, want {%q %d}", re.Kind, re.StatusCode, tc.wantKind, tc.wantStatus)
+			}
+			for _, target := range tc.wantIs {
+				if !errors.Is(err, target) {
+					t.Fatalf("expected errors.Is(err, %v) == true, got %v", target, err)
+				}
+			}
+		})
 	}
 }
