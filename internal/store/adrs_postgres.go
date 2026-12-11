@@ -435,20 +435,30 @@ func (p *PGStore) CreateADRLink(ctx context.Context, fromID, toID string, kind c
 	if fromUUID == toUUID {
 		return nil, errors.New("self-link is not allowed")
 	}
-	var fromProject, toProject string
-	if err := p.pool.QueryRow(ctx, `SELECT project_id FROM adrs WHERE id = $1::uuid`, fromUUID).Scan(&fromProject); err != nil {
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	firstID, secondID := fromUUID, toUUID
+	if firstID > secondID {
+		firstID, secondID = secondID, firstID
+	}
+	var firstProject, secondProject string
+	if err := tx.QueryRow(ctx, `SELECT project_id FROM adrs WHERE id = $1::uuid FOR SHARE`, firstID).Scan(&firstProject); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, ErrNotFound
 		}
 		return nil, err
 	}
-	if err := p.pool.QueryRow(ctx, `SELECT project_id FROM adrs WHERE id = $1::uuid`, toUUID).Scan(&toProject); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT project_id FROM adrs WHERE id = $1::uuid FOR SHARE`, secondID).Scan(&secondProject); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, ErrNotFound
 		}
 		return nil, err
 	}
-	if fromProject != toProject {
+	if firstProject != secondProject {
 		return nil, errors.New("cannot link ADRs across different projects")
 	}
 	const q = `
@@ -460,7 +470,7 @@ RETURNING from_adr_id::text, to_adr_id::text, kind, created_at`
 		link    contracts.ADRLink
 		kindStr string
 	)
-	if err := p.pool.QueryRow(ctx, q, fromUUID, toUUID, string(kind)).Scan(
+	if err := tx.QueryRow(ctx, q, fromUUID, toUUID, string(kind)).Scan(
 		&link.FromADRID, &link.ToADRID, &kindStr, &link.CreatedAt,
 	); err != nil {
 		if isForeignKeyViolation(err) {
@@ -468,14 +478,25 @@ RETURNING from_adr_id::text, to_adr_id::text, kind, created_at`
 		}
 		return nil, err
 	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
 	link.Kind = contracts.ADRLinkKind(kindStr)
 	return &link, nil
 }
 
 func (p *PGStore) DeleteADRLink(ctx context.Context, fromID, toID string, kind contracts.ADRLinkKind) (bool, error) {
+	fromUUID, err := parseADRUUID(fromID)
+	if err != nil {
+		return false, nil
+	}
+	toUUID, err := parseADRUUID(toID)
+	if err != nil {
+		return false, nil
+	}
 	tag, err := p.pool.Exec(ctx,
 		`DELETE FROM adr_links WHERE from_adr_id = $1::uuid AND to_adr_id = $2::uuid AND kind = $3`,
-		fromID, toID, string(kind),
+		fromUUID, toUUID, string(kind),
 	)
 	if err != nil {
 		return false, err
@@ -484,12 +505,16 @@ func (p *PGStore) DeleteADRLink(ctx context.Context, fromID, toID string, kind c
 }
 
 func (p *PGStore) ListADRLinks(ctx context.Context, adrID string) ([]contracts.ADRLink, []contracts.ADRLink, error) {
+	uid, err := parseADRUUID(adrID)
+	if err != nil {
+		return []contracts.ADRLink{}, []contracts.ADRLink{}, nil
+	}
 	rows, err := p.pool.Query(ctx,
 		`SELECT from_adr_id::text, to_adr_id::text, kind, created_at
 		 FROM adr_links
 		 WHERE from_adr_id = $1::uuid OR to_adr_id = $1::uuid
 		 ORDER BY created_at ASC`,
-		adrID,
+		uid,
 	)
 	if err != nil {
 		return nil, nil, err
@@ -507,10 +532,10 @@ func (p *PGStore) ListADRLinks(ctx context.Context, adrID string) ([]contracts.A
 			return nil, nil, err
 		}
 		l.Kind = contracts.ADRLinkKind(kindStr)
-		if l.FromADRID == adrID {
+		if l.FromADRID == uid {
 			out = append(out, l)
 		}
-		if l.ToADRID == adrID {
+		if l.ToADRID == uid {
 			in = append(in, l)
 		}
 	}

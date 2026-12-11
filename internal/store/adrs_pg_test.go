@@ -124,7 +124,7 @@ func TestPGStore_ADRs_LinkIsolationInvalidUUIDAndSearchParity(t *testing.T) {
 		RepoName:   "service-one",
 		SourcePath: "docs/adr/0001-alpha.md",
 		TicketKey:  "SDD-777",
-		Title:      "100% coverage for a_b",
+		Title:      `100% coverage for a_b path\dir`,
 		Status:     contracts.ADRStatusAccepted,
 		BodyMD:     "Alpha body text",
 	})
@@ -137,7 +137,7 @@ func TestPGStore_ADRs_LinkIsolationInvalidUUIDAndSearchParity(t *testing.T) {
 		RepoName:   "service-one",
 		SourcePath: "docs/adr/0002-beta.md",
 		TicketKey:  "SDD-888",
-		Title:      "1000 coverage for axb",
+		Title:      "1000 coverage for axb pathXdir",
 		Status:     contracts.ADRStatusAccepted,
 		BodyMD:     "Beta body text",
 	})
@@ -199,8 +199,39 @@ func TestPGStore_ADRs_LinkIsolationInvalidUUIDAndSearchParity(t *testing.T) {
 	if _, err := pg.SupersedeADR(ctx, "same-id", "same-id", now); err == nil || !strings.Contains(err.Error(), "cannot supersede an ADR with itself") {
 		t.Fatalf("SupersedeADR self-supersede: got %v", err)
 	}
+	if _, err := pg.SupersedeADR(ctx, adrA.ID, adrA.ID, now); err == nil || !strings.Contains(err.Error(), "cannot supersede an ADR with itself") {
+		t.Fatalf("SupersedeADR valid-UUID self-supersede: got %v", err)
+	}
 
-	// 4. ListADRs escapes % and _ wildcards as literal characters.
+	// 3b. Duplicate CreateADRLink idempotency plus DeleteADRLink/ListADRLinks invalid and uppercase UUID handling.
+	if _, err := pg.CreateADRLink(ctx, adrA.ID, adrA2.ID, contracts.ADRLinkRelatesTo); err != nil {
+		t.Fatalf("CreateADRLink first: %v", err)
+	}
+	if _, err := pg.CreateADRLink(ctx, strings.ToUpper(adrA.ID), strings.ToUpper(adrA2.ID), contracts.ADRLinkRelatesTo); err != nil {
+		t.Fatalf("CreateADRLink duplicate uppercase: %v", err)
+	}
+	outUpper, inUpper, err := pg.ListADRLinks(ctx, " "+strings.ToUpper(adrA.ID)+" ")
+	if err != nil || len(outUpper) != 1 || len(inUpper) != 0 {
+		t.Fatalf("ListADRLinks uppercase UUID: err=%v out=%+v in=%+v", err, outUpper, inUpper)
+	}
+	outBad, inBad, err := pg.ListADRLinks(ctx, "not-a-uuid")
+	if err != nil || len(outBad) != 0 || len(inBad) != 0 {
+		t.Fatalf("ListADRLinks invalid UUID: err=%v out=%+v in=%+v", err, outBad, inBad)
+	}
+	deleted, err := pg.DeleteADRLink(ctx, "not-a-uuid", adrA2.ID, contracts.ADRLinkRelatesTo)
+	if err != nil || deleted {
+		t.Fatalf("DeleteADRLink invalid fromID: deleted=%v err=%v", deleted, err)
+	}
+	deleted, err = pg.DeleteADRLink(ctx, adrA.ID, "not-a-uuid", contracts.ADRLinkRelatesTo)
+	if err != nil || deleted {
+		t.Fatalf("DeleteADRLink invalid toID: deleted=%v err=%v", deleted, err)
+	}
+	deleted, err = pg.DeleteADRLink(ctx, strings.ToUpper(adrA.ID), strings.ToUpper(adrA2.ID), contracts.ADRLinkRelatesTo)
+	if err != nil || !deleted {
+		t.Fatalf("DeleteADRLink uppercase UUID: deleted=%v err=%v", deleted, err)
+	}
+
+	// 4. ListADRs escapes %, _, and \ as literal characters.
 	pctList, err := pg.ListADRs(ctx, contracts.ADRFilter{ProjectID: "project-a", Query: "100%"})
 	if err != nil {
 		t.Fatalf("ListADRs 100%%: %v", err)
@@ -215,6 +246,14 @@ func TestPGStore_ADRs_LinkIsolationInvalidUUIDAndSearchParity(t *testing.T) {
 	}
 	if len(underscoreList) != 1 || underscoreList[0].ID != adrA.ID {
 		t.Fatalf("expected only adrA for literal a_b query (excluding %s), got %+v", adrA2.ID, underscoreList)
+	}
+
+	backslashList, err := pg.ListADRs(ctx, contracts.ADRFilter{ProjectID: "project-a", Query: `path\dir`})
+	if err != nil {
+		t.Fatalf("ListADRs backslash: %v", err)
+	}
+	if len(backslashList) != 1 || backslashList[0].ID != adrA.ID {
+		t.Fatalf("expected only adrA for literal backslash query (excluding %s), got %+v", adrA2.ID, backslashList)
 	}
 
 	// 5. ListADRs matches ticket_key case-insensitively (MemoryStore parity).

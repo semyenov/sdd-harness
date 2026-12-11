@@ -142,6 +142,9 @@ func TestMCPListDecisionsLimitClampingAndEmptySpecSlug(t *testing.T) {
 		{name: "omitted defaults to 20", limitArg: nil, wantCount: 20},
 		{name: "zero defaults to 20", limitArg: 0, wantCount: 20},
 		{name: "negative defaults to 20", limitArg: -3, wantCount: 20},
+		{name: "exact default boundary 20", limitArg: 20, wantCount: 20},
+		{name: "exact max boundary 100", limitArg: 100, wantCount: 100},
+		{name: "above max boundary 101 clamps to 100", limitArg: 101, wantCount: 100},
 		{name: "oversized clamps to 100", limitArg: 250, wantCount: 100},
 		{name: "valid limit preserved", limitArg: 5, wantCount: 5},
 	}

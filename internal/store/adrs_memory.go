@@ -13,6 +13,14 @@ import (
 	"github.com/sdd-harness/sdd-harness/internal/contracts"
 )
 
+func normalizeMemoryADRID(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if parsed, err := uuid.Parse(trimmed); err == nil {
+		return parsed.String()
+	}
+	return trimmed
+}
+
 func adrSourceKey(projectID, repoName, sourcePath string) string {
 	return projectID + "\x00" + repoName + "\x00" + sourcePath
 }
@@ -151,7 +159,7 @@ func (m *MemoryStore) UpsertADR(_ context.Context, in contracts.ADRUpsertInput) 
 }
 
 func (m *MemoryStore) GetADR(_ context.Context, id string) (*contracts.ADR, error) {
-	id = strings.TrimSpace(id)
+	id = normalizeMemoryADRID(id)
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	rec, ok := m.adrs[id]
@@ -224,7 +232,7 @@ func (m *MemoryStore) ListADRs(_ context.Context, filter contracts.ADRFilter) ([
 }
 
 func (m *MemoryStore) ApproveADR(_ context.Context, id string) (*contracts.ADR, error) {
-	id = strings.TrimSpace(id)
+	id = normalizeMemoryADRID(id)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	rec, ok := m.adrs[id]
@@ -240,8 +248,8 @@ func (m *MemoryStore) ApproveADR(_ context.Context, id string) (*contracts.ADR, 
 
 // SupersedeADR marks oldID as superseded by newID at supersededAt (valid_until).
 func (m *MemoryStore) SupersedeADR(_ context.Context, oldID, newID string, supersededAt time.Time) (*contracts.ADR, error) {
-	oldID = strings.TrimSpace(oldID)
-	newID = strings.TrimSpace(newID)
+	oldID = normalizeMemoryADRID(oldID)
+	newID = normalizeMemoryADRID(newID)
 	if oldID == newID {
 		return nil, errors.New("cannot supersede an ADR with itself")
 	}
@@ -275,8 +283,8 @@ func (m *MemoryStore) CreateADRLink(_ context.Context, fromID, toID string, kind
 	if !contracts.ValidADRLinkKind(kind) {
 		return nil, fmt.Errorf("invalid adr link kind %q", kind)
 	}
-	fromID = strings.TrimSpace(fromID)
-	toID = strings.TrimSpace(toID)
+	fromID = normalizeMemoryADRID(fromID)
+	toID = normalizeMemoryADRID(toID)
 	if fromID == toID {
 		return nil, errors.New("self-link is not allowed")
 	}
@@ -307,6 +315,8 @@ func (m *MemoryStore) CreateADRLink(_ context.Context, fromID, toID string, kind
 }
 
 func (m *MemoryStore) DeleteADRLink(_ context.Context, fromID, toID string, kind contracts.ADRLinkKind) (bool, error) {
+	fromID = normalizeMemoryADRID(fromID)
+	toID = normalizeMemoryADRID(toID)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	k := adrLinkKey(fromID, toID, kind)
@@ -318,6 +328,7 @@ func (m *MemoryStore) DeleteADRLink(_ context.Context, fromID, toID string, kind
 }
 
 func (m *MemoryStore) ListADRLinks(_ context.Context, adrID string) ([]contracts.ADRLink, []contracts.ADRLink, error) {
+	adrID = normalizeMemoryADRID(adrID)
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	out, in := m.listADRLinksLocked(adrID)

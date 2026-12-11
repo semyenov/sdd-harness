@@ -84,6 +84,7 @@ This change hardens ADR tenant/project isolation, platform ADR accessibility, MC
 ## Review Triage Log
 
 <!-- Append-only: record per-pass triage counts (intent_gap, bad_spec, patch, defer, reject) and addressed findings. -->
+- 2026-12-11. Adversarial review pass 1 (Blind Hunter + Edge Case Hunter): `intent_gap=0, bad_spec=0, patch=4 (1 high, 2 medium, 1 low), defer=3 (bound platform ADR get-by-id without explicit repo_id matches spec literally; pre-existing SupersedeADR cross-project error parity; pre-existing 155-LOC UpsertADR), reject=0`. Patched: (1) gated unbound platform ADR `headerRepo` exemption in `sdd_get_adr` on non-empty `projectID` to close cross-project bypass when `project_id` is omitted; (2) wrapped `PGStore.CreateADRLink` existence/project checks (`FOR SHARE` ordered deterministically by UUID) and `INSERT` in a single `pgx.Tx` to eliminate TOCTOU; (3) added `parseADRUUID` validation and canonical UUID comparison in `PGStore.DeleteADRLink` and `PGStore.ListADRLinks` (with `normalizeMemoryADRID` parity in `MemoryStore`); (4) closed MCP and store test coverage gaps (omitted `project_id` cross-project platform ADR rejection, bound platform ADR rejection/explicit access, `repo_id` vs `repo_name` precedence, limit boundaries `20`/`100`/`101`, backslash `\` ILIKE escaping, valid-UUID self-supersede, duplicate link idempotency, `DeleteADRLink`/`ListADRLinks` invalid & uppercase UUIDs, and fast non-DB `MemoryStore` parity test).
 
 ## Verification Strategy
 

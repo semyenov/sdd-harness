@@ -383,7 +383,7 @@ func registerGetADRTool(server *mcp.Server, repo store.Repository) {
 					return nil, getADROut{}, store.ErrNotFound
 				}
 			} else if headerRepo != "" {
-				isUnboundPlatform := rec.Scope == contracts.ADRScopePlatform && strings.TrimSpace(rec.RepoName) == ""
+				isUnboundPlatform := projectID != "" && rec.Scope == contracts.ADRScopePlatform && strings.TrimSpace(rec.RepoName) == ""
 				if !isUnboundPlatform && !strings.EqualFold(strings.TrimSpace(rec.RepoName), headerRepo) {
 					return nil, getADROut{}, store.ErrNotFound
 				}
