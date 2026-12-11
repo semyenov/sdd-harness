@@ -197,16 +197,35 @@ func TestScannerExplicitSecretsURLCredsAndLines(t *testing.T) {
 		}
 	})
 
-	t.Run("does not false-positive on clean URLs or emails", func(t *testing.T) {
+	t.Run("deduplicates multiple matches of same rule on same line", func(t *testing.T) {
+		line := "password=Sup3r!P@ss#2026$ passwd=An0ther!P@ss#2026$"
+		findings := sc.DetectSecrets(line)
+		count := 0
+		for _, f := range findings {
+			if f.RuleID == "generic-secret-assignment" && f.Line == 1 {
+				count++
+			}
+		}
+		if count != 1 {
+			t.Fatalf("expected exactly 1 deduplicated generic-secret-assignment finding on line 1, got %d (%+v)", count, findings)
+		}
+	})
+
+	t.Run("does not false-positive on clean URLs, JSON/HTML/Markdown delimiters, query strings, or emails", func(t *testing.T) {
 		clean := strings.Join([]string{
 			"Docs: https://docs.example.com/guide?ref=main",
 			"DB: postgres://db.internal:5432/ctx",
 			"Mail: user@example.com",
 			"Path with at-sign: https://example.com/users/user@domain",
+			`{"web_url":"https://hub.internal:8443","owner":"alice@example.com"}`,
+			`<a href="http://localhost:8080">alice@example.com</a>`,
+			`|postgres://db.internal:5432|admin@example.com|`,
+			"https://docs.example.com/auth?password=&redirect_uri=/dashboard",
+			"https://api.example.com/v1/items?api_key=&format=json&limit=50",
 		}, "\n")
 		findings := sc.DetectSecrets(clean)
 		if len(findings) != 0 {
-			t.Fatalf("expected no secret findings on clean URLs, got %+v", findings)
+			t.Fatalf("expected no secret findings on clean inputs, got %+v", findings)
 		}
 	})
 }
@@ -225,7 +244,34 @@ func TestRedactPIIBoundariesAndSNILS(t *testing.T) {
 		}
 	})
 
-	t.Run("redacts valid russian phones, INN, OGRN preserving prefixes", func(t *testing.T) {
+	t.Run("redacts valid russian phones, INN, OGRN variants and start-of-string/adjacent matches", func(t *testing.T) {
+		startCases := []struct {
+			in       string
+			category string
+			want     string
+		}{
+			{in: "+7 (999) 123-45-67", category: "PHONE", want: "[REDACTED:PHONE]"},
+			{in: "89991112233 89994445566", category: "PHONE", want: "[REDACTED:PHONE] [REDACTED:PHONE]"},
+			{in: "ИНН 7707083893", category: "INN", want: "[REDACTED:INN]"},
+			{in: "ОГРН 1027700132195", category: "OGRN", want: "[REDACTED:OGRN]"},
+			{in: "ОГРНИП 304500116000157", category: "OGRN", want: "[REDACTED:OGRN]"},
+			{in: "OGRNIP: 304500116000157", category: "OGRN", want: "[REDACTED:OGRN]"},
+			{in: "ОГРН ИП 304500116000157", category: "OGRN", want: "[REDACTED:OGRN]"},
+			{in: "ИНН/КПП: 7707083893/770701001", category: "INN", want: "[REDACTED:INN]/770701001"},
+			{in: "ИНН ЮЛ: 7707083893", category: "INN", want: "[REDACTED:INN]"},
+			{in: "ИНН ФЛ: 770708389312", category: "INN", want: "[REDACTED:INN]"},
+			{in: "ИНН ИП: 770708389312", category: "INN", want: "[REDACTED:INN]"},
+		}
+		for _, tc := range startCases {
+			cleaned, stats := RedactPIIWithStats(tc.in)
+			if cleaned != tc.want {
+				t.Errorf("RedactPIIWithStats(%q) = %q, want %q (stats=%+v)", tc.in, cleaned, tc.want, stats)
+			}
+			if stats[tc.category] == 0 {
+				t.Errorf("RedactPIIWithStats(%q): expected non-zero %s stat, got %+v", tc.in, tc.category, stats)
+			}
+		}
+
 		raw := "тел:+7 (999) 123-45-67; моб 8 999 765-43-21; +79991112233 +79994445566; ИНН 7707083893; INN: 770708389312; ОГРН 1027700132195; OGRN: 1027700132195"
 		cleaned, stats := RedactPIIWithStats(raw)
 		if stats["PHONE"] != 4 {
@@ -247,7 +293,7 @@ func TestRedactPIIBoundariesAndSNILS(t *testing.T) {
 		}
 	})
 
-	t.Run("does not falsely redact long numeric IDs, english words with inn, or overlong numbers", func(t *testing.T) {
+	t.Run("does not falsely redact long numeric IDs, english words with inn, overlong numbers, or multiline SNILS", func(t *testing.T) {
 		raw := strings.Join([]string{
 			"timestamp=1738123456789",
 			"ts=1781234567890",
@@ -263,6 +309,7 @@ func TestRedactPIIBoundariesAndSNILS(t *testing.T) {
 			"ОГРН 12345678901234567",
 			"9123-456-789-01",
 			"123-456-789-012",
+			"123-456-789\n01",
 		}, " | ")
 		cleaned, stats := RedactPIIWithStats(raw)
 		if cleaned != raw {

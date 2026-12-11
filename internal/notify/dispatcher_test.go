@@ -212,19 +212,101 @@ func TestDispatcher_FailClosedPerFieldAndScannerState(t *testing.T) {
 	})
 
 	t.Run("blocks secret in WebURL", func(t *testing.T) {
-		d, _, hits := makeDispatcher(t, scanner)
+		d, repo, hits := makeDispatcher(t, scanner)
+		cred := "tok_1234567890"
 		err := d.Dispatch(context.Background(), contracts.NotificationEvent{
 			GateLevel: "L2",
 			EntityID:  "page-url-secret",
 			Title:     "Clean title",
 			Summary:   "Clean summary",
-			WebURL:    "https://user:tok_1234567890@hub.internal/pages/p-url",
+			WebURL:    "https://user:" + cred + "@hub.internal/pages/p-url",
 		})
 		if !errors.Is(err, ErrSecretBlocked) {
 			t.Fatalf("expected ErrSecretBlocked for secret in WebURL, got %v", err)
 		}
 		if hits.Load() != 0 {
 			t.Fatalf("expected 0 HTTP hits, got %d", hits.Load())
+		}
+		_, blocked := d.Stats(contracts.ConnectorKindAChat)
+		if blocked != 1 {
+			t.Fatalf("expected blocked=1 for secret in WebURL, got %d", blocked)
+		}
+		audits, err := repo.ListAuditEvents(context.Background(), store.AuditFilter{Limit: 10})
+		if err != nil {
+			t.Fatalf("ListAuditEvents: %v", err)
+		}
+		if len(audits) == 0 || audits[0].Decision != "deny" {
+			t.Fatalf("expected deny audit event for WebURL secret, got %+v", audits)
+		}
+		if strings.Contains(audits[0].Reason+audits[0].SessionID+audits[0].FilePath, cred) {
+			t.Fatalf("raw WebURL credential leaked into audit event: %+v", audits[0])
+		}
+	})
+
+	t.Run("blocks secret in Title", func(t *testing.T) {
+		d, repo, hits := makeDispatcher(t, scanner)
+		secretVal := "Sup3r!P@ss#2026$"
+		err := d.Dispatch(context.Background(), contracts.NotificationEvent{
+			GateLevel: "L2",
+			EntityID:  "page-title-secret",
+			Title:     "Alert password=" + secretVal,
+			Summary:   "Clean summary",
+			WebURL:    "https://hub.internal/pages/p-title",
+		})
+		if !errors.Is(err, ErrSecretBlocked) {
+			t.Fatalf("expected ErrSecretBlocked for secret in Title, got %v", err)
+		}
+		if hits.Load() != 0 {
+			t.Fatalf("expected 0 HTTP hits, got %d", hits.Load())
+		}
+		_, blocked := d.Stats(contracts.ConnectorKindAChat)
+		if blocked != 1 {
+			t.Fatalf("expected blocked=1 for secret in Title, got %d", blocked)
+		}
+		audits, err := repo.ListAuditEvents(context.Background(), store.AuditFilter{Limit: 10})
+		if err != nil {
+			t.Fatalf("ListAuditEvents: %v", err)
+		}
+		if len(audits) == 0 || audits[0].Decision != "deny" {
+			t.Fatalf("expected deny audit event for Title secret, got %+v", audits)
+		}
+		if strings.Contains(audits[0].Reason+audits[0].SessionID+audits[0].FilePath, secretVal) {
+			t.Fatalf("raw Title secret leaked into audit event: %+v", audits[0])
+		}
+	})
+
+	t.Run("redacts EntityID PII in deny audit event when Summary triggers secret block", func(t *testing.T) {
+		d, repo, hits := makeDispatcher(t, scanner)
+		rawEmail := "alice@example.com"
+		err := d.Dispatch(context.Background(), contracts.NotificationEvent{
+			GateLevel: "L2",
+			EntityID:  "page:" + rawEmail,
+			Title:     "Clean title",
+			Summary:   "password=Sup3r!P@ss#2026$",
+			WebURL:    "https://hub.internal/pages/p-pii-deny",
+		})
+		if !errors.Is(err, ErrSecretBlocked) {
+			t.Fatalf("expected ErrSecretBlocked, got %v", err)
+		}
+		if hits.Load() != 0 {
+			t.Fatalf("expected 0 HTTP hits, got %d", hits.Load())
+		}
+		_, blocked := d.Stats(contracts.ConnectorKindAChat)
+		if blocked != 1 {
+			t.Fatalf("expected blocked=1, got %d", blocked)
+		}
+		audits, err := repo.ListAuditEvents(context.Background(), store.AuditFilter{Limit: 10})
+		if err != nil {
+			t.Fatalf("ListAuditEvents: %v", err)
+		}
+		if len(audits) == 0 || audits[0].Decision != "deny" {
+			t.Fatalf("expected deny audit event, got %+v", audits)
+		}
+		if audits[0].SessionID != "page:[REDACTED:EMAIL]" || audits[0].FilePath != "page:[REDACTED:EMAIL]" {
+			t.Fatalf("expected PII-redacted safeEntityID in deny audit event, got session=%q path=%q", audits[0].SessionID, audits[0].FilePath)
+		}
+		if strings.Contains(audits[0].SessionID+audits[0].FilePath+audits[0].Reason, rawEmail) {
+			t.Fatalf("raw EntityID email leaked into deny audit event: %+v", audits[0])
 		}
 	})
 

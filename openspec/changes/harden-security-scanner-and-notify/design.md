@@ -48,6 +48,9 @@ This change hardens two pure-Go security boundaries without altering C3 package 
 
 <!-- Append-only: record per-pass triage counts (intent_gap, bad_spec, patch, defer, reject) and addressed findings. -->
 
+- **2026-12-11 (Pass 1 - Blind Hunter + Edge Case Hunter)**: `intent_gap=0, bad_spec=0, patch=4 (2 high, 1 medium, 1 low), defer=2 (16-digit OGRN matches higher-priority reCard16 intentionally; letter-glued тел+7 edge case), reject=0`.
+  - Addressed: (1) excluded JSON/HTML/Markdown URL-terminating delimiters (`"'<>{}[]|\`,;`) from both `reURLCredentials` userinfo classes; (2) extended `reOGRN`/`reINN` keyword alternations to preserve `ОГРНИП`, `OGRNIP`, `ОГРН ИП`, `ИНН/КПП`, `ИНН ЮЛ`, `ИНН ФЛ`, `ИНН ИП` while keeping word/digit boundaries; (3) removed `&` from unquoted `reExplicitSecret` value class to prevent URL query-string false positives; (4) restricted `reSNILS` separator to `[ \t\-]` (preventing cross-newline matches) and added tests for same-line dedup, start-of-string/adjacent `8`-phones, Title secret blocking, WebURL blocked/audit checks, and PII-redacted `safeEntityID` in deny audit events.
+
 ## Verification Strategy
 
 All tests are hermetic pure-Go unit tests (no host `~/.ctx`, `.worktrees/`, or external network dependencies; `httptest.NewServer` only for dispatcher tests).
